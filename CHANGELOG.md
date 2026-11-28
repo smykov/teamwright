@@ -2,6 +2,18 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.20.0] - 2026-11-28
+
+### Added
+- **A stage does not wait for CI inside its session** (#37). Headless, a stage that needs a CI run (`areas[].ci_workflow`) pushes `wip/<ID>`, sets `ci_wait: <workflow>@<sha>` on the task and ends `Outcome: waiting-ci` (`docs/process/sessions.md` §9). While the run is alive the router answers `wait` for that task, takes other work, or runs no job (`headless.note`: waiting for CI); once the run has ended, or `gh` cannot tell, the task goes back to its stage with `ci` (`state`: success, failure, cancelled, missing, unknown; `url`) on its candidate. A run that is not listed yet counts as waiting for 15 minutes after the record's commit. `tw-github.py` shows such a chain as `waiting-ci`, not `stalled`, and `/teamwright:blockers` does not list it. The journal records `waiting-ci`. `docs/usage.md` shows the `workflow_run` trigger that starts the next job.
+- **`areas[].ci_gate`: a green CI run in place of the gate** (#37). `scripts/tw-gate` asks GitHub before it builds; a `success` run of that workflow at HEAD is the PASS (`PASS (ci: …)`, `cached_from: "ci: <url>"` in `runs.jsonl`). Only on a clean tree, with `.github/workflows` equal to the delivery branch's, and not with `--fresh`; `TW_GH` is ignored inside Claude Code. Anything else prints why and runs the gate. A gate stamp from another checkout is still never reused. The trust rule is in `docs/process/gates.md`; threat model TM-33.
+- **`scripts/hooks/_ci.py`**: one reader of a workflow's runs at a commit, for `tw-gate`, the router and `tw-github.py`.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- An autonomous contour with `ci_workflow` areas: add `workflow_run` for your CI workflow to the stage workflow (`docs/usage.md`).
+- To let CI stand in for the gate: `ci_gate: <workflow file>` on the area, for a workflow that runs that area's full gate.
+
 ## [0.19.1] - 2026-11-28
 
 ### Added

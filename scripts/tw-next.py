@@ -585,6 +585,7 @@ def load_tasks(project, task, only=None):
             "deploys": str(rec.get("deploys") or "true").strip().lower() not in ("false", "no"),
             "surface": (rec.get("surface") or "").strip() if isinstance(rec.get("surface"), str) else "",
             "blocked_on": (rec.get("blocked_on") or "").strip() if isinstance(rec.get("blocked_on"), str) else "",
+            "ci_wait": (rec.get("ci_wait") or "").strip() if isinstance(rec.get("ci_wait"), str) else "",
             "review": task.first_word(reviews[-1][1].get("verdict", "")) if reviews else "",
             "review_rounds": len(reviews),
             "verify": task.first_word(verifies[-1][1].get("result", "")).upper() if verifies else "",
@@ -727,6 +728,56 @@ def apply_escalation_stops(cands, stops):
         else:
             out.append(c)
     return out
+
+
+def ci_waits(project, tasks):
+    """{task: what its `ci_wait: <workflow>@<sha>` waits for} (tw-github.py's ci_wait, one gh
+    call per waiting task) for the open tasks that set it. A stage session that pushed its CI
+    branch and ended `Outcome: waiting-ci` leaves the field; the run's end hands the task back."""
+    want = [t for t in tasks.values() if t.get("ci_wait") and t["status"] not in CLOSED]
+    if not want:
+        return {}
+    try:
+        gh = _github_mod()
+        ci = gh._ci_mod()
+    except Exception:
+        return {}
+    out = {}
+    for t in want:
+        w = gh.ci_wait(project, t["id"], t["ci_wait"], mod=ci)
+        if w:
+            out[t["id"]] = w
+    return out
+
+
+def apply_ci_waits(cands, waits):
+    """A task whose CI run is alive is not offered to its stage: its work becomes `wait` (no
+    job runs for it; the run's completion starts the next). Once the run has ended, or gh
+    cannot tell, the task goes back to its stage with the result in `ci`: success, failure
+    (read the failed step's log), cancelled or missing (push or dispatch again), unknown (wait
+    for it in the session, as without ci_wait). Never stuck on a run nobody can see."""
+    out, held = [], set()
+    waiting = []   # after every other candidate: the session takes other work meanwhile
+    for c in cands:
+        w = waits.get(c["task"]) if c["action"] in WORK and c["action"] not in ("merge", "resume") else None
+        if not w:
+            out.append(c)
+            continue
+        if w["waiting"]:
+            if c["task"] not in held:
+                held.add(c["task"])
+                d = _d("wait", c["task"], "waiting for CI: %s at %s is %s%s - the run's end hands %s back to %s"
+                       % (w["workflow"], w["sha"][:10], w["state"] if w["state"] == "running" else
+                          "not listed yet", " (%s)" % w["url"] if w["url"] else "", c["task"], c.get("stage") or "its stage"))
+                d["ci"] = w
+                d["stage"] = c.get("stage")
+                waiting.append(d)
+            continue
+        c = dict(c, ci=w)
+        c["reason"] += "; CI %s at %s: %s%s" % (w["workflow"], w["sha"][:10], w["state"],
+                                                " (%s)" % w["url"] if w["url"] else "")
+        out.append(c)
+    return out + waiting
 
 
 def state_of(project, config):
@@ -1125,6 +1176,14 @@ def hold_back(cands, info):
     return kept[:last + 1] + back + kept[last + 1:]
 
 
+def _github_mod():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tw_github", os.path.join(KIT, "scripts", "tw-github.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _parallel_mod():
     """tw-parallel.py's seam logic (seam_paths, overlap): one definition of "two tasks touch
     the same code", used here as a hint for batching."""
@@ -1185,6 +1244,8 @@ def stage_candidates(project, stage, cands, tasks, eff):
                     "size": {"seam_paths": len(paths), "acceptance_items": t.get("acceptance_items", 0),
                              "review_rounds": t.get("review_rounds", 0)},
                     "held": "(held:" in c["reason"], "reason": c["reason"]})
+        if c.get("ci"):
+            out[-1]["ci"] = {k: c["ci"].get(k) for k in ("workflow", "sha", "state", "url", "conclusion", "reason")}
     for x in out:
         x["overlaps"] = [y["id"] for y in out if y is not x and par and
                          par.overlap(set(x["seam_paths"]), set(y["seam_paths"]))] if par else []
@@ -1260,6 +1321,10 @@ def headless_for(first, cands, info):
         return off("owner decision: no job runs; tell the owner the reason", first["reason"])
     work = [c for c in cands if is_work(c)]
     if not work:
+        ci = next((c for c in cands if c["action"] == "wait"), None)
+        if ci:
+            return off("waiting for CI: no job runs; the CI run's completion starts the next job "
+                       "(workflow_run)", ci["reason"])
         if any(c["action"] == "decide" for c in cands):
             return off("owner decision: no job runs; tell the owner the reason", first["reason"])
         return off("nothing to do: no job runs", first["reason"])
@@ -1432,6 +1497,7 @@ def decide(project, taken=None, stage=None, ids=None, worked=None):
                    (c["action"] == "decide" and c["task"] is None and "unpushed" in c["reason"])), len(cands))
         cands = cands[:at] + merges + cands[at:]
     cands = apply_escalation_stops(cands, escalation_stops(project))
+    cands = apply_ci_waits(cands, ci_waits(project, tasks))
     auto = proc["autonomy"]["start"] == "auto"
     budget = None
     if taken is not None:
@@ -1531,7 +1597,7 @@ BRIEF_CANDIDATES = 8   # --brief lists at most max(this, 2 x the stage's batch c
 
 def _brief_candidate(c):
     return {k: c[k] for k in ("id", "action", "title", "priority", "effective_priority", "unblocks",
-                              "depends_on_candidates", "overlaps", "areas", "size", "held") if k in c}
+                              "depends_on_candidates", "overlaps", "areas", "size", "held", "ci") if k in c}
 
 
 def _brief_candidates(cands, cap):

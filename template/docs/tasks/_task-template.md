@@ -50,6 +50,8 @@ critical: false
 absorbed_by: ""
 # soft hold reason; clear to "" when resolved
 blocked_on: ""
+# <workflow file>@<sha> of a CI run a headless stage did not wait for (docs/process/sessions.md §9); removed when it is read
+ci_wait: ""
 # REQUIRED before IN_PROGRESS, or `analysis: skipped:trivial` for a change with no design freedom.
 # evidence: file:line, log line, failing test · invariant: what must stay true · seam: where the change goes
 analysis:

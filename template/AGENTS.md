@@ -49,7 +49,7 @@ Why these roles and how they hand over: `docs/process/roles.md`.
 
 **Where to start:** `/teamwright:flow` (Claude Code) computes the next action deterministically — resume an interrupted task, continue, review, verify, re-analyse, ask the owner, or start the next ready task — and drives the lifecycle from there. `/teamwright:router` runs one stage of it per session; `/teamwright:analyze`, `red-tests`, `implement`, `review`, `verify` run a named stage and refuse when the router says the task is elsewhere (`docs/process/sessions.md` §8). The router selects and counts the tasks; a stage session does not read task files to look for work. Other runtimes: `python3 <kit>/scripts/tw-next.py --json` prints the same decision (`<kit>` = the plugin directory or a checkout of the kit; the router is not copied into the project).
 
-Every session ends with an outcome: `barrier | idle | escalate | interrupted`; hooks journal tool calls and outcomes into `.teamwright/logs/`. Details: `docs/process/sessions.md` §2.
+Every session ends with an outcome: `barrier | idle | escalate | interrupted | waiting-ci`; hooks journal tool calls and outcomes into `.teamwright/logs/`. Details: `docs/process/sessions.md` §2.
 
 Process settings (`process:` in `.teamwright/config.yml`, changed only by the owner through `/teamwright:settings`): review blocks from **{{REVIEW_BLOCKING}}** findings up; a pass takes at most **{{BATCH_MAX_TASKS}}** task(s), capped per priority at {{BATCH_BY_PRIORITY}}; starting a ready task: **{{AUTONOMY_START}}**; continue after a barrier: **{{AUTONOMY_CONTINUE}}**; tasks in parallel worktrees: **{{BATCH_PARALLEL}}** (`/teamwright:parallel`). Tasks of a pass run one after another in this working tree; a red gate stops the pass.
 

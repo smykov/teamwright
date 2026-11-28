@@ -307,6 +307,7 @@ Example with every field: `template/.teamwright/config.example.yml`.
 | `areas[].generate_inputs` | list | no | the paths `generate_command` reads (default: the whole tree); compared between the copy and the working tree |
 | `areas[].copy_env` | map | no | environment for runs in a throwaway copy (`TW_RUN_COPY=1`, set by `scripts/tw-mutants`), e.g. `CARGO_TARGET_DIR: "{cache}/target"`; `{cache}` = `.teamwright/cache/<area>/copy` of the main checkout (`/tw-copy-cache` inside docker) |
 | `areas[].ci_workflow` | string | no | the CI workflow that runs tests of this area the host cannot (another platform): the flow confirms red and green with a run on a `wip/<ID>` branch, which pre-push does not treat as a delivery; CI must trigger on `wip/**` |
+| `areas[].ci_gate` | string | no | a CI workflow file (e.g. `ci.yml`) that runs this area's full gate: `scripts/tw-gate` takes its green run at HEAD as the PASS, on a clean tree with `.github/workflows` as on the delivery branch ([gates.md](gates.md#a-green-ci-run-in-place-of-the-gate)) |
 | `areas[].runner` | `host` \| `docker` | no (default `host`) | where `scripts/tw-run` runs the area's commands |
 | `areas[].image` | string | yes with `docker` | container image, preferably the one CI uses |
 | `areas[].cache` | list | no | cache directories persisted between docker runs (relative = in `$HOME`) |

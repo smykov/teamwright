@@ -21,7 +21,7 @@
 #       (front-matter enums and the sha only - never the command or the body).
 #   Stop / SubagentStop                           -> outcomes.jsonl
 #       session (or subagent) outcome: the `Outcome: barrier|idle|escalate|
-#       interrupted` line of the final message (also at the end of its last line, as in
+#       interrupted|waiting-ci` line of the final message (also at the end of its last line, as in
 #       `Stage: review · Batch: T-3 · Outcome: barrier`; `done` is read as barrier), the active task and its status,
 #       and the number of tool calls this agent made. The final message is taken
 #       from `last_assistant_message`; when the runtime does not send it (or it
@@ -158,9 +158,9 @@ elif ev in ("PermissionRequest", "PermissionDenied"):
     io.append_jsonl(os.path.join(logdir, "perms.jsonl"), rec)
 
 elif ev in ("Stop", "SubagentStop"):
-    OUT_RE = re.compile(r"(?im)^\W*outcome\W*[:=]\s*\W*(barrier|idle|escalate|interrupted|done)\b")
+    OUT_RE = re.compile(r"(?im)^\W*outcome\W*[:=]\s*\W*(waiting-ci|barrier|idle|escalate|interrupted|done)\b")
     # the same word inside the last non-empty line: `Stage: review · Batch: T-3 · Outcome: done`
-    OUT_IN_LINE_RE = re.compile(r"(?i)\boutcome\W*[:=]\s*\W*(barrier|idle|escalate|interrupted|done)\W*$")
+    OUT_IN_LINE_RE = re.compile(r"(?i)\boutcome\W*[:=]\s*\W*(waiting-ci|barrier|idle|escalate|interrupted|done)\W*$")
     # `done` is what models write for a clean stop at a barrier
     OUT_SYNONYMS = {"done": "barrier"}
 
