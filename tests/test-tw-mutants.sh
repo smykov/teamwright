@@ -170,6 +170,8 @@ expect_rc "generated outputs, inputs unchanged: exit 0, nothing generated" "0 0"
 printf '%s' "$out" | grep -q "generated outputs copied from the working tree, inputs unchanged: app/gen" && ok "says the outputs were copied" || bad "says the outputs were copied" "$out"
 [ -f "$W2/tree/app/gen/out.txt" ] && ok "outputs are in the copy" || bad "outputs are in the copy"
 expect_rc "copy_env: {cache} is the main checkout's copy cache" "$P/.teamwright/cache/gen/copy/target" "$(cat "$TMP/envseen")"
+TW_CACHE_ROOT="$TMP/hostcache" mut gen T-2 --tree "$W2/tree" >/dev/null
+expect_rc "copy_env: a TW_CACHE_ROOT set by the job is kept for the copy" "$TMP/hostcache/.teamwright/cache/gen/copy/target" "$(cat "$TMP/envseen")"
 echo "# changed in the copy" >> "$W2/tree/app/lib.sh"
 out="$(mut gen T-2 --tree "$W2/tree")"; rc=$?
 expect_rc "inputs changed: generate_command runs in the copy, in the same start" "0 1" "$rc $(gruns)"

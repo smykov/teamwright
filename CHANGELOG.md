@@ -2,6 +2,19 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.19.1] - 2026-11-28
+
+### Added
+- **Builds that start warm in an autonomous contour** (#42). `docs/process/gates.md` and the autonomous sketch in `docs/usage.md` describe two workflow steps a project adds: `TW_CACHE_ROOT` pointing at a dir on the runner host, one per repository, so the area caches of `scripts/tw-run` outlive a cleaned workspace, and a prebuild started in the background before the stage step. Both are project-owned; the kit adds no setting. Threat model: TM-32 (a build cache kept between jobs).
+
+### Changed
+- **`TW_CACHE_ROOT` that cannot be written runs cold, not red.** `scripts/tw-run` falls back to the project's own `.teamwright/cache/<area>` with a warning on stderr.
+- **`scripts/tw-test --tree` and `scripts/tw-mutants` keep a `TW_CACHE_ROOT` already set**, so their throwaway copies use the job's cache dir instead of the checkout's.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- An autonomous contour whose hops build from cold: add the `TW_CACHE_ROOT` env and the prebuild step from `docs/usage.md`, *Autonomous runs*.
+
 ## [0.19.0] - 2026-11-26
 
 ### Added

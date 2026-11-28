@@ -166,9 +166,10 @@ printf '%s' "$out" | grep -q "and 10 more (in the log)" && ok "the rest counted"
 
 # ---- a throwaway copy ----
 C="$TMP/copy"; git worktree add -q --detach "$C/tree" HEAD
-printf 'echo copy=yes\necho 6 passed in 0.1s\n' > "$C/tree/srv/fake.sh"
-out="$(tt srv --tree "$C/tree" tests/test_a.py)"; rc=$?
+printf 'echo copy=yes\necho "cache_root=$TW_CACHE_ROOT"\necho 6 passed in 0.1s\n' > "$C/tree/srv/fake.sh"
+out="$(TW_CACHE_ROOT="$TMP/hostcache" tt srv --tree "$C/tree" tests/test_a.py)"; rc=$?
 lg="$(printf '%s' "$out" | sed -n 's/^log: //p')"
+grep -qx "cache_root=$TMP/hostcache" "$lg" && ok "--tree: a TW_CACHE_ROOT set by the job is kept" || bad "--tree: a TW_CACHE_ROOT set by the job is kept" "$(grep cache_root "$lg")"
 expect_rc "--tree: runs in the copy" "0 yes" "$rc $(grep -c 'copy=yes' "$lg" | sed 's/^1$/yes/')"
 case "$lg" in "$L"/*) ok "--tree: log in the project" ;; *) bad "--tree: log in the project" "$lg" ;; esac
 git worktree remove --force "$C/tree"

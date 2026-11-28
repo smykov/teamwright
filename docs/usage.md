@@ -146,7 +146,23 @@ What survives between jobs, and why:
 - **The gates' evidence is committed.** When the review gate lets a review record through, and the verify gate a verify or acceptance record, each writes a stamp next to it (`docs/tasks/<ID>.reviews/<n>.gate.json`, `.verify/<n>.gate.json`, `.validation/<n>.gate.json`: who wrote it, the verdict, the record's hash). The stage commits it with the record, so a job cut after the reviewer's APPROVE was committed but before the status move does not loop: the next job's gate checks the stamp instead of the local ledger it does not have (`docs/process/gates.md`, *Gate stamps*).
 - **The journal is not.** `.teamwright/logs` (tool calls, outcomes, tokens per stage) is local and gitignored; `actions/checkout` cleans it. The cache step carries it from job to job (`clean: false` alone is enough on a self-hosted runner that keeps its workspace); without it the per-stage metrics of CI runs are lost and an `interrupted` outcome is not seen by the next job.
 - **The ledgers are not cached.** Where a task's ledger (`.teamwright/sessions/<ID>.reviews.jsonl`, `.verify.jsonl`, `.validation.jsonl`) exists, it alone decides and the stamps are not consulted — a stamp is never a way around a local ledger. A cache restored from an older job (the job that wrote the round was cut before its cache was saved) would hold the task's ledger without that round and refuse it; without the cache every job is a fresh checkout and the stamps decide. On a machine where a round was written elsewhere (a review in CI, the status move on your laptop with an older ledger for that task), move the status where the round was written, or remove that task's ledger file yourself.
+- **Builds are kept only where you keep them.** The area caches of `scripts/tw-run` (compiler cache, package registry, the docker areas' `$HOME`) live in `.teamwright/cache/`, inside the checkout: `clean: false` on one runner keeps them, a cleaned workspace, a second runner or an ephemeral one starts every hop from cold. Both remedies below are your workflow's steps, not the kit's; see [gates.md](process/gates.md#builds-that-start-warm-in-a-contour).
 - **No new commit, no next job.** A stage that ends without a commit (refused, nothing to do, a failure before its first commit) would be asked the same question again by the next job; the last step compares `HEAD` with the commit the job started from and stops the chain instead.
+
+Two steps keep a hop from waiting for builds (adapt the area and the command; put them before `One stage`). The cache dir is one per repository under the runner's tool cache, outside the workspace; a dir that cannot be written makes `tw-run` run cold with a warning, never fail. The prebuild runs in the background while the router and the session start, so the first gate finds the build done or in progress; its failure is a line in its log, not a red job:
+
+```yaml
+    env:
+      TW_CACHE_ROOT: ${{ runner.tool_cache }}/teamwright-cache/${{ github.repository }}
+    steps:
+      # ... checkout, work branch, git hooks, journal ...
+      - name: Prebuild (background, warnings only)
+        run: |
+          mkdir -p .teamwright/logs
+          nohup scripts/tw-run core -- 'cargo test --no-run' > .teamwright/logs/prebuild-core.log 2>&1 &
+```
+
+A build tool that does not lock its output directory (cargo and gradle do) can clash with a gate that starts while the prebuild still runs: run that prebuild in the foreground, or give it its own output directory. A cache shared between jobs is shared state; keep it per repository and off runners that serve other repositories (TM-32 in the threat model).
 
 Before running a chain, read the [threat model](security/threat-model.md): this sketch leaves open what it lists. It enables the git hooks with `scripts/install-hooks.sh`, because `core.hooksPath` is local config a checkout does not bring: the secret scan and the pause then hold in the job, and `--no-verify` still skips them. A chain written before 0.16.0 does not have this step; adding it starts those checks on the chain's commits. With nobody to answer, a stage's write to `scripts/hooks/`, `.claude/settings*.json`, `.claude/agents/` or `.mcp.json` is refused in `enforce` mode: a person makes those changes.
 
