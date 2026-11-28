@@ -56,6 +56,7 @@ Every session ends with exactly one outcome, written in its final message. The s
 | `barrier` | Work done, committed locally; next session type is determined |
 | `idle` | Ready queue empty — nothing to pick |
 | `escalate` | Nothing at all can proceed without the owner (global block, not one blocked task) |
+| `waiting-ci` | A stage pushed its CI branch and set `ci_wait` on the task instead of waiting for the run (§9); the router hands the task back when the run ends |
 | `interrupted` | Stopped mid-step (owner interrupt, a role agent that crashed without a result, context limit near) — written by the session when it still can; a session cut off without a final message is journaled as `none`, and the router resumes the current task either way |
 
 One blocked task is **not** `escalate`: mark it `BLOCKED` with a reason, report it, keep picking other ready tasks.
@@ -159,6 +160,15 @@ Push (DRAIN) is not a stage: it stays the owner's decision (`decide`). `/teamwri
 1. Ask: `tw-next.py --brief --stage <stage> [--task <ids>]`. `request.ok` false → show `request.hint` (the command to run instead: another stage, finishing the work left in the tree, the pause), do nothing else, end with `Outcome: idle`. An explicit stage command ignores `min`; it never skips unfinished work in the tree.
 2. Choose the batch from `request.candidates` (above).
 3. Per task, one after another: the stage's work. Role agents run in the foreground and each result is committed before the next step (`/teamwright:flow`, session rules); every status change is its own commit; the stage field changes with the commit that finishes the stage's work. Decision points (`/teamwright:flow` §5) are asked when reached; a blocked task does not stop the batch.
-4. End block — the summary, then `Stage: <stage>`, `Batch: <ids> - <why>` and, as the last line, `Outcome: barrier | idle | escalate | interrupted` (§2).
+4. End block — the summary, then `Stage: <stage>`, `Batch: <ids> - <why>` and, as the last line, `Outcome: barrier | idle | escalate | interrupted | waiting-ci` (§2).
 
 **Autonomous runs: one stage per job.** Every job starts from git and the task records, runs one stage and ends: an interrupted job loses one stage, not the task, and each stage gets its own model. `tw-next.py --json` gives the job what it needs in `headless` (`run`, `prompt`, `model`, `stage`, `task`, `decisions`, a note). An owner decision (an escalation, a blocked question, `NEEDS_OWNER`) does not stop the chain while other work is available: the job takes the first piece of work in router order and reports the decisions; `run` is false only when nothing is left that a job can do without a person (a push, a start with `autonomy.start: ask`), the team is paused, or the tree holds uncommitted changes of no task. The prompt carries no task ids: the stage session asks the router and picks its batch from the candidates, within the stage's cap. Between jobs the commits travel on a `wip/` branch, which pre-push does not treat as a delivery; DRAIN to the main branch stays the owner's. On such a branch the router counts unpushed commits against the delivery branch (its own upstream is even after each job's push), so the push decision is asked, and a task that deploys is verified only after the push. An example workflow is in the kit's user guide (`docs/usage.md`, *Autonomous runs*); the real workflow lives in the project.
+
+## 9. Waiting for a CI run
+
+Headless, a stage that needs a CI run (`areas[].ci_workflow`) does not wait in the session: commit, `git push origin HEAD:wip/<ID>`, set `ci_wait: <workflow file>@<full sha>` in the record (with a `## Tests` line naming the push), commit `chore(task): T-NNN waiting for CI`, end `Outcome: waiting-ci`. While the run is alive the router does not offer the task (`action: wait`; no job runs for it, other work goes on; `tw-github.py` shows the chain as `waiting-ci`). The dispatcher starts the next job when the run ends (`workflow_run`), and the router decides what it does, so a run of another commit starts nothing for this task. It comes back to the same stage with `ci` on its candidate; in the edit that records the result, remove `ci_wait`:
+
+- `success`: record the run in `## Tests`, go on;
+- `failure`: `gh run view <url> --log-failed`, fix it in this stage;
+- `cancelled`, `missing`: push or dispatch again (step above), or `Outcome: escalate` when it repeats;
+- `unknown` (gh cannot tell): wait in the session (`gh run watch`; no `gh` → ask the owner).

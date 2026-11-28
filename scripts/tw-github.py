@@ -9,6 +9,8 @@ a task whose chain has ended or died is not lost. Each Issue gets a state:
   queued    labelled, no chain has touched it yet, or tw:start: the dispatcher took it, no stage yet
   waiting   tw:wait - the dispatcher holds it behind an overlapping task; it continues by itself
   running   a tw:<stage> label and an unfinished teamwright-agent run naming the task
+  waiting-ci  a tw:<stage> label, no such run, and the task's record waits for a CI run
+            (`ci_wait: <workflow>@<sha>`) that is still alive, or was pushed minutes ago
   stalled   a tw:<stage> label and no such run: the chain died without saying so
   stopped   tw:stop - the chain waits for the owner
   failed    tw:failed - a stage failed; the queue does not move past it
@@ -20,25 +22,73 @@ a task whose chain has ended or died is not lost. Each Issue gets a state:
 empty queue. TW_GH overrides the binary.
 """
 import argparse
+import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 
 sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
 TASK_RE = re.compile(r"\bT-\d+\b")
 LABEL = "teamwright"
 TIMEOUT = 20
+# a run the session has just pushed for may not be listed yet: `missing` this soon after the
+# record's last commit still counts as waiting
+CI_GRACE_S = 900
+
+
+def _ci_mod():
+    spec = importlib.util.spec_from_file_location(
+        "tw_ci", os.path.join(HERE, "..", "template", "scripts", "hooks", "_ci.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _record_age(project, task):
+    """Seconds since the last commit that touched the task's record, or None."""
+    try:
+        p = subprocess.run(["git", "log", "-1", "--format=%ct", "--", "docs/tasks/%s.md" % task],
+                           cwd=project, capture_output=True, text=True, timeout=10)
+        return max(0, int(time.time()) - int(p.stdout.strip()))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def ci_wait(project, task, value, gh=None, mod=None):
+    """What a task's `ci_wait:` waits for: None when the field is empty or malformed, else
+    {"workflow", "sha", "state", "url", "reason", "conclusion", "waiting"}. `waiting` is true
+    while the run is alive, or `missing` within CI_GRACE_S of the record's last commit."""
+    mod = mod or _ci_mod()
+    w = mod.parse_wait(value)
+    if not w:
+        return None
+    st = mod.state(project, w[0], w[1], gh or os.environ.get("TW_GH", "gh"))
+    age = _record_age(project, task) if st["state"] == "missing" else None
+    st["waiting"] = st["state"] == "running" or (st["state"] == "missing" and age is not None and age < CI_GRACE_S)
+    st.update(workflow=w[0], sha=w[1])
+    return st
+
+
+def _record(project, task):
+    try:
+        with open(os.path.join(project, "docs", "tasks", task + ".md"), encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
 
 
 def _is_done(project, task):
     """A finished task's open Issue needs no label: nothing is left to start."""
-    try:
-        with open(os.path.join(project, "docs", "tasks", task + ".md"), encoding="utf-8", errors="replace") as fh:
-            return re.search(r"^status:\s*DONE\s*$", fh.read(), re.M) is not None
-    except OSError:
-        return False
+    return re.search(r"^status:\s*DONE\s*$", _record(project, task), re.M) is not None
+
+
+def _ci_wait_field(project, task):
+    m = re.search(r"^ci_wait:\s*['\"]?([^'\"\n#]*)", _record(project, task), re.M)
+    return m.group(1).strip() if m else ""
 
 
 def _gh(project, *args):
@@ -131,9 +181,17 @@ def queue(project):
                 unlabelled.append({"number": i["number"], "task": m.group(0), "url": i.get("url")})
             continue
         task = m.group(0) if m else None
-        out.append({"number": i["number"], "task": task, "title": i.get("title"), "url": i.get("url"),
-                    "state": _state(names, task in active), "note": _last_comment(i), "report": _report(i),
-                    "stage": next((n[3:] for n in names if n.startswith("tw:")), None)})
+        item = {"number": i["number"], "task": task, "title": i.get("title"), "url": i.get("url"),
+                "state": _state(names, task in active), "note": _last_comment(i), "report": _report(i),
+                "stage": next((n[3:] for n in names if n.startswith("tw:")), None)}
+        field = _ci_wait_field(project, task) if task and item["state"] == "stalled" else ""
+        if field:
+            w = ci_wait(project, task, field)
+            if w:
+                item["ci"] = w
+                if w["waiting"]:
+                    item["state"] = "waiting-ci"
+        out.append(item)
     out.sort(key=lambda x: x["number"])
     task_prs = []
     for p in prs:

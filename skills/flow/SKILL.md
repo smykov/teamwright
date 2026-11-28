@@ -39,7 +39,7 @@ It reads `docs/tasks/*.md` (with their `.reviews/` and `.verify/` records), the 
 
 | Field | Meaning |
 |---|---|
-| `action` | what to do next — one of `resume`, `continue`, `review`, `verify`, `reanalyze`, `decide`, `start`, `idle`, `paused` (table below) |
+| `action` | what to do next — one of `resume`, `continue`, `review`, `verify`, `reanalyze`, `decide`, `start`, `wait`, `idle`, `paused` (table below) |
 | `task` | the task id the action applies to (`T-NNN`), or `null` for `idle` / `paused` |
 | `reason` | one line: why this action wins — the rule and the evidence (status, missing record, dirty files, interrupted session) |
 | `alternatives` | other candidates in router order, each `{action, task, reason}` — shown to the owner when they want to pick something else |
@@ -72,6 +72,7 @@ A stage held back by its threshold (`process.stages.<stage>.min`, `max_wait_hour
 
 **In a parallel worktree** (this tree is on branch `tw/<ID>`, started by `/teamwright:parallel`, or `task/<ID>`) the router offers only that task and ends `idle` once it is `CODE_COMPLETE`: no push, no verification here — both follow the merge in the main tree.
 | — | Nothing ready | `idle` | report, outcome `idle` |
+| — | Only tasks whose `ci_wait` run is still alive (`docs/process/sessions.md` §9) | `wait` | report the run (`reason`); outcome `idle` — the run's end hands the task back. Interactively you may `gh run watch` it instead and ask the router again |
 | — | `TEAMWRIGHT_PAUSE` exists | `paused` | report, no work that leads to a push; outcome `idle` |
 
 **Warnings.** Show them on the status screen. A warning on the task you are about to start ("mentions unresolved OQ-NN but blocked_on is empty"): read its Context and Acceptance; when they say the question must be answered first, set `blocked_on: OQ-NN` in the task record, commit (`chore(task): T-NNN blocked_on OQ-NN`), and re-run the router instead of starting it. When the task deliberately does not wait for the question, write the mention as `non-blocking: OQ-NN — <why>`; the router stops warning.

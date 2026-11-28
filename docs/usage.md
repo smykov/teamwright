@@ -170,6 +170,18 @@ Before running a chain, read the [threat model](security/threat-model.md): this 
 
 A chain can also take tasks one after another from open Issues with the label `teamwright`, named after the task (`T-12: …`): when one chain finishes or stops for you, the next labelled Issue starts. Labels say where each one is: `tw:<stage>`, `tw:finish`, `tw:stop`, `tw:failed`. The wiring is your workflow's. Stop the queue on a failed stage, or a broken key spends nothing but fails every task in turn; a label is what approves the spend, so cap it with a limit on the API key. To restart a chain that stopped or failed, fix the cause, remove `tw:stop` or `tw:failed` and the `teamwright` label, then set `teamwright` again: a dispatcher listens for the `labeled` event, and a label that is still on the Issue sends none. When a stage keeps ending `escalate` for the same task with no commit in between, the router stops offering it after the second time and `/teamwright:blockers` lists it as `refused`: the router reads the journal, so keep `.teamwright/logs` (or `TEAMWRIGHT_LOG_DIR`) from job to job, as the cache step above does.
 
+A stage that needs a CI run (tests only CI can run, `ci_workflow`) does not wait for it inside the job: it pushes `wip/<ID>`, sets `ci_wait: <workflow>@<sha>` on the task and ends `Outcome: waiting-ci` ([stage protocol](process/sessions.md#9-waiting-for-a-ci-run)). While the run is alive the router answers `wait` for that task and takes other work, or runs no job. To start the next job when the run ends, let the stage workflow also listen for it (the name is your CI workflow's `name:`):
+
+```yaml
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+```
+
+The router decides what that job does, so a run of another commit or branch starts nothing for the waiting task. Keep the task's Issue label (`tw:<stage>`) while it waits: the dispatcher counts it as busy, and `tw-github.py` shows it as `waiting-ci`, not stalled. With `ci_gate` on the area, the same green run is the gate's PASS in the next stage ([gates.md](process/gates.md#a-green-ci-run-in-place-of-the-gate)), so the gate does not build again.
+
 Such work lives outside the repository, so `/teamwright:progress` and `/teamwright:blockers` read it through `gh`: a stopped or failed chain, a chain that died with no run alive (`stalled`), a pull request waiting for you. When GitHub cannot be read they say so instead of showing an empty queue.
 
 ## `/teamwright:sprint`

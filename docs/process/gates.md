@@ -716,6 +716,35 @@ report; the reviewer and the validator still compare `git status` before and aft
 their verdict stays theirs. Files the gate depends on but git ignores (build caches,
 downloaded dependencies) are outside the key — `--fresh` when they matter.
 
+### A green CI run in place of the gate
+
+An area with `ci_gate: <workflow file>` names a CI workflow that runs this area's full gate.
+When the cache has no PASS for the content, `tw-gate` asks GitHub (`gh run list --workflow
+<file> --commit <HEAD>`, through `scripts/hooks/_ci.py`) before it builds, and a run that
+concluded `success` there is the gate's PASS:
+
+    PASS (ci: ci.yml green at 0123456789, <run url>; .github/workflows as on origin/main)
+
+It is recorded in `runs.jsonl` with `cached_from: "ci: <url>"` and never becomes the area's
+cached record. **The trust rule:** the evidence is GitHub's record of a run, never a file in
+the checkout, and it counts only when all of these hold — otherwise one line says why
+(`tw-gate: ci_gate ci.yml not used (<why>) - running the gate`) and the gate runs:
+
+- the tree is clean: a run checks a commit, not uncommitted or untracked files;
+- the latest finished run of that workflow at HEAD is `success` and none is still running
+  (red, cancelled, timed out, missing: no);
+- `.github/workflows` at HEAD equals the delivery branch's (`origin/HEAD`, else
+  `origin/main`, `origin/master`): a workflow edited on the task's branch could make its own
+  run green;
+- `gh` answers. Inside Claude Code it is the `gh` on `PATH`; `TW_GH` is honoured only
+  outside it (tests);
+- not `--fresh`.
+
+Not reused at all: a gate stamp or a PASS carried from another checkout. A stamp file is
+writable by the agent, so it would let an agent skip the gate. What `ci_gate` does not
+check: that the workflow really runs the area's gate (the owner names it), and that the
+`gh` on `PATH` is the real one (TM-33 in `docs/security/threat-model.md`).
+
 ## Test guard
 
 `scripts/hooks/test-guard.sh` (Claude Code `PreToolUse`, Bash) and `scripts/tw-test` · T3

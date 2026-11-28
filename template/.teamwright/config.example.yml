@@ -30,6 +30,8 @@ areas:                         # one or more code areas; developer/test-writer r
     #   CARGO_TARGET_DIR: "{cache}/target"
     e2e_ui_command: "patrol test"
     # ci_workflow: "windows.yml"            # optional: tests of this area that run only in CI; confirmed via a wip/<ID> push
+    # ci_gate: "ci.yml"                    # optional: a CI workflow that runs this area's full gate; its green run at HEAD
+    #                                        #   stands in for scripts/tw-gate (clean tree, .github/workflows as on main)
     stack: "Dart, Flutter"
 gate_command: "make check"     # aggregate gate, {{GATE_COMMAND}}; not wrapped: chain scripts/tw-run calls or a Makefile target
 version_check: "GET /version returns the deployed commit"   # optional: {{VERSION_CHECK}}

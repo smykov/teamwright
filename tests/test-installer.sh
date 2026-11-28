@@ -845,6 +845,9 @@ has "AGENTS.md renders the parallel setting" "$PS/AGENTS.md" "tasks in parallel 
 awk '{print} /^  - name: backend$/{print "    ci_workflow: \"\""}' "$TMP/ps.yml" > "$TMP/ps-ci.yml"
 tw plan --project "$PS" --config "$TMP/ps-ci.yml" > "$TMP/out" 2>&1
 has "empty ci_workflow is refused" "$TMP/out" "ci_workflow must name the CI workflow"
+awk '{print} /^  - name: backend$/{print "    ci_gate: \".github/workflows/ci.yml\""}' "$TMP/ps.yml" > "$TMP/ps-cg.yml"
+tw plan --project "$PS" --config "$TMP/ps-cg.yml" > "$TMP/out" 2>&1
+has "ci_gate given as a path is refused (a workflow file name)" "$TMP/out" "ci_gate must name the CI workflow file"
 awk '{print} /^  - name: backend$/{print "    generated: [../out]"; print "    copy_env: [x]"}' "$TMP/ps.yml" > "$TMP/ps-gen.yml"
 tw plan --project "$PS" --config "$TMP/ps-gen.yml" > "$TMP/out" 2>&1
 has "generated outside the project is refused" "$TMP/out" "generated must be a list of paths relative"
