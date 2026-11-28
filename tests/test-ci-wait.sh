@@ -43,7 +43,7 @@ run_json() {  # run_json STATUS CONCLUSION [SHA]
 r() { python3 "$NEXT" --project . --json | python3 -c "import json,sys; d=json.load(sys.stdin); h=d['headless']; print($1)"; }
 
 # ---- the run is alive: the task waits, no job runs for it ----
-export FAKE_RUNS="$(run_json in_progress "")"
+FAKE_RUNS="$(run_json in_progress "")"; export FAKE_RUNS
 expect_rc "run alive: the router's answer is wait" "wait T-1" "$(r 'd["action"], d["task"]')"
 expect_rc "run alive: no job runs" "False" "$(r 'h["run"]')"
 r 'h["note"]' | grep -q "^waiting for CI" && ok "run alive: the note says why" || bad "run alive: the note says why" "$(r 'h["note"]')"
@@ -61,16 +61,16 @@ git rm -q docs/tasks/T-2.md; git commit -qm "drop t2"
 # ---- the run ended: the task goes back to its stage with the result ----
 for c in "success success" "failure failure" "timed_out failure" "cancelled cancelled"; do
   set -- $c
-  export FAKE_RUNS="$(run_json completed "$1")"
+  FAKE_RUNS="$(run_json completed "$1")"; export FAKE_RUNS
   expect_rc "run ended ($1): red-tests runs for T-1 with ci.state $2" "True red-tests T-1 $2" \
     "$(r 'h["run"], h["stage"], h["task"], d["candidates"][0]["ci"]["state"]')"
 done
-export FAKE_RUNS="$(run_json completed success)"
+FAKE_RUNS="$(run_json completed success)"; export FAKE_RUNS
 python3 "$NEXT" --project . --brief --stage red-tests | python3 -c 'import json,sys; c=json.load(sys.stdin)["request"]["candidates"][0]; sys.exit(0 if c["ci"]["url"]=="https://ci/1" and c["ci"]["sha"].startswith("0123456") else 1)' \
   && ok "the stage command's candidate carries the run" || bad "the stage command's candidate carries the run"
 
 # ---- a run for another commit is not the one waited for (stale) ----
-export FAKE_RUNS="$(run_json completed success ffffffffffffffffffffffffffffffffffffffff)"
+FAKE_RUNS="$(run_json completed success ffffffffffffffffffffffffffffffffffffffff)"; export FAKE_RUNS
 expect_rc "only a run of another commit, record just committed: still waiting" "wait False" "$(r 'd["action"], h["run"]')"
 echo "note" >> docs/tasks/T-1.md; git add -A
 GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" git commit -qm "the record, long ago"
@@ -87,7 +87,7 @@ TW_GH="$TMP/bin/no-such-gh" python3 "$NEXT" --project . --json | python3 -c 'imp
 
 # ---- a malformed or empty field is no wait ----
 mk T-1 IN_PROGRESS "stage: red-tests" "$ANALYSIS" "ci_wait: ci.yml"; git add -A; git commit -qm bad
-export FAKE_RUNS="$(run_json in_progress "")"
+FAKE_RUNS="$(run_json in_progress "")"; export FAKE_RUNS
 expect_rc "malformed ci_wait: no wait, no ci" "continue False" "$(r 'd["action"], "ci" in d["candidates"][0]')"
 mk T-1 IN_PROGRESS "stage: red-tests" "$ANALYSIS"; git add -A; git commit -qm cleared
 expect_rc "ci_wait cleared: the stage runs" "continue True" "$(r 'd["action"], h["run"]')"
@@ -96,10 +96,10 @@ expect_rc "ci_wait cleared: the stage runs" "continue True" "$(r 'd["action"], h
 mk T-1 IN_PROGRESS "stage: red-tests" "$ANALYSIS" "ci_wait: ci.yml@$SHA"; git add -A; git commit -qm wait
 export FAKE_ISSUES='[{"number":1,"title":"T-1: waits","labels":[{"name":"teamwright"},{"name":"tw:implement"}],"url":"u1","comments":[]}]'
 q() { python3 "$KIT/scripts/tw-github.py" --project . --json | python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
-export FAKE_RUNS="$(run_json in_progress "")"
+FAKE_RUNS="$(run_json in_progress "")"; export FAKE_RUNS
 expect_rc "github: the CI run is alive: waiting-ci" "waiting-ci" "$(q 'd["issues"][0]["state"]')"
 python3 "$KIT/scripts/tw-blockers.py" --project . --json | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if not [i for i in d["items"] if i["kind"]=="stalled"] else 1)' \
   && ok "blockers: a chain waiting for CI is not a blocker" || bad "blockers: a chain waiting for CI is not a blocker"
-export FAKE_RUNS="$(run_json completed failure)"
+FAKE_RUNS="$(run_json completed failure)"; export FAKE_RUNS
 expect_rc "github: the run ended and no stage runs: stalled" "stalled failure" "$(q 'd["issues"][0]["state"], d["issues"][0]["ci"]["state"]')"
 finish

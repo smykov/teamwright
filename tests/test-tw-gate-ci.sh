@@ -39,7 +39,7 @@ gate() { rm -rf .teamwright/logs/gate; bash scripts/tw-gate "$@" 2>&1; }
 runs() { if [ -f "$TMP/$1.runs" ]; then wc -l < "$TMP/$1.runs" | tr -d ' '; else echo 0; fi; }
 
 # ---- green at HEAD: PASS from CI, the gate does not run ----
-export FAKE_RUNS="$(runs_at completed success "$HEAD_SHA")"
+FAKE_RUNS="$(runs_at completed success "$HEAD_SHA")"; export FAKE_RUNS
 out="$(gate app)"; rc=$?
 expect_rc "green run at HEAD: exit 0, the gate not run" "0 0" "$rc $(runs app)"
 printf '%s' "$out" | grep -q "^PASS (ci: ci.yml green at ${HEAD_SHA:0:10}, https://ci/7; .github/workflows as on main)" \
@@ -62,20 +62,20 @@ refused() {  # refused DESC WHY-PATTERN [gate args...]
     bad "$desc: the gate runs, and says why" "$out"
   fi
 }
-export FAKE_RUNS="$(runs_at completed failure "$HEAD_SHA")"; refused "red run" "ci.yml at ${HEAD_SHA:0:10}: failure"
-export FAKE_RUNS="$(runs_at in_progress "" "$HEAD_SHA")"; refused "run still going" "ci.yml at ${HEAD_SHA:0:10} is in_progress"
-export FAKE_RUNS="$(runs_at completed cancelled "$HEAD_SHA")"; refused "cancelled run" "ci.yml at ${HEAD_SHA:0:10}: cancelled"
-export FAKE_RUNS="$(runs_at completed success ffffffffffffffffffffffffffffffffffffffff)"; refused "green run of another commit" "no run of ci.yml"
-export FAKE_RUNS="$(runs_at completed success "$HEAD_SHA")"
+FAKE_RUNS="$(runs_at completed failure "$HEAD_SHA")"; export FAKE_RUNS; refused "red run" "ci.yml at ${HEAD_SHA:0:10}: failure"
+FAKE_RUNS="$(runs_at in_progress "" "$HEAD_SHA")"; export FAKE_RUNS; refused "run still going" "ci.yml at ${HEAD_SHA:0:10} is in_progress"
+FAKE_RUNS="$(runs_at completed cancelled "$HEAD_SHA")"; export FAKE_RUNS; refused "cancelled run" "ci.yml at ${HEAD_SHA:0:10}: cancelled"
+FAKE_RUNS="$(runs_at completed success ffffffffffffffffffffffffffffffffffffffff)"; export FAKE_RUNS; refused "green run of another commit" "no run of ci.yml"
+FAKE_RUNS="$(runs_at completed success "$HEAD_SHA")"; export FAKE_RUNS
 GH_FAIL="gh auth login" refused "gh not logged in" "gh auth login"
 TW_GH="$TMP/bin/no-such-gh" refused "gh not installed" "gh is not installed"
 echo two > app/a.txt; refused "uncommitted changes" "uncommitted changes"; git checkout -q app/a.txt
 echo stray > app/new.txt; refused "an untracked file" "uncommitted changes"; rm app/new.txt
 git checkout -q -b task/T-1; echo 'on: [push, workflow_dispatch]' > .github/workflows/ci.yml; git commit -qam "ci: edited on the task branch"
-export FAKE_RUNS="$(runs_at completed success "$(git rev-parse HEAD)")"
+FAKE_RUNS="$(runs_at completed success "$(git rev-parse HEAD)")"; export FAKE_RUNS
 refused "workflows edited on the task branch" ".github/workflows differ from main"
 git checkout -q main
-export FAKE_RUNS="$(runs_at completed success "$HEAD_SHA")"
+FAKE_RUNS="$(runs_at completed success "$HEAD_SHA")"; export FAKE_RUNS
 before="$(runs app)"; out="$(gate app --fresh)"
 expect_rc "--fresh: the gate runs, GitHub is not asked" "$((before + 1)) 0" "$(runs app) $(printf '%s' "$out" | grep -c 'ci_gate')"
 # inside Claude Code only the gh on PATH counts: here one that is not logged in, while TW_GH says green
