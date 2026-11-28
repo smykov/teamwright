@@ -31,7 +31,8 @@
 #
 # Environment: TEAMWRIGHT_ROOT (project root), TEAMWRIGHT_CONFIG (config file),
 # TW_CACHE_ROOT (whose .teamwright/cache holds the caches: a throwaway copy uses the main
-# checkout's, so its runs start warm), TW_RUN_COPY=1 (apply the area's copy_env),
+# checkout's, so its runs start warm; a contour job may point it at a dir on the runner host
+# kept between jobs; not writable -> the project's own cache and a warning), TW_RUN_COPY=1 (apply the area's copy_env),
 # TW_DOCKER (docker-compatible binary, e.g. podman), TW_RUN_PRINT=1 (print the
 # command instead of running it), TW_DOCKER_ARGS (extra `docker run` arguments).
 set -uo pipefail
@@ -85,6 +86,12 @@ CACHE=(); COPY_ENV=()
 [ "${#fields[@]}" -gt $((4 + NCACHE)) ] && COPY_ENV=("${fields[@]:$((4 + NCACHE))}")
 [ "${TW_RUN_COPY:-}" = 1 ] || COPY_ENV=()
 CROOT="${TW_CACHE_ROOT:-$ROOT}/.teamwright/cache/$AREA"
+# A cache root outside the checkout (a runner host's dir kept from job to job) that cannot
+# be written runs cold on the project's own cache, with a warning: a slow run, never a red one.
+if [ -n "${TW_CACHE_ROOT:-}" ] && { ! mkdir -p "$CROOT" 2>/dev/null || [ ! -w "$CROOT" ]; }; then
+  echo "tw-run: TW_CACHE_ROOT=$TW_CACHE_ROOT is not writable - running cold on $ROOT/.teamwright/cache/$AREA" >&2
+  CROOT="$ROOT/.teamwright/cache/$AREA"
+fi
 case "$WORKDIR" in *..*) die "workdir must stay inside the project: $WORKDIR" ;; esac
 
 script="$1 \"\$@\""

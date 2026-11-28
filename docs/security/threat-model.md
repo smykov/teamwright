@@ -103,6 +103,7 @@ Status: **mitigated** — the control works as far as we know, and a test checks
 | TM-29 | Project data leaks through `/teamwright:feedback` | B5 | I | Instructions in `skills/feedback/SKILL.md`; a person reads before sending. Kit's own CI: `.github/workflows/ci.yml::PRIVATE_NAMES_RE` | no test of the skill | accepted | Anonymisation is done by a model and checked by a person |
 | TM-30 | The installer overwrites or writes outside the project | B4 | T | Keeps files it did not write; area paths stay inside | `tests/test-installer.sh::own CLAUDE.md untouched`; `tests/test-installer.sh::workdir must stay inside` | mitigated | Only for the cases those tests cover |
 | TM-31 | A review or acceptance runs without the context tool and looks like a full one | B2 | R | The record states it: `template/scripts/hooks/_config.py::def context_tool_problem`; shown to a person: `scripts/tw-blockers.py::degraded` | `tests/test-review-gate.sh::context_tool` | partial | The field is the agent's word; plain text search can miss callers, and the owner may still merge |
+| TM-32 | A build cache kept between jobs carries an output that does not match the source | B7 | T | Advice only: one cache dir per repository, off runners that serve other repositories: `docs/usage.md::teamwright-cache/${{ github.repository }}`. The gate's PASS is keyed by the area's tracked files and kept in the journal, not in the build cache: `docs/process/gates.md::Neither changes what counts as evidence`. An unusable cache root falls back to the project's own: `template/scripts/tw-run::running cold` | `tests/test-tw-run.sh::TW_CACHE_ROOT not writable` tests the fallback, not the cache's integrity; no test of a poisoned cache | open | A job that writes into a compiler cache or a package registry can change what a later job's gate builds and runs; the build tool's own checks are the only defence |
 
 ## Attack trees
 
@@ -119,7 +120,7 @@ Goals and paths, not steps. Each leaf names its row.
 
 - Directly: push with the job's token (TM-16), the push override (TM-13), a commit DRAIN does not attribute (TM-14)
 - Through the process, with forged evidence:
-  - a record, stamp or human marker made by a script (TM-07, TM-08), a cached journal or gate result (TM-24)
+  - a record, stamp or human marker made by a script (TM-07, TM-08), a cached journal or gate result (TM-24), a build cache kept between jobs (TM-32)
   - a renamed agent (TM-09), gates edited out (TM-10), mode lowered (TM-11), hooks off (TM-12), an exit written by the agent (TM-15)
 - Through a person: an honest-looking pull request. The last real check is the owner reading the diff.
 

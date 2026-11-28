@@ -68,6 +68,23 @@ printf '%s' "$out" | grep -q "not runnable" && ok "docker missing: says not runn
 out="$(TW_RUN_PRINT=1 TW_DOCKER=no-such-docker-xyz run img -- 'a && b')"
 case "$out" in *"example.invalid/toolchain:1.0 sh -c"*) ok "TW_RUN_PRINT prints the command" ;; *) bad "TW_RUN_PRINT prints the command" "$out" ;; esac
 
+# ---- TW_CACHE_ROOT: a cache root outside the checkout (#42) ---------------------------
+H="$TMP/hostcache"
+TW_CACHE_ROOT="$H" TW_DOCKER="$TMP/fake-docker" run img -- true >/dev/null
+A="$(tr '\n' ' ' < "$FAKE_DOCKER_LOG")"
+case "$A" in *"-v $H/.teamwright/cache/img/home:/tw-home"*) ok "TW_CACHE_ROOT: caches live under it" ;; *) bad "TW_CACHE_ROOT: caches live under it" "$A" ;; esac
+: > "$TMP/notadir"   # a cache root under a file: mkdir fails, for root too
+RO="$TMP/notadir/c"
+out="$(TW_CACHE_ROOT="$RO" TW_DOCKER="$TMP/fake-docker" run img -- true)"; rc=$?
+expect_rc "TW_CACHE_ROOT not writable: the command still runs (exit 0)" 0 "$rc"
+printf '%s' "$out" | grep -q "is not writable - running cold" && ok "TW_CACHE_ROOT not writable: warns" || bad "TW_CACHE_ROOT not writable: warns" "$out"
+A="$(tr '\n' ' ' < "$FAKE_DOCKER_LOG")"
+case "$A" in *"-v $P/.teamwright/cache/img/home:/tw-home"*) ok "TW_CACHE_ROOT not writable: the project's own cache" ;; *) bad "TW_CACHE_ROOT not writable: the project's own cache" "$A" ;; esac
+FAKE_DOCKER_RC=3 TW_CACHE_ROOT="$RO" TW_DOCKER="$TMP/fake-docker" run img -- true >/dev/null
+expect_rc "TW_CACHE_ROOT not writable: the command's exit code still passes" 3 "$?"
+out="$(TW_CACHE_ROOT="$H" run core -- true)"
+expect_rc "TW_CACHE_ROOT writable: no warning" "" "$out"
+
 # ---- real container, only when an alpine image is already local --------------------
 img="$(docker image ls --format '{{.Repository}}:{{.Tag}}' alpine 2>/dev/null | head -n1)"
 if [ -n "$img" ] && docker info >/dev/null 2>&1; then

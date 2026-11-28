@@ -860,11 +860,36 @@ runs in the copy inside the same runner start, before the baseline (one project 
 ~5 minutes of `build_runner` on every clean copy). Runs in the copy get `TW_RUN_COPY=1`,
 which applies the area's `copy_env` (e.g. `CARGO_TARGET_DIR: "{cache}/target"`; `{cache}`
 is `.teamwright/cache/<area>/copy` of the main checkout, mounted at `/tw-copy-cache` for
-`runner: docker`), and `TW_CACHE_ROOT=<project root>`, so docker areas reuse the main
-checkout's package caches. `scripts/tw-mutants <area> --tree <copy> --prepare` does only
+`runner: docker`), and `TW_CACHE_ROOT=<project root>` (unless the job already set it), so
+docker areas reuse the main checkout's package caches. `scripts/tw-mutants <area> --tree <copy> --prepare` does only
 this step, for a copy whose tests are run by hand. The catalog run is detached and waited
 for like tw-gate (exit 75, the same command again attaches; another run of the same task
 is waited for first); a copy with a running catalog is kept until it returns.
+
+## Builds that start warm in a contour
+
+In an autonomous contour each hop is a new job, and the time goes on builds rather than
+work when every hop compiles from zero: one project measured most of a ~59-minute implement
+hop as builds and waits. Two remedies; both are **project-owned** workflow steps that the
+kit documents (`docs/usage.md`, *Autonomous runs*), with no setting of their own:
+
+- **A warm cache across hops.** `scripts/tw-run` keeps an area's caches under
+  `$TW_CACHE_ROOT/.teamwright/cache/<area>/` (default: the project root, inside the
+  checkout). A job that sets `TW_CACHE_ROOT` to a dir on the runner host, outside the
+  workspace and one per repository, keeps them however the workspace is cleaned.
+  `scripts/tw-test --tree` and `scripts/tw-mutants` keep a `TW_CACHE_ROOT` they find, so
+  their throwaway copies use the same caches. A root that cannot be created or written
+  runs on the project's own cache with a warning on stderr: a cold run, never a red one.
+- **A prebuild before the session.** A step that starts the area's build in the background
+  through `scripts/tw-run` (e.g. `cargo test --no-run`) before the stage step, so the
+  session's first gate finds the build done or waits on the build tool's own lock. Its
+  failure is a log line, not a failed job; the gate still runs in full.
+
+Neither changes what counts as evidence: the gate's PASS is keyed by the content of the
+area's tracked files and kept in the journal (`<logs>/gate/`), not in the build cache. A
+cache can still hold a build output that does not match the source; that risk is TM-32 in
+`docs/security/threat-model.md`. The kit-owned part of the same problem (an asynchronous
+CI wait, a green CI run in place of the gate) is a separate change.
 
 ## Environment variables
 
@@ -899,7 +924,7 @@ guard's variables. Unset means the default.
 | `TEAMWRIGHT_ROOT`, `TEAMWRIGHT_CONFIG` | `scripts/tw-run`, `scripts/tw-gate`, `scripts/tw-test`, `scripts/tw-mutants` | another project root or config file |
 | `TW_WAIT_SECONDS`, `TW_POLL_SECONDS` | `scripts/tw-gate`, `scripts/tw-test`, `scripts/tw-mutants` | how long a call waits for the detached run (default 540; `0` = start or attach and return 75 at once) and how often it looks (default 0.2 s, then 1 s) |
 | `TEAMWRIGHT_NO_GATE_RE` | `scripts/tw-gate --for-task`, `--for-diff` | files outside every area that need no local gate (records, docs, Markdown, CI and tool configuration by default) |
-| `TW_RUN_COPY`, `TW_CACHE_ROOT` | `scripts/tw-run` (set by `scripts/tw-mutants`) | apply the area's `copy_env`; whose `.teamwright/cache` holds the runner's caches |
+| `TW_RUN_COPY`, `TW_CACHE_ROOT` | `scripts/tw-run` (set by `scripts/tw-mutants`, `scripts/tw-test --tree`; `TW_CACHE_ROOT` also by a contour job) | apply the area's `copy_env`; whose `.teamwright/cache` holds the runner's caches (the project root; kept when already set; not writable → the project's own, with a warning) |
 | `TEAMWRIGHT_OWNER=1` | installer (in the kit) | owner override outside Claude Code; ignored when `CLAUDECODE` is set |
 
 ## Gate stamps
