@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Regression: scripts/metrics/tw-metrics (behind /teamwright:metrics) on a synthetic repository,
+# synthetic hook journals and synthetic Claude Code transcripts.
+. "$(dirname "$0")/lib.sh"
+echo "tw-metrics"
+M="$KIT/template/scripts/metrics/tw-metrics"
+R="$TMP/widget"
+mkdir -p "$R" && cd "$R" || exit 1
+git init -q -b main .
+
+# c DATE-TIME MESSAGE [FILE...] - commit at a fixed time (UTC), touching FILEs.
+c() {
+  local d="$1" msg="$2" f
+  shift 2
+  for f in "$@"; do mkdir -p "$(dirname "$f")"; echo "$d $RANDOM" >> "$f"; git add "$f"; done
+  GIT_AUTHOR_DATE="${d}Z" GIT_COMMITTER_DATE="${d}Z" git commit -q --allow-empty -m "$msg"
+}
+as_agent() { GIT_AUTHOR_NAME="Claude" GIT_AUTHOR_EMAIL="noreply@anthropic.com" "$@"; }
+as_bot() { GIT_AUTHOR_NAME="dependabot[bot]" GIT_AUTHOR_EMAIL="bot@example.invalid" "$@"; }
+TRAILER="Co-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>"
+py_tests() { mkdir -p tests; : > tests/test_core.py; local i; for i in $(seq 1 "$1"); do printf 'def test_case_%s():\n    assert True\n' "$i" >> tests/test_core.py; done; git add tests/test_core.py; }
+
+# week of 2026-01-05: a person starts, two tests, a release tag
+py_tests 2
+c 2026-01-05T09:00:00 "feat: secret-subject-alpha" src/app.py
+git tag v0.1.0
+c 2026-01-06T09:00:00 "fix: secret-subject-beta" src/app.py
+# week of 2026-01-12: agent instructions arrive, tasks run, an agent author and a bot
+c 2026-01-12T08:00:00 "docs: agent map" CLAUDE.md
+c 2026-01-12T09:00:00 "chore(task): T-1 TODO→IN_PROGRESS"
+c 2026-01-12T11:00:00 "feat: T-1 parser
+
+$TRAILER" src/parser.py
+c 2026-01-12T12:00:00 "chore(task): T-1 IN_PROGRESS→NEEDS_REVIEW"
+c 2026-01-12T13:00:00 "chore(task): T-1 NEEDS_REVIEW→IN_PROGRESS"
+as_agent c 2026-01-12T15:00:00 "fix: T-1 review finding" src/parser.py
+c 2026-01-12T16:00:00 "chore(task): T-1 IN_PROGRESS→NEEDS_REVIEW"
+c 2026-01-12T17:00:00 "chore(task): T-1 NEEDS_REVIEW→CODE_COMPLETE"
+c 2026-01-12T19:00:00 "chore(task): T-1 CODE_COMPLETE→DONE"
+as_bot c 2026-01-13T09:00:00 "build(deps): bump a library" requirements.txt
+c 2026-01-14T09:00:00 "chore(task): T-2 TODO→IN_PROGRESS"
+py_tests 5
+c 2026-01-14T10:00:00 "test: T-2 more cases
+
+$TRAILER"
+c 2026-01-14T12:00:00 "chore(task): T-2 IN_PROGRESS→NEEDS_REVIEW"
+c 2026-01-14T13:00:00 "chore(task): T-2 NEEDS_REVIEW→CODE_COMPLETE"
+c 2026-01-14T14:00:00 "chore(task): T-2 CODE_COMPLETE→DONE"
+git tag v0.2.0
+# week of 2026-01-19: go tests appear
+mkdir -p pkg && printf 'package pkg\nfunc TestOne(t *testing.T) {}\nfunc TestTwo(t *testing.T) {}\nfunc helper() {}\n' > pkg/a_test.go && git add pkg/a_test.go
+c 2026-01-19T09:00:00 'Revert "fix: secret-subject-beta"' src/app.py
+
+# --- synthetic transcripts under a throwaway Claude config dir
+ENC="$(printf '%s' "$R" | sed 's/[^A-Za-z0-9]/-/g')"
+TD="$CLAUDE_CONFIG_DIR/projects/$ENC"
+mkdir -p "$TD/s1/subagents" "$CLAUDE_CONFIG_DIR/projects/${ENC}-other"
+cat > "$TD/s1.jsonl" <<EOF
+{"type":"user","timestamp":"2026-01-12T09:00:00Z","cwd":"$R","gitBranch":"task/T-1","message":{"role":"user","content":"secret-prompt-text"}}
+{"type":"assistant","timestamp":"2026-01-12T09:01:00Z","cwd":"$R","gitBranch":"task/T-1","message":{"id":"m1","model":"claude-test-model","usage":{"input_tokens":1000,"output_tokens":100,"cache_read_input_tokens":0,"cache_creation_input_tokens":0},"content":[{"type":"text","text":"x"}]}}
+{"type":"assistant","timestamp":"2026-01-12T09:01:00Z","cwd":"$R","gitBranch":"task/T-1","message":{"id":"m1","model":"claude-test-model","usage":{"input_tokens":1000,"output_tokens":100,"cache_read_input_tokens":0,"cache_creation_input_tokens":0},"content":[{"type":"tool_use","name":"Agent","input":{"subagent_type":"code-reviewer","prompt":"secret-prompt-text"}}]}}
+{"type":"user","timestamp":"2026-01-12T09:05:00Z","cwd":"$R","gitBranch":"task/T-1","message":{"role":"user","content":[{"type":"tool_result","is_error":true,"content":"boom"}]}}
+{"type":"user","timestamp":"2026-01-12T09:10:00Z","cwd":"$R","gitBranch":"task/T-1","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}
+{"type":"assistant","timestamp":"2026-01-12T11:00:00Z","cwd":"$R","gitBranch":"task/T-1","message":{"id":"m2","model":"claude-test-model","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":2000000,"cache_creation_input_tokens":0},"content":[{"type":"tool_use","name":"Bash","input":{}}]}}
+EOF
+cat > "$TD/s1/subagents/agent-a.jsonl" <<EOF
+{"type":"assistant","timestamp":"2026-01-14T10:00:00Z","cwd":"$R","gitBranch":"task/T-2","isSidechain":true,"message":{"id":"m3","model":"claude-other-model","usage":{"input_tokens":500,"output_tokens":0},"content":[]}}
+EOF
+# a sibling project whose encoded name starts the same: not this repository
+cat > "$CLAUDE_CONFIG_DIR/projects/${ENC}-other/x.jsonl" <<EOF
+{"type":"assistant","timestamp":"2026-01-12T09:01:00Z","cwd":"${R}-other","message":{"id":"m9","model":"claude-test-model","usage":{"input_tokens":999999,"output_tokens":0},"content":[]}}
+EOF
+mkdir -p .teamwright
+cat > .teamwright/tw-metrics.json <<'EOF'
+{"window_days": 7,
+ "prices": {"as_of": "2099-01-01", "models": {"test-model": {"input": 10, "output": 100, "cache_read": 1, "cache_write": 0}}}}
+EOF
+# hook journal: one escalation
+L="$R/.teamwright/logs"; mkdir -p "$L"
+printf '{"ts":"2026-01-14T11:00:00Z","event":"Stop","session_id":"j1","outcome":"escalate","batch":["T-2"]}\n' > "$L/outcomes.jsonl"
+
+J="$TMP/out.json"
+python3 "$M" --format json > "$J" 2>"$TMP/err"; expect_rc "json run exits 0" 0 "$?"
+q() { python3 -c "import json,sys; d=json.load(open('$J')); print($1)"; }
+expect_rc "schema version" 1 "$(q "d['schema_version']")"
+expect_rc "sources: git, hooks, transcripts; no CI" "True True True False" "$(q "' '.join(str(d['sources'][k]) for k in ('git','hooks','transcripts','ci'))")"
+expect_rc "ledger commits are not work commits" "8 10" "$(q "'%d %d' % (d['summary']['work_commits'], d['summary']['ledger_commits'])")"
+expect_rc "authors as classes: human / agent / bot" "6 1 1" "$(q "'%(human)d %(agent)d %(bot)d' % d['summary']['authors']")"
+expect_rc "agent share: trailer or agent author" "3/8" "$(q "'%d/%d' % (d['summary']['agent_share']['num'], d['summary']['agent_share']['n'])")"
+expect_rc "fix share over work commits, reverts apart" "2/8 1" "$(q "'%d/%d %d' % (d['summary']['fix_share']['num'], d['summary']['fix_share']['n'], d['summary']['reverts'])")"
+expect_rc "tasks done" 2 "$(q "d['summary']['tasks_done']")"
+expect_rc "cycle time in hours: median, p75, n" "7.5 8.75 2" "$(q "'%s %s %s' % (d['summary']['cycle_h']['median'], d['summary']['cycle_h']['p75'], d['summary']['cycle_h']['n'])")"
+expect_rc "review rounds per reviewed task" 1.5 "$(q "d['summary']['review_rounds']['mean']")"
+expect_rc "rework rate: one of two sent back" "1/2" "$(q "'%d/%d' % (d['summary']['rework_rate']['num'], d['summary']['rework_rate']['n'])")"
+expect_rc "time in status: IN_PROGRESS of T-1 counts both stretches" 6.0 "$(q "[t for t in d['tasks'] if t['cycle_h'] == 10.0][0]['status_h']['IN_PROGRESS']")"
+expect_rc "weekly rows, Monday keys" "2026-01-05 2026-01-12 2026-01-19" "$(q "' '.join(w['week'] for w in d['weekly'])")"
+expect_rc "tests per weekly snapshot (python, then go)" "2 5 7" "$(q "' '.join(str(w['tests']) for w in d['weekly'])")"
+expect_rc "tests by pattern" "{'python': 5, 'go': 2}" "$(q "d['summary']['tests_by_pattern']")"
+expect_rc "release lead time from the second tag" 6 "$(q "d['summary']['release_lead_days']['n']")"
+# tokens: m1 once (streamed twice), m2, m3; the sibling project is not read
+expect_rc "tokens deduplicated by message id, sibling project left out" 2001600 "$(q "d['summary']['tokens']")"
+expect_rc "cost at the configured price; unpriced model left out" 2.02 "$(q "d['summary']['cost_usd_est']")"
+expect_rc "the unpriced model is named" true "$(q "any(w['code']=='unpriced' and 'claude-other-model' in w['message'] for w in d['warnings'])" | tr A-Z a-z)"
+expect_rc "cost is marked notional" true "$(q "any(w['code']=='cost-notional' for w in d['warnings'])" | tr A-Z a-z)"
+expect_rc "tokens per task by branch" 2001100 "$(q "[t for t in d['tasks'] if t['cycle_h'] == 10.0][0]['tokens']")"
+expect_rc "roles from transcripts; check roles share" "{'code-reviewer': 1} 1.0" "$(q "'%s %s' % (d['summary']['roles'], d['summary']['check_role_share']['value'])")"
+expect_rc "interrupts, escalations (journal), tool errors per 100" "1 1 50.0" "$(q "'%s %s %s' % (d['summary']['interrupts'], d['summary']['escalations'], d['summary']['tool_errors_per_100'])")"
+expect_rc "active time: gaps up to 15 minutes" 0.17 "$(q "d['summary']['active_h']")"
+expect_rc "auto event: first agent instructions" "agent-instructions 2026-01-12 auto" "$(q "' '.join([(e['name'], e['date'], e['source']) for e in d['events'] if e['name']=='agent-instructions'][0])")"
+expect_rc "event window: before and after" "2 5" "$(q "'%d %d' % ([e for e in d['events'] if e['name']=='agent-instructions'][0]['before']['work_commits_per_week'], [e for e in d['events'] if e['name']=='agent-instructions'][0]['after']['work_commits_per_week'])")"
+expect_rc "correlation, not causation" true "$(q "any(w['code']=='correlation' for w in d['warnings'])" | tr A-Z a-z)"
+
+# privacy: ids hashed, no subjects, prompts, names or e-mails
+for s in T-1 T-2 secret-subject secret-prompt anthropic.com dependabot example.invalid "$R"; do
+  if grep -qF -- "$s" "$J"; then bad "output carries no '$s'"; else ok "output carries no '$s'"; fi
+done
+python3 "$M" --format json --raw-ids | grep -q '"T-1"'; expect_rc "--raw-ids prints ids as they are" 0 "$?"
+
+# Markdown: tables, limitations, period filter
+MD="$(python3 "$M" --since 2026-01-12 --until 2026-01-18 2>/dev/null)"
+printf '%s' "$MD" | grep -q '^| Weeks | 1 |'; expect_rc "--since/--until narrow the weeks" 0 "$?"
+printf '%s' "$MD" | grep -q 'Correlation, not causation'; expect_rc "events section warns" 0 "$?"
+printf '%s' "$MD" | grep -q '^## Limitations'; expect_rc "limitations from warnings" 0 "$?"
+printf '%s' "$MD" | grep -q 'subscription: notional'; expect_rc "cost row says notional" 0 "$?"
+
+# manual events, --no-auto-events
+python3 "$M" --format json --no-auto-events --event gates-on=2026-01-14 > "$J"
+expect_rc "only the manual event" "gates-on manual" "$(q "' '.join(e['name'] + ' ' + e['source'] for e in d['events'])")"
+python3 "$M" --event broken 2>/dev/null >/dev/null; expect_rc "a malformed --event is an error" 2 "$?"
+
+# no transcripts, no journal: no data, not 0
+mv .teamwright/logs "$TMP/logs.off"
+python3 "$M" --format json --no-transcripts > "$J"
+expect_rc "without transcripts and journal: tokens are no data" None "$(q "d['summary']['tokens']")"
+expect_rc "weekly tokens are no data too" "None None None" "$(q "' '.join(str(w['tokens']) for w in d['weekly'])")"
+expect_rc "the missing sources are warned" "True True" "$(q "' '.join(str(any(w['code']==c for w in d['warnings'])) for c in ('no-transcripts','no-journal'))")"
+mv "$TMP/logs.off" .teamwright/logs
+
+# trailer switched off in settings -> warning
+mkdir -p .claude && printf '{"includeCoAuthoredBy": false}\n' > .claude/settings.json
+python3 "$M" --format json > "$J"
+expect_rc "trailer switched off in settings is warned" true "$(q "any(w['code']=='trailer-off' and 'project' in w['message'] for w in d['warnings'])" | tr A-Z a-z)"
+rm -rf .claude
+
+# --write: one file under docs/metrics, nothing else touched
+before="$(git status --porcelain | sort)"
+python3 "$M" --write >/dev/null 2>&1
+ls docs/metrics/metrics-*.md >/dev/null 2>&1; expect_rc "--write saves docs/metrics/metrics-<date>.md" 0 "$?"
+expect_rc "--write adds only docs/metrics" "?? docs/" "$(git status --porcelain | sort | grep -vxF -- "$before" | tr '\n' ' ' | sed 's/ $//')"
+python3 "$M" --write --out-dir ../outside >/dev/null 2>&1; expect_rc "--out-dir outside the repository is refused" 2 "$?"
+rm -rf docs/metrics
+
+# --ci: skipped with a warning when gh cannot be used; failed share when it can
+mkdir -p "$TMP/bin"
+printf '#!/usr/bin/env bash\n[ "$1" = auth ] && exit 1\nexit 0\n' > "$TMP/bin/gh-noauth"
+cat > "$TMP/bin/gh-ok" <<'SH'
+#!/usr/bin/env bash
+[ "$1" = auth ] && exit 0
+echo '[{"conclusion":"failure","createdAt":"2026-01-12T10:00:00Z","updatedAt":"2026-01-12T10:05:00Z","status":"completed"},{"conclusion":"success","createdAt":"2026-01-13T10:00:00Z","updatedAt":"2026-01-13T10:03:00Z","status":"completed"}]'
+SH
+chmod +x "$TMP/bin/gh-noauth" "$TMP/bin/gh-ok"
+TW_GH="$TMP/bin/gh-noauth" python3 "$M" --format json --ci > "$J"
+expect_rc "--ci without auth: skipped with a warning" "False True" "$(q "'%s %s' % (d['sources']['ci'], any(w['code']=='ci-skipped' for w in d['warnings']))")"
+TW_GH="$TMP/bin/gh-ok" python3 "$M" --format json --ci > "$J"
+expect_rc "--ci: failed share of the week" "1/2" "$(q "'%d/%d' % (d['weekly'][1]['ci_failed_share']['num'], d['weekly'][1]['ci_failed_share']['n'])")"
+python3 "$M" --format json > "$J"
+expect_rc "no --ci: gh is never asked" False "$(q "d['sources']['ci']")"
+
+# config errors are loud
+printf '{"windw_days": 3}\n' > .teamwright/tw-metrics.json
+python3 "$M" >/dev/null 2>&1; expect_rc "an unknown config key is an error" 2 "$?"
+
+# shipped files
+python3 -m json.tool "$KIT/template/scripts/metrics/tw-metrics.example.json" >/dev/null; expect_rc "example config is JSON" 0 "$?"
+[ -x "$M" ] && ok "tw-metrics is executable" || bad "tw-metrics is executable"
+
+finish

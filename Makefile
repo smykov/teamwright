@@ -5,7 +5,7 @@ SH_FILES := $(wildcard $(HOOKS)/*.sh) $(HOOKS)/pre-commit $(HOOKS)/commit-msg $(
             template/scripts/install-hooks.sh template/scripts/tw-run template/scripts/tw-gate template/scripts/tw-scan template/scripts/tw-test template/scripts/tw-mutants scripts/release-check.sh $(wildcard tests/*.sh) \
             examples/demo.sh
 GITLEAKS_CONFIG := .gitleaks.toml
-METRICS := template/scripts/metrics/teamwright-metrics
+METRICS := template/scripts/metrics/teamwright-metrics template/scripts/metrics/tw-metrics
 
 .PHONY: test lint scan check release-check demo
 
@@ -23,6 +23,7 @@ lint:            ## shellcheck + python syntax + Markdown links + JSON validity
 	@python3 scripts/check-links.py && echo "markdown links and anchors: ok"
 	@python3 -m json.tool template/.claude/settings.json >/dev/null && echo "settings.json: ok"
 	@python3 -m json.tool template/scripts/metrics/metrics.example.json >/dev/null && echo "metrics.example.json: ok"
+	@python3 -m json.tool template/scripts/metrics/tw-metrics.example.json >/dev/null && echo "tw-metrics.example.json: ok"
 	@for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json; do python3 -m json.tool $$f >/dev/null || exit 1; done; echo "plugin manifests: ok"
 	@python3 scripts/check-versions.py
 	@python3 scripts/tw-install.py --project . --kit . plan --config template/.teamwright/config.example.yml >/dev/null && echo "config.example.yml: ok"

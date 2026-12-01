@@ -2,6 +2,17 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.21.0] - unreleased
+
+### Added
+- **`/teamwright:metrics` and `scripts/metrics/tw-metrics`: a weekly snapshot of agentic development metrics.** One weekly axis over git, the hook journal and Claude Code transcripts: work commits and tasks done per week, cycle time (median, p75, n) and start → `CODE_COMPLETE` in hours, time in each status, review rounds, rework rate, fix share and reverts, release lead time from tags, test functions counted on weekly snapshots of the branch (patterns for ten stacks, configurable), agent share by trailer or agent author, roles spawned and the share of checking roles, tokens once per message id and their notional cost at a dated list-price table (per task through the session's git branch), active time, interrupts, escalations and tool errors. Before/after windows around process events — `--event NAME=DATE` and the first commit of `CLAUDE.md`/`AGENTS.md`, `.claude/`, the hooks, `.teamwright/` and each kit version — always labelled correlation, not causation. Read-only and offline; `--write` keeps `docs/metrics/metrics-<date>.md|json`; `--ci` reads workflow runs through an authenticated `gh`, else it is skipped with a warning. Shares the ledger, fix, trailer and transition definitions with `teamwright-metrics`. The Limitations section comes from the warnings: short history, few tasks, a trailer-coverage break, the trailer switched off in Claude Code settings, agent sessions with no agent-signed commit, missing or expired transcripts, notional and unpriced cost. Task ids are hashed, authors are classes, no subject, prompt, name or e-mail is printed (threat model TM-34). Options: `.teamwright/tw-metrics.json` (`scripts/metrics/tw-metrics.example.json`). Not yet: cross-task recurrences, defects after a release, review findings by severity, CI through `glab`, a scheduled snapshot ([metrics.md](docs/process/metrics.md#5-weekly-snapshot-tw-metrics), *Next*).
+- `/teamwright:adopt` offers a baseline snapshot in its next steps.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- Take a first snapshot now: `/teamwright:metrics --write`. For weekly snapshots, run it by hand or from a job your project owns (`docs/usage.md`, *Metrics*); the kit has no scheduler.
+- A stack whose tests the defaults do not find: `tests` in `.teamwright/tw-metrics.json`.
+
 ## [0.20.0] - 2026-11-28
 
 ### Added

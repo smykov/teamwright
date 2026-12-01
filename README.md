@@ -202,7 +202,7 @@ Every number carries its n and source; a missing source prints `no data`, never 
 1. **`/teamwright:flow`** picks the first ready task. A problem-investigator writes the analysis; a test-writer adds a failing test; a developer makes it pass; the orchestrator (the main session) commits locally.
 2. **Review.** A fresh code-reviewer reads the diff, the task and the principles and writes a review record. Up to two rounds of changes, then it escalates to you.
 3. **Push, verify, accept.** You decide when to push. A task-validator runs the tests against the running system and writes a verify record, then checks every Acceptance item and writes its verdict; with both `PASS` for the current code the task is `DONE`.
-4. **`/teamwright:status`** at any time shows the mode, the tasks and the next action. After a week, run `python3 scripts/metrics/teamwright-metrics`.
+4. **`/teamwright:status`** at any time shows the mode, the tasks and the next action. After a week, run `python3 scripts/metrics/teamwright-metrics`, or `/teamwright:metrics` for the weekly snapshot (take one with `--write` on day one: it is the "before").
 
 More on onboarding, gate modes, the flow router, Docker runners, configuration changes, updating and manual install: [docs/usage.md](docs/usage.md).
 
@@ -223,6 +223,7 @@ More on onboarding, gate modes, the flow router, Docker runners, configuration c
 | [`/teamwright:update`](skills/update/SKILL.md) | updates the plugin (`claude plugin update`, the project's channel) and the kit files in this project from the new copy: plan first, apply and commit on your yes, then restart Claude Code |
 | [`/teamwright:parallel`](skills/parallel/SKILL.md) | several tasks at once, each in its own worktree and session, when their seams do not overlap; merges each approved branch back (rebased, gate green) before one push. `auto`: the orchestrator prepares each worktree's context index, runs its stages headless (`claude -p`, one stage per session), merges approved tasks and starts the next; owner decisions are collected |
 | [`/teamwright:sprint`](skills/sprint/SKILL.md) | which tasks can go into the autonomous queue, which cannot and why, what would stop a chain; on your "yes", opens the Issues and starts the queue |
+| [`/teamwright:metrics`](skills/metrics/SKILL.md) | read-only weekly snapshot: throughput, cycle time, review rounds, rework, fix share, tests per week, agent share (with a warning when the commit trailer is off), tokens and notional cost per task from Claude Code transcripts, before/after windows around process events; `--write` keeps it in `docs/metrics/` |
 | [`/teamwright:improve`](skills/improve/SKILL.md) | measures what the process costs here (send-backs, findings by severity, DRAIN exceptions, context-tool use, before/after a settings change) and proposes changes: a setting, a project rule, or feedback |
 | [`/teamwright:feedback`](skills/feedback/SKILL.md) | sends an improvement to this repository — an issue through the forms or a pull request from a fork — anonymised, after you read it |
 | [`/teamwright:reconfigure`](skills/reconfigure/SKILL.md) | swaps a tool provider or changes the config through `.teamwright/config.next.yml` |
@@ -278,6 +279,7 @@ Paths are in your repository after install; each links to its source in [`templa
 | [`scripts/tw-scan`](template/scripts/tw-scan) | the commit's secret and forbidden-file scan over the working tree, before the commit; changes nothing | tool |
 | [`scripts/tw-mutants`](template/scripts/tw-mutants) | re-runs a task's mutant catalog on a throwaway copy in one runner start, with generated code copied or generated and a per-copy build cache; fails only on a survivor that breaks a named guarantee | tool |
 | [`scripts/metrics/teamwright-metrics`](template/scripts/metrics/teamwright-metrics) | metrics from git, task records and journals | tool |
+| [`scripts/metrics/tw-metrics`](template/scripts/metrics/tw-metrics) | the weekly snapshot behind `/teamwright:metrics`: git, journals and Claude Code transcripts on one weekly axis, task ids hashed | tool |
 | [`scripts/tw-req`](template/scripts/tw-req) | one requirement by id: its row, the spec sections and tasks that cite it | tool |
 | [`scripts/tw-ci-changes`](template/scripts/tw-ci-changes) | tells CI whether a push carried code or only task records since the previous run | tool |
 
