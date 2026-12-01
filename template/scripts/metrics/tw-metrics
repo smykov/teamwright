@@ -846,7 +846,8 @@ def main(argv=None):
     if commits is None:
         die("cannot read the history of %s" % ns.rev)
     eng.classify_commits(commits, opt)
-    breaks = eng.trailer_breaks(commits, opt)
+    brk = eng.trailer_breaks(commits, opt)
+    breaks = [(a, b) for a, b, _ in brk]  # in_breaks() takes (start, end) pairs
     cls = author_classes(top, ns.rev, agent_rx, bot_rx)
     events_t, _spr, _cov = eng.parse_transitions(commits, opt, eng.load_aliases(opt.status_aliases))
     raw_tasks = eng.build_tasks(events_t, None)
@@ -1029,7 +1030,7 @@ def main(argv=None):
     if not raw_tasks:
         warn("no-transitions", "No task-transition commits parsed: cycle time, review rounds and rework "
              "are no data (see teamwright-metrics --debug).")
-    for b in breaks:
+    for b in brk:
         warn("trailer-break", "Agent trailer coverage broke from %s to %s (agent share %.0f%% against "
              "a baseline of %.0f%%): a settings change or squash, not necessarily less agent work; "
              "agent share is unreliable there." % (b[2]["from"], b[2]["to"] or "the end",
