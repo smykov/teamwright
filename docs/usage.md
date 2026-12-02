@@ -334,3 +334,15 @@ python3 scripts/metrics/teamwright-metrics --repo ../other-repo     # any git re
 - **Acceptance**: first-pass acceptance by task type, cost and tokens per accepted task (`--prices`), escaped defects from the optional `escaped_from:` field (`--escape-window-days`).
 
 Every number carries its n and source; a missing source prints `no data`, never `0`. Definitions and biases: [metrics.md](process/metrics.md).
+
+### Weekly snapshot: `/teamwright:metrics`
+
+```bash
+python3 scripts/metrics/tw-metrics                                 # Markdown: summary, last 12 weeks, events, limitations
+python3 scripts/metrics/tw-metrics --format json --write           # docs/metrics/metrics-<date>.json
+python3 scripts/metrics/tw-metrics --event gates-on=2026-02-02 --window-days 21
+```
+
+Throughput, cycle time (median, p75, n), review rounds, rework, fix share, test functions per week, agent share, tokens and notional cost per task from Claude Code transcripts, and windows before and after process events — the first commit of `CLAUDE.md`, `.claude/`, the hooks, each kit version, and any `--event` you name. Before/after is correlation, not causation; the report says so. Task ids are hashed; authors are counted as human, agent or bot. Options per project (test patterns for your stack, the price table and its date): `.teamwright/tw-metrics.json`, format in `scripts/metrics/tw-metrics.example.json`.
+
+Take the first snapshot when you adopt the process: the git history fills in the weeks before it, but token numbers exist only while Claude Code still keeps the transcripts. teamwright has no scheduler; for a snapshot every week, run it by hand or from a job your project owns, for example a weekly CI job that runs `python3 scripts/metrics/tw-metrics --write` and opens a pull request with the file. Such a job has no transcripts of your machine, so its snapshots carry git and journal numbers only.

@@ -4,8 +4,8 @@ Guidance for agents working on **teamwright itself** — the Claude Code plugin 
 
 ## Layout
 
-- `skills/` — plugin commands (`/teamwright:adopt`, `init`, `requirements`, `flow`, `router` and the stage commands (`analyze`, `red-tests`, `implement`, `review`, `verify`), `parallel`, `status`, `progress`, `blockers`, `settings`, `update`, `improve`, `feedback`, `reconfigure`).
-- `template/` — what gets installed into a project: `AGENTS.md`, role agents, hooks, docs templates, metrics CLI.
+- `skills/` — plugin commands (`/teamwright:adopt`, `init`, `requirements`, `flow`, `router` and the stage commands (`analyze`, `red-tests`, `implement`, `review`, `verify`), `parallel`, `status`, `progress`, `blockers`, `settings`, `update`, `improve`, `metrics`, `feedback`, `reconfigure`).
+- `template/` — what gets installed into a project: `AGENTS.md`, role agents, hooks, docs templates, metrics CLI and the weekly snapshot (`tw-metrics`).
 - `docs/process/` — process reference; copied into projects on install, linked from the role files.
 - `providers/<capability>/<provider>.md` — tool adapters rendered into `AGENTS.md` and the role files.
 - `scripts/` — installer (`tw-install.py`), router (`tw-next.py`), progress report (`tw-progress.py`), sprint candidates (`tw-sprint.py`), backlog facts (`tw-groom.py`), setup doctor (`tw-doctor.py`), context-tool check (`tw-context.py`), process data (`tw-process.py`), parallel worktrees (`tw-parallel.py`), release check, threat-model check (`check-threat-model.py`).

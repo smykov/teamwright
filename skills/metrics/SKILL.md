@@ -1,0 +1,39 @@
+---
+name: metrics
+description: Weekly snapshot of agentic development metrics from git, the hook journal and Claude Code transcripts — throughput, cycle time (median, p75, n), review rounds, rework, fix and revert share, test functions per week, agent share with a broken-trailer warning, tokens and notional cost per task, and before/after windows around process events. Read-only; --write saves docs/metrics/metrics-<date>.md|json. Use when the owner asks how the agentic process performs, wants a baseline before a change, or a weekly snapshot.
+argument-hint: "[--since YYYY-MM-DD] [--until YYYY-MM-DD] [--window-days N] [--event NAME=YYYY-MM-DD ...] [--format md|json] [--write] [--ci]"
+allowed-tools: Bash(python3 scripts/metrics/tw-metrics *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/template/scripts/metrics/tw-metrics" *) Bash(git status *) Bash(git log *) Bash(test -f *)
+---
+
+# /teamwright:metrics — weekly snapshot
+
+Arguments: `$ARGUMENTS`. Read-only: nothing is changed, committed or sent. `--write` adds one file under `docs/metrics/`; `--ci` asks an already authenticated `gh` for workflow runs and is skipped with a warning otherwise. **Every number comes from the script** — never from the session's memory, an agent's report or an estimate.
+
+## 1. Run
+
+The project's copy (installed with the kit) when `test -f scripts/metrics/tw-metrics` succeeds, else the plugin's — one of:
+
+```bash
+python3 scripts/metrics/tw-metrics $ARGUMENTS
+python3 "${CLAUDE_PLUGIN_ROOT}/template/scripts/metrics/tw-metrics" $ARGUMENTS
+```
+
+A run from the plugin's copy outside a teamwright project works too: git and transcripts need no kit.
+
+Without `--format`, the output is Markdown. For your own reading of the numbers, run it once more with `--format json` (same data, every week, every task).
+
+## 2. Report — in the owner's language (`language` in `.teamwright/config.yml`)
+
+1. **Sources** — one line: which of git, hook journal, transcripts and CI were read. A source that is `no` makes its numbers `no data`; say that, never `0`.
+2. **Summary** — the script's table as it is; add at most one sentence per row that needs it.
+3. **Trend** — the last weeks from the weekly table: what moved (cycle time, rework, tests, cost) and over how many tasks (`n`). Under 10 tasks a median is an anecdote: say so.
+4. **Events** — each before/after row with the script's wording: **correlation, not causation**. Never write "X made us N % faster".
+5. **Limitations** — every warning, in the script's order. The agent-share warnings (`trailer-break`, `trailer-off`, `trailer-missing`) go first when present: the agent share is then a broken measurement, not less agent work.
+
+Task ids are hashed in the output; keep them that way in the report. Use `--raw-ids` only when the owner asks, and only for a local reading.
+
+## 3. Baseline and weekly snapshots
+
+Without a baseline "before", later numbers cannot be read. When the owner wants snapshots kept: `--write` once now (the git history gives the retrospective weeks), commit on "yes" (`docs(metrics): snapshot <date>`), and the same command weekly — teamwright has no scheduler of its own; a project scheduler or CI job can run `python3 scripts/metrics/tw-metrics --write` (`docs/usage.md`, *Metrics*). Transcripts are local and Claude Code removes old ones, so token numbers exist only for weeks a snapshot was taken while they were there.
+
+Options (test patterns per stack, price table and its date, event paths, window) live in `.teamwright/tw-metrics.json`; the format is `scripts/metrics/tw-metrics.example.json`. `No test functions matched` → propose the `tests` entry for this stack, from the test files you see.
