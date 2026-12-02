@@ -420,6 +420,18 @@ def transcript_dirs(repo, explicit):
         return []
     roots = worktree_roots(repo)
     encs = {encode_path(r) for r in roots}
+    # Claude Code names the directory after the path as the session saw it, before symlinks
+    # are resolved (macOS: /var -> /private/var), so encode the logical path of the checkout too.
+    for start in (os.environ.get("PWD"), os.path.abspath(repo)):
+        p = start
+        while p and os.path.isabs(p):
+            if os.path.realpath(p) in roots:
+                encs.add(encode_path(p))
+                break
+            parent = os.path.dirname(p)
+            if parent == p:
+                break
+            p = parent
     out = []
     for name in sorted(os.listdir(base)):
         full = os.path.join(base, name)

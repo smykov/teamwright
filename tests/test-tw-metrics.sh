@@ -166,6 +166,15 @@ expect_rc "--ci: failed share of the week" "1/2" "$(q "'%d/%d' % (d['weekly'][1]
 python3 "$M" --format json > "$J"
 expect_rc "no --ci: gh is never asked" False "$(q "d['sources']['ci']")"
 
+# a checkout reached through a symlink (macOS: /var -> /private/var): Claude Code names the
+# transcript directory after the logical path, not the resolved one
+ln -s "$R" "$TMP/alias"
+LTD="$CLAUDE_CONFIG_DIR/projects/$(printf '%s' "$TMP/alias" | sed 's/[^A-Za-z0-9]/-/g')"
+mv "$TD" "$LTD"
+(cd "$TMP/alias" && python3 "$M" --format json) > "$J"
+expect_rc "symlinked checkout: transcripts found under the logical path" True "$(q "d['sources']['transcripts']")"
+mv "$LTD" "$TD"
+
 # config errors are loud
 printf '{"windw_days": 3}\n' > .teamwright/tw-metrics.json
 python3 "$M" >/dev/null 2>&1; expect_rc "an unknown config key is an error" 2 "$?"
