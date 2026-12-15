@@ -84,7 +84,7 @@ def settings_history(project):
 
 
 SETTING_KEYS = ("REVIEW_BLOCKING", "BATCH_MAX_TASKS", "BATCH_PARALLEL", "BATCH_BY_PRIORITY",
-                "AUTONOMY_START", "AUTONOMY_CONTINUE")
+                "AUTONOMY_START", "AUTONOMY_CONTINUE", "ACCEPTANCE_RULE", "MUTANT_CATALOG_RULE")
 _PH = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
 
 
@@ -95,7 +95,9 @@ def setting_values(proc):
             "BATCH_PARALLEL": str(proc["batch"]["parallel"]),
             "BATCH_BY_PRIORITY": ", ".join("%s %s" % kv for kv in sorted(proc["batch"]["by_priority"].items())),
             "AUTONOMY_START": proc["autonomy"]["start"],
-            "AUTONOMY_CONTINUE": "true" if proc["autonomy"]["continue"] else "false"}
+            "AUTONOMY_CONTINUE": "true" if proc["autonomy"]["continue"] else "false",
+            "ACCEPTANCE_RULE": _config.acceptance_rule(proc),
+            "MUTANT_CATALOG_RULE": _config.mutant_catalog_rule(proc)}
 
 
 def render_drift(project, kit=KIT):

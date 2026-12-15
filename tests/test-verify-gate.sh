@@ -50,7 +50,7 @@ validate() {
   local id="$1" v="$2" out content n; shift 2
   n=$(( $(find "$(xd "$id")" -maxdepth 1 -type f -name '*.md' 2>/dev/null | sed 's#.*/##' | grep -c '^[0-9]*\.md$') + 1 ))
   content="$(printf -- '---\ntask: %s\nround: %s\nverdict: %s\ncommit: %s\nvalidator: %s\n%b---\n## Acceptance checked\n- every item against evidence\n' \
-    "$id" "$n" "$v" "${VCOMMIT:-$(git -C "$P" rev-parse HEAD)}" "${VALIDATOR_FIELD:-task-validator}" "${VMETHOD:+method: $VMETHOD\n}")"
+    "$id" "$n" "$v" "${VCOMMIT:-$(git -C "$P" rev-parse HEAD)}" "${VALIDATOR_FIELD:-task-validator}" "${VMETHOD:+method: $VMETHOD\n}${VDEFECT:+defect: $VDEFECT\n}")"
   out="$(run Write "$S" "file_path=$(xd "$id")/$n.md" "content=$content" "$@")"
   if [ -z "$out" ]; then mkdir -p "$(xd "$id")"; printf '%s\n' "$content" > "$(xd "$id")/$n.md"; landed "$(xd "$id")/$n.md" "$@"; fi
   printf '%s' "$out"
@@ -246,6 +246,21 @@ vtask T-35 CODE_COMPLETE none false
 VMETHOD=sweep validate T-35 FAIL "${VAL[@]}" >/dev/null; validate T-35 PASS "${VAL[@]}" >/dev/null
 VMETHOD=sweep validate T-35 FAIL "${VAL[@]}" >/dev/null
 out="$(VMETHOD=sweep validate T-35 FAIL "${VAL[@]}")"; expect_allow "a PASS between failing sweeps resets the count" "$out"
+# process.verify.acceptance_rounds: a FAIL needs a behaviour defect; after N FAILs, PASS or NEEDS_OWNER (#56)
+[ -f "$P/.teamwright/config.yml" ] && cp "$P/.teamwright/config.yml" "$TMP/cfg.keep2"
+printf 'version: 1\nprocess:\n  verify:\n    acceptance_rounds: 1\n' > "$P/.teamwright/config.yml"
+vtask T-36 CODE_COMPLETE none false
+out="$(validate T-36 FAIL "${VAL[@]}")"; expect_deny "acceptance_rounds: a FAIL without a behaviour defect is refused" "$out" "defect: behaviour"
+out="$(VDEFECT="test gap only" validate T-36 FAIL "${VAL[@]}")"; expect_deny "acceptance_rounds: a test gap is not a defect" "$out" "follow-ups"
+out="$(VDEFECT="behaviour - empty header returns 200, not 400" validate T-36 FAIL "${VAL[@]}")"; expect_allow "acceptance_rounds: a FAIL with a behaviour defect is recorded" "$out"
+out="$(VDEFECT="behaviour - another one" validate T-36 FAIL "${VAL[@]}")"; expect_deny "acceptance_rounds 1: a second FAIL is refused" "$out" "verdict: NEEDS_OWNER"
+out="$(validate T-36 NEEDS_OWNER "${VAL[@]}")"; expect_allow "acceptance_rounds: NEEDS_OWNER after the limit is accepted" "$out"
+out="$(VDEFECT="behaviour - after the owner's decision" validate T-36 FAIL "${VAL[@]}")"; expect_allow "acceptance_rounds: the owner's decision starts the count again" "$out"
+vtask T-37 CODE_COMPLETE none false
+validate T-37 PASS "${VAL[@]}" >/dev/null; out="$(validate T-37 PASS "${VAL[@]}")"; expect_allow "acceptance_rounds: PASS needs no defect" "$out"
+rm -f "$P/.teamwright/config.yml"; [ -f "$TMP/cfg.keep2" ] && cp "$TMP/cfg.keep2" "$P/.teamwright/config.yml"
+vtask T-38 CODE_COMPLETE none false
+out="$(validate T-38 FAIL "${VAL[@]}")"; expect_allow "setting off: a FAIL needs no defect field" "$out"
 vtask T-17 CODE_COMPLETE none false
 mkdir -p "$(xd T-17)"; printf -- '---\ntask: T-17\nround: 1\nverdict: PASS\ncommit: %s\nvalidator: task-validator\n---\n' "$(git -C "$P" rev-parse HEAD)" > "$(xd T-17)/1.md"
 out="$(to T-17 CODE_COMPLETE DONE)"; expect_deny "a PASS verdict not written through the gate does not count" "$out" "validation.jsonl"

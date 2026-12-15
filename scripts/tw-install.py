@@ -234,6 +234,8 @@ def load_config(path):
     cfg["batch_by_priority"] = ", ".join("%s %s" % kv for kv in sorted(proc["batch"]["by_priority"].items()))
     cfg["autonomy_start"] = proc["autonomy"]["start"]
     cfg["autonomy_continue"] = "true" if proc["autonomy"]["continue"] else "false"
+    cfg["acceptance_rule"] = _config.acceptance_rule(proc)
+    cfg["mutant_catalog_rule"] = _config.mutant_catalog_rule(proc)
     explicit = cfg.get("mode") in MODES
     cfg["mode"] = _config.mode_of(cfg)          # missing -> enforce, as the gates read it
     if not explicit:

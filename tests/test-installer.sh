@@ -898,6 +898,22 @@ has "a pattern that does not compile is refused" "$TMP/out" "process.questions.c
 cp "$TMP/ps.yml" "$TMP/ps-fq2.yml"
 printf 'process:\n  flow:\n    max_tasks_per_session: 0\n  questions:\n    closed_patterns: ["erledigt", "geschlossen"]\n' >> "$TMP/ps-fq2.yml"
 tw plan --project "$PS" --config "$TMP/ps-fq2.yml" > "$TMP/out" 2>&1; expect_rc "flow and questions settings accepted" 0 "$?"
+# acceptance rounds and catalog size (0.23, #56)
+cp "$TMP/ps.yml" "$TMP/ps-vf.yml"
+printf 'process:\n  verify:\n    acceptance_rounds: 9\n    mutant_catalog_max: x\n' >> "$TMP/ps-vf.yml"
+tw plan --project "$PS" --config "$TMP/ps-vf.yml" > "$TMP/out" 2>&1
+expect_rc "invalid verify settings: plan fails" 1 "$?"
+has "acceptance_rounds out of range is refused" "$TMP/out" "process.verify.acceptance_rounds must be 0..5"
+has "a non-number catalog size is refused" "$TMP/out" "process.verify.mutant_catalog_max must be 0..500"
+has "default render: no acceptance limit" "$PS/.claude/agents/task-validator.md" "Acceptance rounds: no limit"
+has "default render: no catalog limit for the test-writer" "$PS/.claude/agents/test-writer.md" "Catalog size: no limit"
+VF="$TMP/verify-set"; mkdir -p "$VF"; git -C "$VF" init -q -b main
+cp "$TMP/ps.yml" "$TMP/ps-vf2.yml"
+printf 'process:\n  verify:\n    acceptance_rounds: 1\n    mutant_catalog_max: 15\n' >> "$TMP/ps-vf2.yml"
+tw apply --project "$VF" --config "$TMP/ps-vf2.yml" > "$TMP/out" 2>&1; expect_rc "verify settings accepted" 0 "$?"
+has "acceptance_rounds rendered into the validator" "$VF/.claude/agents/task-validator.md" "Acceptance rounds: 1"
+has "catalog size rendered into the test-writer" "$VF/.claude/agents/test-writer.md" "at most 15 mutants"
+expect_rc "verify settings: no render drift" "" "$(python3 "$KIT/scripts/tw-process.py" --project "$VF" --json | python3 -c 'import json,sys; print(" ".join(d["setting"] for d in json.load(sys.stdin)["render_drift"]))')"
 grep -q "review_blocking" "$PS/.teamwright/config.yml" && bad "rendered helper keys are not written back" || ok "rendered helper keys are not written back"
 
 # render drift (#6): a settings change does not reach a locally edited role file

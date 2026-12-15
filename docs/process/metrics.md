@@ -242,6 +242,7 @@ current branch; without `gh` or its login the CI columns are left out with a war
 | | first-pass acceptance | share of reviewed tasks approved in round 1 and never sent back, by review or by acceptance |
 | | rework rate | share of reviewed tasks sent back to `IN_PROGRESS`/`ANALYSIS`, in total and split by source: returned by review (from `NEEDS_REVIEW`) and returned by acceptance or verify (from `CODE_COMPLETE` and later). A change to the acceptance rule moves the second without the code changing |
 | | fix share, reverts | as in §1, over work commits |
+| | follow-ups | lines `- [ ] …` of `docs/tasks/<ID>.follow-ups/*.md` over the history: opened (the line appears) and closed (ticked or removed) per week, open at the end of the week and the Medium-and-above among them, age of the open ones, opened by origin (surviving mutant, review finding, other) and per done task. A link appended later (`-> T-NNN`) is the same line; `## Follow-ups` sections of older task records are not counted. With an acceptance-round limit (`process.verify.acceptance_rounds`) returns from acceptance fall and this backlog grows: read the two together |
 | | CI (`--ci`) | share of completed runs that failed, run duration |
 | Tests | test functions | `git grep -c` of per-language patterns on the last first-parent commit before each week's end; patterns are configurable |
 | Agents | agent share | work commits with an agent trailer or an agent author; `unreliable` inside a trailer-coverage break |
@@ -249,7 +250,7 @@ current branch; without `gh` or its login the CI columns are left out with a war
 | Cost | tokens, ≈ $ | transcript usage, once per message id, × the price table; per task through the session's git branch (`task/T-7`, `tw/T-7`). Cost per task prints how many done tasks have token data: sessions on CI runners and sessions over several tasks have none |
 | | active time | gaps between transcript events of at most `active_gap_minutes` (15) |
 | | interventions | interrupts by a person, escalations (journal: once per session and task, not per `Stop` turn; records with no session and no task are reported apart, not counted), tool errors per 100 calls |
-| Process | events | `--event NAME=DATE`, plus the first commit adding `CLAUDE.md`/`AGENTS.md`, `.claude/`, `scripts/hooks/`, `.teamwright/` and each kit version recorded in `.teamwright/installed.json`; windows of `--window-days` (28) on each side. Kit versions installed less than `event_merge_days` (3) apart get one row (`kit-0.12.0–0.13.1`) |
+| Process | events | `--event NAME=DATE`, plus the first commit adding `CLAUDE.md`/`AGENTS.md`, `.claude/`, `scripts/hooks/`, `.teamwright/` and each kit version recorded in `.teamwright/installed.json`; windows of `--window-days` (28) on each side. Kit versions installed less than `event_merge_days` (3) apart get one row (`kit-0.12.0–0.13.1`); each commit that changes `process.verify.acceptance_rounds` is an `acceptance-rule` event |
 
 **Authors** are classes: `agent` (author matches `agent_author_regex`), `bot`
 (`bot_regex`, e.g. `[bot]` accounts), else `human`. Names and e-mails are never printed.

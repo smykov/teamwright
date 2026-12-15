@@ -98,6 +98,14 @@ starts() { if [ -f "$TMP/starts" ]; then wc -l < "$TMP/starts" | tr -d ' '; else
 out="$(mut app T-1 --tree "$W/tree" --check)"; rc=$?
 expect_rc "--check: a valid catalog exits 0" 0 "$rc"
 expect_rc "--check runs nothing" 0 "$(starts)"
+cp "$P/.teamwright/config.yml" "$TMP/cfg.keep"
+printf 'process:\n  verify:\n    mutant_catalog_max: 2\n' >> "$P/.teamwright/config.yml"
+out="$(mut app T-1 --tree "$W/tree" --check)"; rc=$?
+expect_rc "a catalog over mutant_catalog_max still runs" 0 "$rc"
+case "$out" in *"more than process.verify.mutant_catalog_max (2)"*) ok "a catalog over mutant_catalog_max is warned";; *) bad "a catalog over mutant_catalog_max is warned" "$out";; esac
+cp "$TMP/cfg.keep" "$P/.teamwright/config.yml"
+out="$(mut app T-1 --tree "$W/tree" --check)"
+case "$out" in *mutant_catalog_max*) bad "no limit set: no warning" "$out";; *) ok "no limit set: no warning";; esac
 
 out="$(mut app T-1 --tree "$W/tree")"; rc=$?
 expect_rc "all guarantee mutants killed, a follow-up survives: exit 0" 0 "$rc"

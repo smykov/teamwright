@@ -194,6 +194,13 @@ c 2026-02-03T09:00:40 "chore(task): T-6 CODE_COMPLETE→DONE"
 mkdir -p .teamwright/logs
 printf '{"@kit": {"version": "0.12.0"}}\n' > .teamwright/installed.json; git add .teamwright/installed.json; c 2026-02-02T08:00:00 "chore: kit 0.12.0"
 printf '{"@kit": {"version": "0.13.0"}}\n' > .teamwright/installed.json; git add .teamwright/installed.json; c 2026-02-03T08:00:00 "chore: kit 0.13.0"
+mkdir -p docs/tasks/T-5.follow-ups
+printf -- '- [ ] Medium: empty header path has no log line\n- [ ] T-5 v1 mutant 03-log-text survived\n' > docs/tasks/T-5.follow-ups/1.md
+git add docs/tasks; c 2026-02-02T15:30:00 "docs(task): T-5 follow-ups"
+printf -- '- [x] Medium: empty header path has no log line - closed: logged\n- [ ] T-5 v1 mutant 03-log-text survived -> T-9\n' > docs/tasks/T-5.follow-ups/1.md
+git add docs/tasks; c 2026-02-03T12:00:00 "docs(task): T-5 follow-up closed"
+printf 'version: 1\nprocess:\n  verify:\n    acceptance_rounds: 1\n' > .teamwright/config.yml
+git add .teamwright/config.yml; c 2026-02-03T13:00:00 "chore: one acceptance round"
 { for i in 1 2 3; do printf '{"ts":"2026-02-02T1%d:30:00Z","event":"Stop","session_id":"loop","outcome":"escalate","batch":["T-5"]}\n' "$i"; done
   for i in 1 2; do printf '{"ts":"2026-02-03T1%d:30:00Z","event":"Stop","outcome":"escalate"}\n' "$i"; done
 } > .teamwright/logs/outcomes.jsonl
@@ -208,6 +215,12 @@ has "markdown: rework label names both sources" "$TMP/md" "sent back after revie
 has "markdown: rework returned by acceptance" "$TMP/md" "returned by acceptance or verify"
 has "markdown: batched count beside the cycle time" "$TMP/md" "1 batched left out"
 has "markdown: unattributed escalations shown apart" "$TMP/md" "+2 with no session or task"
+expect_rc "follow-ups: opened, closed, open at the end, Medium+ open" "2 1 1 0" "$(q "' '.join(str(d['summary']['follow_ups'][k]) for k in ('opened','closed','open_end','open_medium_plus_end'))")"
+expect_rc "follow-ups by origin; a link appended later is the same line" "1 1 0" "$(q "' '.join(str(d['summary']['follow_ups']['by_origin'][k]) for k in ('mutant','review','other'))")"
+expect_rc "follow-ups per done task" 1.0 "$(q "d['summary']['follow_ups']['per_done_task']")"
+expect_rc "a change of acceptance_rounds is an event" True "$(q "any(e['name']=='acceptance-rule' for e in d['events'])")"
+has "markdown: follow-ups in the summary" "$TMP/md" "Follow-ups opened / closed"
+has "markdown: follow-ups in the weekly table" "$TMP/md" "Follow-ups +/−/open"
 expect_rc "first-pass acceptance: approved in round 1, never sent back" "1/2" "$(q "'%d/%d' % (d['summary']['first_pass']['num'], d['summary']['first_pass']['n'])")"
 expect_rc "kit versions a day apart: one event row" "kit-0.12.0–0.13.0" "$(q "' '.join(e['name'] for e in d['events'] if e['name'].startswith('kit-'))")"
 expect_rc "merged events warned" True "$(q "any(w['code']=='events-merged' for w in d['warnings'])")"
@@ -218,6 +231,7 @@ has "markdown: release lead time says why it is no data" "$TMP/md" "fewer than 2
 has "markdown: releases per week says why it is no data" "$TMP/md" "no tag matches release_tag_regex"
 cd "$R" || exit 1
 python3 "$M" --format json > "$J"
+expect_rc "no follow-up files: follow-ups are no data" None "$(q "d['summary']['follow_ups']")"
 expect_rc "releases per week from tags" 0.67 "$(q "d['summary']['releases_per_week']")"
 expect_rc "token coverage of done tasks" "2/2" "$(q "'%d/%d' % (d['summary']['task_token_coverage']['num'], d['summary']['task_token_coverage']['n'])")"
 python3 "$M" > "$TMP/md" 2>&1
