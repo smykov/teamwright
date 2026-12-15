@@ -382,7 +382,7 @@ if m and rel.startswith("docs/tasks/"):
         # two sampling rounds in a row each found a different survivor: a third sample
         # would find a third. Like two REQUEST_CHANGES in review: stop sampling.
         deny("validation of %s failed twice in a row; round %d is not another sample: "
-             "either `method: sweep` - re-run the catalog docs/tasks/%s.mutants/, then "
+             "either `method: sweep` - re-run the catalog docs/tasks/%s.mutants/ (and each per-area one), then "
              "mutate every condition, guard, return and write on the task's changed lines, "
              "record killed / survived / equivalent - or `verdict: NEEDS_OWNER` to "
              "escalate." % (tid, n, tid))

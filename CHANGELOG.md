@@ -2,6 +2,15 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.24.0] - 2026-12-15
+
+### Added
+- **A mutant catalog per area** (#32). A task whose mutants need two areas' runners (a pure package and an app, each in its own container with its own packages) keeps `docs/tasks/<ID>.<area>.mutants/` per area. `scripts/tw-mutants <area> <ID>` uses the area's catalog when it exists, else `docs/tasks/<ID>.mutants/`, and names the task's other catalogs with the command for each (`also run docs/tasks/T-7.app.mutants/: scripts/tw-mutants app T-7`), in `--check` and in the run's report. The task-validator re-runs every catalog of the task; the test-writer, gates.md, tools.md and plugin.md describe the convention. The report file is `<logs>/mutants/<ID>-<area>-<time>.txt`.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- A project that kept a second catalog as `docs/tasks/T-NNN.app.mutants/`, run as `tw-mutants app T-NNN.app`: it now runs as `tw-mutants app T-NNN`; the `## Notes` line naming both runs can go.
+
 ## [0.23.0] - 2026-12-15
 
 ### Added
