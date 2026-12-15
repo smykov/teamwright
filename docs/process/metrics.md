@@ -234,11 +234,11 @@ current branch; without `gh` or its login the CI columns are left out with a war
 | Group | Metric | Definition |
 |---|---|---|
 | Flow | throughput | work commits per week (ledger commits left out), tasks `DONE` per week |
-| | cycle time | first `ANALYSIS`/`IN_PROGRESS` → last `DONE`, hours: median, p75, n; also start → first `CODE_COMPLETE` |
+| | cycle time | first `ANALYSIS`/`IN_PROGRESS` → last `DONE`, hours: median, p75, n; also start → first `CODE_COMPLETE`. A duration under a minute is two transitions committed together (a batched ledger), not a stage that ran: it is left out of the medians and counted as `batched` |
 | | time in status | hours between a task's consecutive transitions, per status (median, p75, n over done tasks) |
 | | release lead time | work commit → the first release tag that contains it (`release_tag_regex`); the first tag, which carries the prehistory, is left out |
 | Quality | review rounds | entries into `NEEDS_REVIEW` per task that reached review |
-| | rework rate | share of reviewed tasks sent back to `IN_PROGRESS`/`ANALYSIS` |
+| | rework rate | share of reviewed tasks sent back to `IN_PROGRESS`/`ANALYSIS`, in total and split by source: returned by review (from `NEEDS_REVIEW`) and returned by acceptance or verify (from `CODE_COMPLETE` and later). A change to the acceptance rule moves the second without the code changing |
 | | fix share, reverts | as in §1, over work commits |
 | | CI (`--ci`) | share of completed runs that failed, run duration |
 | Tests | test functions | `git grep -c` of per-language patterns on the last first-parent commit before each week's end; patterns are configurable |
@@ -246,7 +246,7 @@ current branch; without `gh` or its login the CI columns are left out with a war
 | | roles | spawns per `subagent_type`; share of checking roles (review, validate, verify, audit) |
 | Cost | tokens, ≈ $ | transcript usage, once per message id, × the price table; per task through the session's git branch (`task/T-7`, `tw/T-7`) |
 | | active time | gaps between transcript events of at most `active_gap_minutes` (15) |
-| | interventions | interrupts by a person, escalations (journal), tool errors per 100 calls |
+| | interventions | interrupts by a person, escalations (journal: once per session and task, not per `Stop` turn; records with no session and no task are reported apart, not counted), tool errors per 100 calls |
 | Process | events | `--event NAME=DATE`, plus the first commit adding `CLAUDE.md`/`AGENTS.md`, `.claude/`, `scripts/hooks/`, `.teamwright/` and each kit version recorded in `.teamwright/installed.json`; windows of `--window-days` (28) on each side |
 
 **Authors** are classes: `agent` (author matches `agent_author_regex`), `bot`
@@ -283,7 +283,8 @@ outside the repository is printed. Model names and dates are.
 **Output.** JSON: `{schema_version, generated_at, period, params, sources: {git, hooks,
 transcripts, ci}, summary, weekly: [{week, iso_week, work_commits, ledger_commits, authors,
 fix_share, reverts, agent_share, tasks_done, cycle_h: {median, p75, n},
-start_to_code_complete_h, review_rounds, rework_rate, tests, tokens, cost_usd_est, active_h,
+start_to_code_complete_h, review_rounds, rework_rate, rework_review_rate,
+rework_acceptance_rate, batched, tests, tokens, cost_usd_est, active_h,
 interrupts, escalations, tool_errors_per_100, roles, ci_failed_share?}], tasks: [{id,
 id_hashed, status, done, cycle_h, to_code_complete_h, rounds, returned, status_h, tokens,
 cost_usd_est, active_h}], events: [{name, date, source, before, after}], warnings: [{code,

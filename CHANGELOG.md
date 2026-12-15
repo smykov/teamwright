@@ -2,6 +2,17 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.21.2] - 2026-12-15
+
+### Fixed
+- **`tw-metrics`: rework split by where tasks come back from** (#55). The line is now "sent back after review or acceptance", with `returned by review` (from `NEEDS_REVIEW`) and `returned by acceptance or verify` (from `CODE_COMPLETE` and later) beside the total, in the summary, the weekly table and before/after; JSON `rework_review_rate`, `rework_acceptance_rate`. A change of acceptance rule no longer reads as the reviewer finding fewer defects.
+- **`tw-metrics`: escalations once per session and task** (#49). A long-running session that ends every turn with `escalate` counted each turn; now one per (session, task). `Stop` records with no session and no task are shown apart (`+N with no session or task, not counted`, warning `escalations-unattributed`).
+- **`tw-metrics`: batched ledger commits no longer give 0.0 h** (#48). A cycle or start → `CODE_COMPLETE` time under a minute is transitions committed together, not a stage that ran: left out of the medians, counted beside the cycle time and warned (`batched`).
+
+### What to do by hand
+- `/teamwright:update`.
+- Snapshots taken before 0.21.2 are not comparable on rework, escalations and cycle time: take a fresh one with `/teamwright:metrics --write`.
+
 ## [0.21.1] - 2026-12-15
 
 ### Fixed
