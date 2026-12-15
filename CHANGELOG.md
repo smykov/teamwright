@@ -2,6 +2,22 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.22.0] - 2026-12-15
+
+### Added
+- **`tw-metrics`: first-pass acceptance** (#53) — reviewed tasks approved in round 1 and never sent back, by review or acceptance — in the summary, the weekly table and before/after, next to rework.
+- **`tw-metrics`: DORA deployment frequency and lead time** (#59, first half). Releases per week from tags matching `release_tag_regex`; the release lead time is labelled as DORA lead time for changes. Change failure rate and time to restore need incident records and come later.
+- **`tw-metrics`: coverage of cost per task** (#47). The line says how many done tasks have token data (`55 of 299 done tasks have token data`); JSON `task_token_coverage`.
+
+### Changed
+- **Small samples are visibly small** (#51). A median over fewer than `min_sample` (5) tasks prints `n=4, too few`, in the summary, weekly rows and before/after.
+- **Kit versions installed days apart get one before/after row** (#54): versions less than `event_merge_days` (3) apart are merged (`kit-0.12.0–0.13.1`), with an `events-merged` warning naming them.
+- **`no data` says why** (#50): release lead time and releases per week name the missing tags; `/teamwright:metrics` adds `--ci` when `gh` is logged in and the repository is on GitHub, and says what to run when it is not.
+
+### What to do by hand
+- `/teamwright:update`.
+- Optional: `min_sample` and `event_merge_days` in `.teamwright/tw-metrics.json`.
+
 ## [0.21.2] - 2026-12-15
 
 ### Fixed
