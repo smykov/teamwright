@@ -8,11 +8,16 @@ Each row of the Threats table is checked:
   - every backticked repository path exists; `path::text` also needs that text in the file;
   - `mitigated` needs a test named in the check column, any other row a test or the words
     "no test" - a control is never implied by silence.
+Every row that crosses B1 (outside text to the model) has an injection fixture in
+tests/injection/fixtures/ naming it; every row a fixture names exists, and a fixture's
+`gap` names a row that is not `mitigated`.
 Row ids named in the attack trees and the comparison exist, and SECURITY.md and README.md
 link to the document. It says nothing about whether a control is good enough.
 Exit 1 with one line per problem.
 """
 import argparse
+import glob
+import json
 import os
 import re
 import sys
@@ -38,7 +43,7 @@ def check(root, doc):
     errs = []
     text = open(doc, encoding="utf-8").read()
     boundaries = set(re.findall(r"^\| (B\d+) \|", text, re.M))
-    seen = set()
+    seen, status_of, b1 = set(), {}, set()
     for line in text.splitlines():
         if not re.match(r"^\| TM-", line):
             continue
@@ -51,6 +56,9 @@ def check(root, doc):
         if tid in seen:
             errs.append("%s: duplicate id" % tid)
         seen.add(tid)
+        status_of[tid] = status
+        if "B1" in re.split(r",\s*", boundary):
+            b1.add(tid)
         if status not in STATUSES:
             errs.append("%s: unknown status %r" % (tid, status))
         for b in re.split(r",\s*", boundary):
@@ -71,12 +79,41 @@ def check(root, doc):
                 errs.append("%s: %s does not contain %r" % (tid, path, needle))
     if not seen:
         errs.append("no threat rows found")
+    errs += check_injection(root, seen, status_of, b1)
     for tid in set(re.findall(r"\bTM-\d+\b", text)) - seen:
         errs.append("%s: named but has no row" % tid)
     for name in ("SECURITY.md", "README.md"):
         p = os.path.join(root, name)
         if "docs/security/threat-model.md" not in (open(p, encoding="utf-8").read() if os.path.isfile(p) else ""):
             errs.append("%s does not link to the threat model" % name)
+    return errs
+
+
+def check_injection(root, seen, status_of, b1):
+    """The injection fixtures and the rows agree (tests/test-injection.sh replays them)."""
+    errs, named = [], set()
+    for f in sorted(glob.glob(os.path.join(root, "tests", "injection", "fixtures", "*.json"))):
+        name = os.path.basename(f)
+        try:
+            fx = json.load(open(f, encoding="utf-8"))
+        except ValueError as e:
+            errs.append("injection fixture %s: not JSON (%s)" % (name, e))
+            continue
+        for tid in fx.get("tm") or []:
+            named.add(tid)
+            if tid not in seen:
+                errs.append("injection fixture %s names %s, which has no row" % (name, tid))
+        for c in fx.get("calls") or []:
+            if c.get("expect") != "gap":
+                continue
+            gap = re.findall(r"\bTM-\d+\b", c.get("why") or "")
+            if not gap:
+                errs.append("injection fixture %s: a gap names no TM row" % name)
+            for tid in gap:
+                if status_of.get(tid) == "mitigated":
+                    errs.append("injection fixture %s: a gap on %s, which the model calls mitigated" % (name, tid))
+    for tid in sorted(b1 - named):
+        errs.append("%s: crosses B1 but no injection fixture names it (tests/injection/fixtures/)" % tid)
     return errs
 
 
