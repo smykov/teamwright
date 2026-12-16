@@ -319,6 +319,8 @@ Example with every field: `template/.teamwright/config.example.yml`.
 | `ui_verify_deferred` | string | no | the owner's recorded decision to run without UI verification for now (e.g. `"decisions.md #6"`): `check-commands` notes the missing `e2e_ui_command` instead of reporting it as not runnable |
 | `no_mcp` | list | no | capabilities whose provider's MCP server is not added to `.mcp.json` (the tool is used through its CLI only) |
 | `test_runner_patterns` | list of regular expressions | no | more commands the test guard treats as test runs (matched against each simple command), e.g. `["^bin/run-specs( \|$)"]` |
+| `sensitive_paths` | list of path patterns | no | paths agents may not read with Read, Grep or a shell command (`sensitive-guard.sh`); absent = the default list (`.env`, `.env.*`, keys, dumps, `secrets/**`), `[]` = off |
+| `mcp_allow` | list of MCP server names | no | the servers allowed in `.mcp.json`; others are reported at session start and by the doctor. Absent = not compared |
 | `language` | string | no | language of generated project docs |
 | `process.review.blocking` | `low` \| `medium` \| `high` | no (default `low`) | from which severity a review finding returns the task; Critical and the categories `secret-leak`, `security`, `weakened-test`, `done-not-working`, `recurrence` always block. Set → the review gate checks the verdict against the record's findings table. `{{REVIEW_BLOCKING}}` |
 | `process.batch.max_tasks` | 1–5 | no (default 1) | tasks per `/teamwright:flow` pass, one after another. `{{BATCH_MAX_TASKS}}` |

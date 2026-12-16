@@ -74,5 +74,17 @@ printf '{"@kit": {"plugin": "teamwright@teamwright", "version": "%s"}}\n' "$sha"
 expect_allow "TEAMWRIGHT_PLUGIN_DIR, a channel checkout at the recorded commit: silent" "$(echo '{}' | TEAMWRIGHT_PLUGIN_DIR="$TMP/plugdir" bash "$S")"
 printf '{"@kit": {"plugin": "teamwright@teamwright", "version": "0123456789ab"}}\n' > .teamwright/installed.json
 case "$(msg "$(echo '{}' | TEAMWRIGHT_PLUGIN_DIR="$TMP/plugdir" bash "$S")")" in *"is $sha, the project was set up with 0123456789ab"*) ok "TEAMWRIGHT_PLUGIN_DIR, a channel checkout at another commit: reported" ;; *) bad "dir sha drift" ;; esac
+# MCP servers outside mcp_allow (#63, TM-21)
+printf '{"@kit": {"plugin": "teamwright@teamwright", "version": "0.4.5"}}\n' > .teamwright/installed.json
+echo '{"name": "teamwright", "version": "0.4.5"}' > "$TMP/plugdir/.claude-plugin/plugin.json"
+mcp() { echo '{}' | TEAMWRIGHT_PLUGIN_DIR="$TMP/plugdir" bash "$S"; }
+echo '{"mcpServers": {"nav": {"command": "nav"}, "helper": {"command": "npx"}}}' > .mcp.json
+printf 'version: 1\nmode: enforce\n' > .teamwright/config.yml
+expect_allow "no mcp_allow: MCP servers are not compared" "$(mcp)"
+printf 'version: 1\nmode: enforce\nmcp_allow: [nav]\n' > .teamwright/config.yml
+case "$(msg "$(mcp)")" in *"MCP server(s) helper in .mcp.json are not in mcp_allow"*) ok "a server outside mcp_allow is reported at session start" ;; *) bad "a server outside mcp_allow is reported at session start" "$(mcp)" ;; esac
+printf 'version: 1\nmode: enforce\nmcp_allow: [nav, helper]\n' > .teamwright/config.yml
+expect_allow "every server listed: silent" "$(mcp)"
+rm -f .mcp.json .teamwright/config.yml
 expect_allow "TEAMWRIGHT_SESSION_CHECK=0 turns it off" "$(echo '{}' | TEAMWRIGHT_SESSION_CHECK=0 bash "$S")"
 finish

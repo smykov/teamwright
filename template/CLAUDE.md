@@ -30,6 +30,7 @@ This repository follows the teamwright process: start with `AGENTS.md` (roles, s
 | `docs/requirements.md` | What must be true (FR-NN) |
 | `docs/architecture.md` | Components, data flow, boundaries |
 | `docs/decisions.md` | Append-only decision log |
+| `docs/ai-policy.md` | What may reach the agents and the model provider; MCP servers allowed |
 | `docs/decisions/<area>.md` | Why an area is shaped the way it is: invariants and the defects behind them |
 | `docs/open-questions.md` | Unresolved questions (OQ-NN) |
 | `docs/failures.md` | What broke, why, which rule it produced (F-NNN) |

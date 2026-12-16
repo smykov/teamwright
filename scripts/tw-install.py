@@ -223,6 +223,11 @@ def load_config(path):
                     re.compile(x)
                 except re.error as e:
                     errors.append("test_runner_patterns: %r is not a valid regular expression: %s" % (x, e))
+    for key, what in (("sensitive_paths", "path patterns (e.g. .env, secrets/**); [] turns the guard off"),
+                      ("mcp_allow", "MCP server names allowed in .mcp.json")):
+        v = cfg.get(key)
+        if v is not None and not (isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v)):
+            errors.append("%s must be a list of %s" % (key, what))
     errors += _config.process_errors(cfg)
     if errors:
         raise SystemExit("tw-install: invalid config %s:\n  %s" % (path, "\n  ".join(errors)))
@@ -265,7 +270,7 @@ def missing_sections(disk, template):
 # existing one (filled by /teamwright:requirements before install, or the project's own)
 # is kept as is, not reported as a conflict.
 PROJECT_DOCS = ("docs/requirements.md", "docs/open-questions.md", "docs/plan.md",
-                "docs/architecture.md", "docs/decisions.md")
+                "docs/architecture.md", "docs/decisions.md", "docs/ai-policy.md")
 
 
 def owner_override():

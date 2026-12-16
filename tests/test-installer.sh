@@ -142,7 +142,9 @@ cmds = [h["command"] for g in s["hooks"]["PreToolUse"] for h in g["hooks"]]
 assert any("analysis-gate.sh" in c for c in cmds) and any("verify-gate.sh" in c for c in cmds)
 assert any("test-guard.sh" in h["command"] for g in s["hooks"]["PreToolUse"] if g.get("matcher") == "Bash" for h in g["hooks"])
 assert "Bash(git stash *)" in s["permissions"]["deny"]
+assert any("sensitive-guard.sh" in h["command"] for g in s["hooks"]["PreToolUse"] if g.get("matcher") == "Read|Grep|Bash" for h in g["hooks"])
 PY
+[ -x "$G/scripts/hooks/sensitive-guard.sh" ] && ok "sensitive-guard.sh installed executable" || bad "sensitive-guard.sh installed executable"
 python3 - "$G" <<'PY' && ok ".mcp.json gets both adapter servers" || bad ".mcp.json gets both adapter servers"
 import json, sys
 m = json.load(open(sys.argv[1] + "/.mcp.json"))["mcpServers"]
@@ -898,6 +900,13 @@ has "a pattern that does not compile is refused" "$TMP/out" "process.questions.c
 cp "$TMP/ps.yml" "$TMP/ps-fq2.yml"
 printf 'process:\n  flow:\n    max_tasks_per_session: 0\n  questions:\n    closed_patterns: ["erledigt", "geschlossen"]\n' >> "$TMP/ps-fq2.yml"
 tw plan --project "$PS" --config "$TMP/ps-fq2.yml" > "$TMP/out" 2>&1; expect_rc "flow and questions settings accepted" 0 "$?"
+# sensitive_paths and mcp_allow (0.25, #63)
+cp "$TMP/ps.yml" "$TMP/ps-sp.yml"
+printf 'sensitive_paths: 5\nmcp_allow: [""]\n' >> "$TMP/ps-sp.yml"
+tw plan --project "$PS" --config "$TMP/ps-sp.yml" > "$TMP/out" 2>&1
+expect_rc "invalid sensitive_paths / mcp_allow: plan fails" 1 "$?"
+has "sensitive_paths must be a list" "$TMP/out" "sensitive_paths must be a list of path patterns"
+has "mcp_allow must be a list" "$TMP/out" "mcp_allow must be a list of MCP server names"
 # acceptance rounds and catalog size (0.23, #56)
 cp "$TMP/ps.yml" "$TMP/ps-vf.yml"
 printf 'process:\n  verify:\n    acceptance_rounds: 9\n    mutant_catalog_max: x\n' >> "$TMP/ps-vf.yml"
