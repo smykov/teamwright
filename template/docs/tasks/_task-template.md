@@ -117,6 +117,11 @@ Mutations of existing code are kept as entries in docs/tasks/<ID>.mutants/; name
 <One line per round: `Round N — <PASS|FAIL|NEEDS_OWNER> — validation/<N>.md`. Full records (append-only, written by
 task-validator): `docs/tasks/<ID>.validation/<N>.md`, template `docs/tasks/_validation-template.md`.>
 
+## Rollback
+
+<Only when `scripts/tw-gate --risky <ID>` lists a migration, an API contract or production config: how to back out, behind which flag, whether data the new version writes survives a rollback.>
+Compatible: <yes | no> — <does the running version keep working against the change: expand → migrate → contract, no removed or renamed field>
+
 ## Notes
 
 <Decisions made during work, review findings, what it turned out to be.>

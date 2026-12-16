@@ -62,6 +62,11 @@
 # only on a clean tree, with .github/workflows equal to the delivery branch's. A running, red,
 # cancelled or missing run, no gh, or any difference -> one line saying why, then the gate.
 #
+# RISKY (--risky <ID>): the task's changed files (as for --for-task) that are migrations, API
+# contracts or production config (`risky_paths` in the config, defaults in _config.py), one
+# `kind<TAB>path` per line. The review gate asks it before an APPROVE: such a task needs a
+# `## Rollback` section (docs/process/gates.md, Review gate).
+#
 # WHICH GATES (--for-task, --for-diff). The changed files — of the commits whose message
 # names the task, or `git diff <base>`, plus uncommitted and untracked ones — map to the
 # areas whose source_dirs, test_dirs or workdir hold them. A file outside every area runs
@@ -77,14 +82,15 @@
 set -uo pipefail
 
 die() { echo "tw-gate: $*" >&2; exit 2; }
-usage="usage: scripts/tw-gate <area>|--top [--fresh] | --for-task <ID> | --for-diff <base> | --stop <area>|--top"
-AREA=""; FRESH=0; TOP=0; STOP=0; FOR=""; FORARG=""; JOB=""; KEYONLY=0
+usage="usage: scripts/tw-gate <area>|--top [--fresh] | --for-task <ID> | --for-diff <base> | --risky <ID> | --stop <area>|--top"
+AREA=""; FRESH=0; TOP=0; STOP=0; FOR=""; FORARG=""; JOB=""; KEYONLY=0; RISKY=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --fresh) FRESH=1; shift ;;
     --top) TOP=1; shift ;;
     --stop) STOP=1; shift ;;
     --for-task|--for-diff) [ $# -ge 2 ] || die "$usage"; FOR="$1"; FORARG="$2"; shift 2 ;;
+    --risky) [ $# -ge 2 ] || die "$usage"; FOR=--for-task; FORARG="$2"; RISKY=1; shift 2 ;;
     --_job) [ $# -ge 2 ] || die "$usage"; JOB="$2"; shift 2 ;;   # internal: the detached run
     --_key) KEYONLY=1; shift ;;   # internal (scripts/tw-test): print tree, key, head, clean of the area's scope
     -h|--help) echo "$usage"; exit 0 ;;
@@ -152,6 +158,24 @@ for rec in sys.stdin.read().split("\x01")[1:]:
   fi
   changed="$changed
 $(git ls-files -o --exclude-standard 2>/dev/null)"
+  if [ "$RISKY" = 1 ]; then
+    # risky changes of the task (migrations, API contracts, production config): `kind<TAB>file`
+    printf '%s\n' "$changed" | python3 -c '
+import os, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+import _config
+try:
+    cfg = _config.parse_yaml(open(sys.argv[2], encoding="utf-8").read())
+except (OSError, ValueError):
+    cfg = {}
+for f in sorted(set(l.strip() for l in sys.stdin.read().split("\n") if l.strip())):
+    kind = _config.risky_kind(cfg, f)
+    if kind:
+        print("%s\t%s" % (kind, f))
+' "$CONFIG_PY" "$CFG"
+    exit $?
+  fi
   IFS= read -r -d '' _for_py <<'PY' || true
 import os, re, sys
 sys.dont_write_bytecode = True

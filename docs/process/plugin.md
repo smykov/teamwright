@@ -321,6 +321,7 @@ Example with every field: `template/.teamwright/config.example.yml`.
 | `test_runner_patterns` | list of regular expressions | no | more commands the test guard treats as test runs (matched against each simple command), e.g. `["^bin/run-specs( \|$)"]` |
 | `sensitive_paths` | list of path patterns | no | paths agents may not read with Read, Grep or a shell command (`sensitive-guard.sh`); absent = the default list (`.env`, `.env.*`, keys, dumps, `secrets/**`), `[]` = off |
 | `mcp_allow` | list of MCP server names | no | the servers allowed in `.mcp.json`; others are reported at session start and by the doctor. Absent = not compared |
+| `risky_paths` | mapping `migration`, `api`, `config` → lists of path patterns | no | changes whose task needs a `## Rollback` section before `APPROVE` (`tw-gate --risky`); a kind given replaces its default (migrations dirs; OpenAPI, Swagger, proto, GraphQL files), `[]` turns it off; `config` has no default |
 | `language` | string | no | language of generated project docs |
 | `process.review.blocking` | `low` \| `medium` \| `high` | no (default `low`) | from which severity a review finding returns the task; Critical and the categories `secret-leak`, `security`, `weakened-test`, `done-not-working`, `recurrence` always block. Set → the review gate checks the verdict against the record's findings table. `{{REVIEW_BLOCKING}}` |
 | `process.batch.max_tasks` | 1–5 | no (default 1) | tasks per `/teamwright:flow` pass, one after another. `{{BATCH_MAX_TASKS}}` |

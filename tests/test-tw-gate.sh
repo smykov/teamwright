@@ -145,6 +145,18 @@ echo b > srv/src/b.txt; git add -A; git commit -qm "feat(srv): T-7 b"
 expect_rc "--for-task on a task branch: only the branch's own commits" "srv" "$(gate --for-task T-7 | tr '\n' ' ' | sed 's/ $//')"
 git checkout -q -
 gate --for-diff nope >/dev/null; expect_rc "--for-diff: unknown base exits 2" 2 "$?"
+# ---- risky changes of a task (#60) ----
+mkdir -p srv/db/migrations api deploy
+echo m > srv/db/migrations/0002_drop.sql; echo o > api/openapi.yaml; echo x > srv/src/plain.txt
+git add -A; git commit -qm "feat(srv): T-40 drop a column"
+expect_rc "--risky: migrations and API contracts, one kind<TAB>path each" "api	api/openapi.yaml|migration	srv/db/migrations/0002_drop.sql" "$(gate --risky T-40 | tr '\n' '|' | sed 's/|$//')"
+expect_rc "--risky: a task with ordinary files only prints nothing" "" "$(gate --risky T-7)"
+cp .teamwright/config.yml "$TMP/gate-cfg.keep"
+printf 'risky_paths:\n  migration: []\n  config: ["deploy/**"]\n' >> .teamwright/config.yml
+echo p > deploy/prod.env.yml; git add -A; git commit -qm "chore(srv): T-41 prod setting"
+expect_rc "--risky: a configured kind replaces the default, [] turns one off" "config	deploy/prod.env.yml" "$(gate --risky T-41)"
+expect_rc "--risky: migrations off by config" "api	api/openapi.yaml" "$(gate --risky T-40)"
+cp "$TMP/gate-cfg.keep" .teamwright/config.yml
 
 # ---- detached run, bounded wait ----
 jobdir() { find "$G/jobs" -mindepth 1 -maxdepth 1 -name "slow.*" -type d | head -1; }

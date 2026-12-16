@@ -205,6 +205,29 @@ def rca_ok(rca):
 def is_human(reviewer):
     return reviewer.strip().lower().startswith("human")
 
+def read_text(path):
+    try:
+        return open(path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return ""
+
+def risky_changes(tid):
+    """[(kind, path)] of the task's changed files that are migrations, API contracts or
+    production config, from `scripts/tw-gate --risky` (the same task diff as --for-task).
+    No script, a failure or a timeout -> [] (fail open, as every hook)."""
+    import subprocess
+    gate = os.path.join(root, "scripts", "tw-gate")
+    if not os.path.isfile(gate):
+        return []
+    try:
+        p = subprocess.run(["bash", gate, "--risky", tid], cwd=root, capture_output=True,
+                           text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if p.returncode != 0:
+        return []
+    return [tuple(l.split("\t", 1)) for l in p.stdout.splitlines() if "\t" in l]
+
 def changes_in_a_row(recs):
     """REQUEST_CHANGES rounds since the last APPROVE / ESCALATE / REJECT_RECURRENCE:
     the send-backs of the current review run."""
@@ -276,6 +299,26 @@ if m and rel.startswith("docs/tasks/"):
                     "%r (process.review.blocking): findings below it are follow-ups, not a "
                     "send-back - write APPROVE and keep them in the table. A finding that must "
                     "return the task needs its real severity." % th, "review-gate")
+    if verdict == "APPROVE" and hasattr(task, "rollback"):
+        # 7. a task that changes a migration, an API contract or production config: its
+        # failure outlives a revert of the code, so the record says how to back out
+        risky = risky_changes(tid)
+        if risky:
+            rb = task.rollback(read_text(os.path.join(root, "docs", "tasks", tid + ".md")))
+            what = ", ".join("%s (%s)" % (f, k) for k, f in risky[:5]) + (" and %d more" % (len(risky) - 5) if len(risky) > 5 else "")
+            if not rb["filled"] or rb["compatible"] is None:
+                io.deny("REVIEW GATE: %s changes %s. APPROVE needs a `## Rollback` section in "
+                        "docs/tasks/%s.md: how to back out, behind which flag, whether data "
+                        "written by the new version survives a rollback, and a line "
+                        "`Compatible: yes | no - <why>` (does the running version keep working "
+                        "against it: expand -> migrate -> contract, no removed or renamed field). "
+                        "The developer writes it; write REQUEST_CHANGES until it is there."
+                        % (tid, what, tid), "review-gate")
+            if rb["compatible"] == "no":
+                io.deny("REVIEW GATE: %s is not backward compatible (`Compatible: no` in its "
+                        "Rollback section) and changes %s. A breaking change is the owner's "
+                        "decision: write verdict ESCALATE with what breaks and for whom." % (tid, what),
+                        "review-gate")
     prior_rc = changes_in_a_row([rec for r, rec in task.review_rounds(root, tid) if r < n])
     if verdict not in ("ESCALATE", "REJECT_RECURRENCE") and prior_rc >= ESCALATE_AFTER:
         io.deny("REVIEW GATE: %s already has %d review round(s) with REQUEST_CHANGES in a "

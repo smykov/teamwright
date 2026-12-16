@@ -907,6 +907,11 @@ tw plan --project "$PS" --config "$TMP/ps-sp.yml" > "$TMP/out" 2>&1
 expect_rc "invalid sensitive_paths / mcp_allow: plan fails" 1 "$?"
 has "sensitive_paths must be a list" "$TMP/out" "sensitive_paths must be a list of path patterns"
 has "mcp_allow must be a list" "$TMP/out" "mcp_allow must be a list of MCP server names"
+cp "$TMP/ps.yml" "$TMP/ps-rp.yml"
+printf 'risky_paths:\n  schema: ["x/**"]\n' >> "$TMP/ps-rp.yml"
+tw plan --project "$PS" --config "$TMP/ps-rp.yml" > "$TMP/out" 2>&1
+expect_rc "risky_paths with an unknown kind: plan fails" 1 "$?"
+has "risky_paths kinds named" "$TMP/out" "risky_paths must map migration, api, config to lists of path patterns"
 # acceptance rounds and catalog size (0.23, #56)
 cp "$TMP/ps.yml" "$TMP/ps-vf.yml"
 printf 'process:\n  verify:\n    acceptance_rounds: 9\n    mutant_catalog_max: x\n' >> "$TMP/ps-vf.yml"

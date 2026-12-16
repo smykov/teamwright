@@ -496,6 +496,35 @@ def mcp_outside_allow(root, cfg):
     return sorted(n for n in servers if n not in names)
 
 
+# Changes whose failure outlives a revert of the code (review gate: `## Rollback`).
+# `risky_paths: {migration: [...], api: [...], config: [...]}` replaces a kind's list;
+# `risky_paths: {}` keeps the defaults, `migration: []` turns a kind off.
+RISKY_KINDS = ("migration", "api", "config")
+DEFAULT_RISKY_PATHS = {
+    "migration": ["**/migrations/**", "**/migrate/**", "**/alembic/versions/**", "**/flyway/**",
+                  "**/liquibase/**", "**/changelog/db.*"],
+    "api": ["**/openapi*.yaml", "**/openapi*.yml", "**/openapi*.json", "**/swagger*.yaml",
+            "**/swagger*.yml", "**/swagger*.json", "**/*.proto", "**/*.graphql", "**/*.graphqls"],
+    "config": [],
+}
+
+
+def _glob_hit(path, pat):
+    import fnmatch
+    pats = [pat] + ([pat[3:]] if pat.startswith("**/") else [])
+    return any(fnmatch.fnmatchcase(path, p) for p in pats)
+
+
+def risky_kind(cfg, path):
+    """migration | api | config when the path is a risky change, else None."""
+    conf = cfg.get("risky_paths") if isinstance(cfg, dict) and isinstance(cfg.get("risky_paths"), dict) else {}
+    for kind in RISKY_KINDS:
+        pats = conf.get(kind) if isinstance(conf.get(kind), list) else DEFAULT_RISKY_PATHS[kind]
+        if any(_glob_hit(path, str(p)) for p in pats):
+            return kind
+    return None
+
+
 def acceptance_rule(proc):
     """The sentence the installer renders into task-validator.md ({{ACCEPTANCE_RULE}})."""
     n = proc["verify"]["acceptance_rounds"]

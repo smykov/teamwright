@@ -300,6 +300,23 @@ def findings(text):
             return rows
     return tables[0][1] if tables else []
 
+_ROLLBACK = re.compile(r"^## Rollback\s*$(.*?)(?=^## |\Z)", re.M | re.S)
+_COMPATIBLE = re.compile(r"^\s*[-*]?\s*\**Compatible\**\s*:\s*\**\s*(yes|no)\b", re.I | re.M)
+
+
+def rollback(text):
+    """The task record's `## Rollback` section: {"filled": bool, "compatible": "yes" | "no" |
+    None}. Filled = a line that is not empty, a comment or a `<placeholder>`."""
+    m = _ROLLBACK.search(text or "")
+    if not m:
+        return {"filled": False, "compatible": None}
+    body = m.group(1)
+    lines = [l.strip() for l in body.splitlines()
+             if l.strip() and not l.strip().startswith(("<!--", "<", "#"))]
+    c = _COMPATIBLE.search(body)
+    return {"filled": bool(lines), "compatible": c.group(1).lower() if c else None}
+
+
 FOLLOW_UP_SUFFIX = ".follow-ups"
 FOLLOW_UP_CLASS = "review-follow-up"    # the older shared sprint task: its lines already sit in a task
 FROM_FOLLOW_UP_CLASS = "from-follow-up"  # a task made from a follow-up: its own stay lines
