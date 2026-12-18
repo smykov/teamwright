@@ -106,6 +106,23 @@ case "$out" in *"more than process.verify.mutant_catalog_max (2)"*) ok "a catalo
 cp "$TMP/cfg.keep" "$P/.teamwright/config.yml"
 out="$(mut app T-1 --tree "$W/tree" --check)"
 case "$out" in *mutant_catalog_max*) bad "no limit set: no warning" "$out";; *) ok "no limit set: no warning";; esac
+# a catalog per area (#32): <ID>.<area>.mutants/ first, the others named
+B="$P/docs/tasks/T-1.box.mutants"; mkdir -p "$B"
+cp "$C/test-command" "$B/test-command"; cp "$C/01-accept-empty.mutant" "$B/01-box-only.mutant"
+out="$(mut box T-1 --tree "$W/tree" --check)"; rc=$?
+expect_rc "area catalog: --check exits 0" 0 "$rc"
+case "$out" in *01-box-only*) ok "area catalog: the area's own catalog is used";; *) bad "area catalog: the area's own catalog is used" "$out";; esac
+case "$out" in *02-no-trim*) bad "area catalog: the shared catalog is not run with it" "$out";; *) ok "area catalog: the shared catalog is not run with it";; esac
+case "$out" in *"also run docs/tasks/T-1.mutants/"*) ok "area catalog: the shared catalog is named";; *) bad "area catalog: the shared catalog is named" "$out";; esac
+out="$(mut app T-1 --tree "$W/tree" --check)"
+case "$out" in *02-no-trim*) ok "no app catalog: the shared one is used";; *) bad "no app catalog: the shared one is used" "$out";; esac
+case "$out" in *"also run docs/tasks/T-1.box.mutants/: scripts/tw-mutants box T-1"*) ok "the other area's catalog is named with its command";; *) bad "the other area's catalog is named with its command" "$out";; esac
+out="$(PATH="$TMP:$PATH" mut box T-1 --tree "$W/tree")"
+case "$out" in *"catalog docs/tasks/T-1.box.mutants/"*"also run docs/tasks/T-1.mutants/"*) ok "area catalog run: the report names its catalog and the other";; *) bad "area catalog run: the report names its catalog and the other" "$out";; esac
+rm -f "$TMP/starts" "$TMP/docker.starts"   # the counts below start from this point
+rm -rf "$B"
+out="$(mut app T-1 --tree "$W/tree" --check)"
+case "$out" in *"also run"*) bad "one catalog: nothing else named" "$out";; *) ok "one catalog: nothing else named";; esac
 
 out="$(mut app T-1 --tree "$W/tree")"; rc=$?
 expect_rc "all guarantee mutants killed, a follow-up survives: exit 0" 0 "$rc"

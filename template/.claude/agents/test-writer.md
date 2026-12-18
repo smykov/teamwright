@@ -122,7 +122,7 @@ Verification (VERIFY session) runs committed tests against the running system; i
    scripts/tw-mutants <area> <ID> --tree "$copy/tree" || rc=$?
    ```
    Never `mktemp -d /tmp/...`: when the area's tests run in a container started by the host's Docker (`runner: docker`, or a project wrapper), a hardcoded `/tmp` inside the agent's own container is a path the host cannot see, and the test container gets an empty directory.
-   **Mutations of existing code go into the catalog** `docs/tasks/<ID>.mutants/` (a bug's or characterization test's mutations here, the checker sweep and the failure-branch mutations of the second spawn): one file per mutant, `<NN>-<slug>.mutant`, an exact replacement that `scripts/tw-mutants` applies and the validator re-runs every round:
+   **Mutations of existing code go into the catalog** `docs/tasks/<ID>.mutants/` (a bug's or characterization test's mutations here, the checker sweep and the failure-branch mutations of the second spawn): one file per mutant, `<NN>-<slug>.mutant`, an exact replacement that `scripts/tw-mutants` applies and the validator re-runs every round: A task whose mutants need two areas' runners (each area has its own runner and packages) keeps one catalog per area, `docs/tasks/<ID>.<area>.mutants/`, run as `scripts/tw-mutants <area> <ID>` once per area; `tw-mutants` uses `<ID>.<area>.mutants/` when it exists, else `<ID>.mutants/`, and names the task's other catalogs.
    ```
    guarantee: <the Acceptance/DoD line it breaks, e.g. "AC-2: empty header -> 400">  (`-` if none)
    file: <path from the project root>

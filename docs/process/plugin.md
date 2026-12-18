@@ -154,7 +154,7 @@ scripts/tw-mutants <area> <ID> --tree <throwaway copy> [--check] [--only <name>]
 scripts/tw-mutants <area> --tree <throwaway copy> --prepare   # generated code only
 ```
 
-It reads `docs/tasks/<ID>.mutants/` from the working tree (one `.mutant` file per exact
+It reads `docs/tasks/<ID>.<area>.mutants/` (else `docs/tasks/<ID>.mutants/`) from the working tree (one `.mutant` file per exact
 replacement, with the guarantee it breaks, and `test-command`), checks every entry against
 the copy, and runs the baseline and every mutant in one `scripts/tw-run <area>` start with
 the copy as the project root. Exit 0 when no survivor breaks a guarantee, 1 when one does,

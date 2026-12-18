@@ -853,7 +853,9 @@ arXiv 2102.11378).
    condition, guard, return and write on the task's changed lines, not the whole seam.
    A whole-seam sweep only for a `critical: true` task — code whose failure loses or
    corrupts data (sync, recovery after a restore, data deletion).
-3. **Catalog in the repository**, `docs/tasks/<ID>.mutants/`: one `<NN>-<slug>.mutant`
+3. **Catalog in the repository**, `docs/tasks/<ID>.mutants/` — or one per area,
+   `docs/tasks/<ID>.<area>.mutants/`, when the mutants need two areas' runners (each runs
+   with `tw-mutants <area> <ID>`, which names the others): one `<NN>-<slug>.mutant`
    file per mutant — `guarantee:` (`-` for none), `file:`, `added_by:`, optional `test:`
    and `equivalent: <why>`, then the exact replacement between `--- old`, `--- new` and
    `--- end` (the old text must occur exactly once) — and `test-command`, the command
