@@ -201,6 +201,13 @@ expect_rc "the runner without TEAMWRIGHT_KIT" "missing" "$(env -u TEAMWRIGHT_KIT
 expect_rc "with it" "ok" "$(TEAMWRIGHT_KIT="$KIT" st runner-kit --scope runner)"
 printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/gitleaks"; chmod +x "$TMP/bin/gitleaks"
 expect_rc "gitleaks on this machine" "ok" "$(PATH="$TMP/bin:$PATH" st gitleaks --scope runner)"
+expect_rc "no tools.sca: no audit-tool check" "" "$(st sca-tool --scope runner)"
+cp .teamwright/config.yml "$TMP/doctor-sca.keep"
+printf 'tools:\n  sca: osv-scanner\n' >> .teamwright/config.yml
+expect_rc "tools.sca set, its tool missing on this machine" "missing" "$(PATH="/usr/bin:/bin" st sca-tool --scope runner)"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/osv-scanner"; chmod +x "$TMP/bin/osv-scanner"
+expect_rc "the audit tool on this machine" "ok" "$(PATH="$TMP/bin:$PATH" st sca-tool --scope runner)"
+cp "$TMP/doctor-sca.keep" .teamwright/config.yml
 expect_rc "the installer runs the same doctor" "ok" \
   "$(TEAMWRIGHT_KIT="$KIT" python3 "$KIT/scripts/tw-install.py" doctor --project . --json --scope runner | python3 -c "import json,sys; print([c['state'] for c in json.load(sys.stdin)['checks'] if c['id']=='runner-kit'][0])")"
 

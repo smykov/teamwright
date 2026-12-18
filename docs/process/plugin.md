@@ -315,7 +315,8 @@ Example with every field: `template/.teamwright/config.example.yml`.
 | `areas[].stack`, `conventions`, `test_framework`, `test_dirs`, `test_helpers`, `gate_command` | string / list | no | optional per-area placeholders |
 | `gate_command` | string | yes in practice | aggregate gate, `{{GATE_COMMAND}}` |
 | `version_check`, `verify_environments` | string | no | task-validator placeholders |
-| `tools.<capability>` | provider name \| `none` | no | capabilities: `spec`, `context`, `docs`, `ui_verify`, `api_verify`; adapter `providers/<capability>/<provider>.md` |
+| `tools.<capability>` | provider name \| `none` | no | capabilities: `spec`, `context`, `docs`, `ui_verify`, `api_verify`, `sca`; adapter `providers/<capability>/<provider>.md` |
+| `security` | mapping: `threshold` (`low` \| `medium` \| `high` \| `critical`, default `high`), `sca_command` (with `{dir}`), `sca_format` (`osv` \| `lines`) | no | the dependency audit of `scripts/tw-sec` and the review gate (gates.md, Dependency audit) |
 | `ui_verify_deferred` | string | no | the owner's recorded decision to run without UI verification for now (e.g. `"decisions.md #6"`): `check-commands` notes the missing `e2e_ui_command` instead of reporting it as not runnable |
 | `no_mcp` | list | no | capabilities whose provider's MCP server is not added to `.mcp.json` (the tool is used through its CLI only) |
 | `test_runner_patterns` | list of regular expressions | no | more commands the test guard treats as test runs (matched against each simple command), e.g. `["^bin/run-specs( \|$)"]` |

@@ -2,6 +2,24 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.27.0] - 2026-12-18
+
+### Added
+- **Dependency audit as a gate** (#57, first step: SCA and the lockfile rule). `scripts/tw-sec [--for-task <ID> | --for-diff <BASE>]`:
+  - **Lockfile rule** — a manifest (`package.json`, `composer.json`, `pyproject.toml`, `Pipfile`, `Cargo.toml`, `go.mod`, `Gemfile`, `pubspec.yaml`, `mix.exs`) whose dependencies changed without the lockfile kept next to it is a finding; the pre-commit hook refuses the same commit. Edits that leave the dependencies alone pass.
+  - **Audit of new findings only** — the provider of the new capability `tools.sca` (`osv-scanner`; `none`: the lockfile rule only; any tool through `security.sca_command` / `sca_format`) runs over the manifests and lockfiles as they were before the task and as they are now; old debt does not block. `security.threshold` (default `high`); a known malicious package (`MAL-`) is critical.
+  - Exit 0 / 1 finding / 2 could not run / 3 the tool is missing (not a pass). Report in `.teamwright/logs/sec/`.
+- The review gate runs `tw-sec --for-task <ID>` before an `APPROVE` and refuses it on exit 1 or 3 (gates.md, Review gate check 9; Dependency audit section).
+- Developer step 8, reviewer checklist (*Scope*), `providers/sca/` (osv-scanner, none), doctor check `sca-tool`, installer validation of `security`, config example, tools.md, plugin.md. Threat model: TM-20 open → partial.
+
+### Not yet
+- SAST (Semgrep in diff mode), the exceptions file under the state guard, dependency metrics, the kit's own workflow scan — the next steps of #57.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- Set `tools.sca: osv-scanner` in `.teamwright/config.yml` and install OSV-Scanner where agents and CI run (`/teamwright:status` shows the doctor check). Without `tools.sca` only the lockfile rule runs.
+- In CI: `scripts/tw-sec --for-diff <the push base>`.
+
 ## [0.26.0] - 2026-12-16
 
 ### Added

@@ -116,6 +116,7 @@ hasnt "top-level gate_command: no tw-run" "$G/AGENTS.md" "tw-run backend -- make
 [ -x "$G/scripts/tw-scan" ] && ok "tw-scan installed executable" || bad "tw-scan installed executable"
 [ -x "$G/scripts/tw-gate" ] && ok "tw-gate installed executable" || bad "tw-gate installed executable"
 [ -x "$G/scripts/tw-mutants" ] && ok "tw-mutants installed executable" || bad "tw-mutants installed executable"
+[ -x "$G/scripts/tw-sec" ] && ok "tw-sec installed executable" || bad "tw-sec installed executable"
 [ -x "$G/scripts/hooks/_job.sh" ] && ok "hooks/_job.sh installed executable (tw-gate, tw-mutants, tw-test)" || bad "hooks/_job.sh installed executable"
 [ -x "$G/scripts/tw-test" ] && ok "tw-test installed executable" || bad "tw-test installed executable"
 [ -x "$G/scripts/hooks/test-guard.sh" ] && ok "test-guard.sh installed executable" || bad "test-guard.sh installed executable"
@@ -912,6 +913,12 @@ printf 'risky_paths:\n  schema: ["x/**"]\n' >> "$TMP/ps-rp.yml"
 tw plan --project "$PS" --config "$TMP/ps-rp.yml" > "$TMP/out" 2>&1
 expect_rc "risky_paths with an unknown kind: plan fails" 1 "$?"
 has "risky_paths kinds named" "$TMP/out" "risky_paths must map migration, api, config to lists of path patterns"
+cp "$TMP/ps.yml" "$TMP/ps-sec.yml"
+printf 'security:\n  threshold: severe\n  sca_command: "audit ."\n' >> "$TMP/ps-sec.yml"
+tw plan --project "$PS" --config "$TMP/ps-sec.yml" > "$TMP/out" 2>&1
+expect_rc "security with a bad threshold and a command without {dir}: plan fails" 1 "$?"
+has "security.threshold values named" "$TMP/out" "security.threshold must be one of low | medium | high | critical"
+has "sca_command needs {dir}" "$TMP/out" "security.sca_command needs {dir}"
 # acceptance rounds and catalog size (0.23, #56)
 cp "$TMP/ps.yml" "$TMP/ps-vf.yml"
 printf 'process:\n  verify:\n    acceptance_rounds: 9\n    mutant_catalog_max: x\n' >> "$TMP/ps-vf.yml"

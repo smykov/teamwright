@@ -10,6 +10,10 @@
 #    when present; otherwise a built-in regex fallback over ADDED lines.
 #
 # 3. CLAUDE.md size budget (P-014): warning only, see claude-md-budget.sh.
+# 5. Lockfile rule: a staged manifest whose dependencies changed (package.json,
+#    pyproject.toml, composer.json, Cargo.toml, go.mod, ...) is refused unless a lockfile
+#    kept next to it is staged too (_deps.py). A manifest edit that leaves the
+#    dependencies alone, or a directory without a lockfile, is not checked.
 # 4. Gate stamps (docs/tasks/<ID>.<kind>/<n>.gate.json): where the task's local ledger
 #    exists, a staged new or changed stamp must match one of its lines.
 #
@@ -224,6 +228,38 @@ if bad:
     sys.exit(1)
 PY
   python3 -c "$_tw_stamps" || fail=1
+fi
+
+# ---- 5. lockfile rule ----------------------------------------------------------------
+if command -v python3 >/dev/null 2>&1 && [ -f "$(dirname "${BASH_SOURCE[0]}")/_deps.py" ]; then
+  IFS= read -r -d '' _tw_deps <<'PY' || true
+import os, subprocess, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import _deps
+def git(*a):
+    p = subprocess.run(("git",) + a, capture_output=True, text=True)
+    return p.stdout if p.returncode == 0 else None
+changed = (git("diff", "--cached", "--name-only", "--no-renames") or "").splitlines()
+if not any(_deps.is_manifest(f) for f in changed):
+    sys.exit(0)
+has_head = git("rev-parse", "-q", "--verify", "HEAD") is not None
+staged = set((git("ls-files", "--cached") or "").splitlines())
+bad = _deps.lockfile_violations(
+    changed,
+    lambda f: git("show", "HEAD:" + f) if has_head else None,
+    lambda f: git("show", ":" + f),
+    lambda f: f in staged)
+for m, locks in bad:
+    print("pre-commit: REFUSED - %s changes its dependencies, but %s is not in this commit."
+          % (m, " / ".join(locks)), file=sys.stderr)
+if bad:
+    print("  Run the package manager (npm install, poetry lock, cargo update -p, go mod tidy, ...) "
+          "so the lockfile resolves the change, and stage it too. The dependency audit "
+          "(scripts/tw-sec) reads lockfiles.", file=sys.stderr)
+    sys.exit(1)
+PY
+  python3 -c "$_tw_deps" "$(dirname "${BASH_SOURCE[0]}")" || fail=1
 fi
 
 # ---- 3. CLAUDE.md budget (warning, never blocks) ----------------------------

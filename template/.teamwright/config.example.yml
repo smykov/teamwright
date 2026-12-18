@@ -42,6 +42,11 @@ tools:                         # one provider per capability; "none" = no tool
   docs: context7               # context7 | none
   ui_verify: patrol            # playwright | patrol | flutter-integration-test | maestro | espresso-xcuitest | none
   api_verify: project-runner   # project-runner
+  sca: osv-scanner             # osv-scanner | none: dependency audit by scripts/tw-sec (none: the lockfile rule only)
+# security:                    # scripts/tw-sec and the review gate
+#   threshold: high            # low | medium | high | critical: a new finding at or above it blocks the task
+#   sca_command: "my-audit {dir}"   # any other tool; {dir} holds the manifests and lockfiles
+#   sca_format: lines          # osv (OSV-Scanner JSON) | lines (<id><TAB><severity><TAB><package>)
 # ui_verify_deferred: "decisions.md #6"  # owner decided: no UI verification yet (check-commands notes it)
 # no_mcp: [ui_verify]          # capabilities whose tool is used without its MCP server (not added to .mcp.json)
 # test_runner_patterns: ["^bin/run-specs( |$)"]   # optional: more commands the test guard treats as test runs
