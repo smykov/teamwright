@@ -310,6 +310,7 @@ Example with every field: `template/.teamwright/config.example.yml`.
 | `areas[].ci_gate` | string | no | a CI workflow file (e.g. `ci.yml`) that runs this area's full gate: `scripts/tw-gate` takes its green run at HEAD as the PASS, on a clean tree with `.github/workflows` as on the delivery branch ([gates.md](gates.md#a-green-ci-run-in-place-of-the-gate)) |
 | `areas[].runner` | `host` \| `docker` | no (default `host`) | where `scripts/tw-run` runs the area's commands |
 | `areas[].image` | string | yes with `docker` | container image, preferably the one CI uses |
+| `areas[].e2e_ui_runner` | `host` \| `docker` | no (default: `runner`) | where the area's `e2e_ui_command` alone runs — a docker area whose UI runner and device are on the host (Maestro, an emulator). `scripts/tw-run` matches the command by its text (extra arguments allowed); every other command of the area keeps `runner` |
 | `areas[].cache` | list | no | cache directories persisted between docker runs (relative = in `$HOME`) |
 | `areas[].workdir` | string | no | repo-relative directory the commands run in (no `..`) |
 | `areas[].stack`, `conventions`, `test_framework`, `test_dirs`, `test_helpers`, `gate_command` | string / list | no | optional per-area placeholders |

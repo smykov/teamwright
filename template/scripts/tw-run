@@ -13,6 +13,9 @@
 # Config (.teamwright/config.yml, areas[]):
 #   runner: host | docker      default host
 #   image:  "<image:tag>"      required for docker; prefer the image CI already uses
+#   e2e_ui_runner: host | docker   the runner of the area's e2e_ui_command alone, when the
+#                              UI runner and the device are not where the toolchain is (a
+#                              docker area, Maestro on the host); matched by the command's text
 #   workdir: <dir>             repo-relative directory the command runs in (default: root)
 #   cache:  [<dir>, ...]       persistent caches for docker: a relative dir lives in the
 #                              container's $HOME (kept in .teamwright/cache/<area>/home),
@@ -71,13 +74,23 @@ if isinstance(cache, str):
     cache = [cache]
 env = area.get("copy_env") or {}
 env = ["%s=%s" % (k, v) for k, v in sorted(env.items())] if isinstance(env, dict) else []
-out = [str(area.get("runner") or "host"), str(area.get("image") or ""),
+runner = str(area.get("runner") or "host")
+# e2e_ui_runner: the area's UI runner command alone runs elsewhere (a docker area whose device
+# and UI runner live on the host, #75). Only that configured command, matched by its text:
+# no flag lets any other command out of the container.
+ui = " ".join(str(area.get("e2e_ui_command") or "").split())
+cmd = " ".join(" ".join(sys.argv[4:]).split())
+ui_runner = str(area.get("e2e_ui_runner") or "").strip()
+if ui and ui_runner in ("host", "docker") and ui_runner != runner and (cmd == ui or cmd.startswith(ui + " ")):
+    sys.stderr.write("tw-run: the e2e_ui_command of area %s runs on %s (e2e_ui_runner)\n" % (sys.argv[3], ui_runner))
+    runner = ui_runner
+out = [runner, str(area.get("image") or ""),
        str(area.get("workdir") or "").strip("/"), str(len(cache))] + [str(c) for c in cache] + env
 sys.stdout.write("".join(x + "\0" for x in out))
 PY
 fields=()
 while IFS= read -r -d '' f; do fields+=("$f"); done < <(
-  python3 -c "$_tw_py" "$CONFIG_PY" "$CFG" "$AREA"
+  python3 -c "$_tw_py" "$CONFIG_PY" "$CFG" "$AREA" "$@"
 ) || exit 2
 [ "${#fields[@]}" -ge 4 ] || exit 2
 RUNNER="${fields[0]}"; IMAGE="${fields[1]}"; WORKDIR="${fields[2]}"; NCACHE="${fields[3]}"

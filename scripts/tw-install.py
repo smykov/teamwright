@@ -159,6 +159,10 @@ def load_config(path):
             runner = a.get("runner") or "host"
             if runner not in RUNNERS:
                 errors.append("areas[%s].runner must be host or docker" % n)
+            if "e2e_ui_runner" in a and a.get("e2e_ui_runner") not in RUNNERS:
+                errors.append("areas[%s].e2e_ui_runner must be host or docker" % n)
+            if a.get("e2e_ui_runner") == "docker" and not str(a.get("image") or "").strip():
+                errors.append("areas[%s].image is required with e2e_ui_runner: docker" % n)
             if runner == "docker" and not str(a.get("image") or "").strip():
                 errors.append("areas[%s].image is required with runner: docker" % n)
             cache = a.get("cache")
@@ -1552,6 +1556,7 @@ def check_commands(project, kit, cfg, cfg_src, timeout, only_area=None, dry=Fals
     areas = [a for a in cfg.get("areas") or [] if not only_area or a.get("name") == only_area]
     workdirs = {a["name"]: str(a.get("workdir") or "") for a in areas}
     runners = {a["name"]: str(a.get("runner") or "host") for a in areas}
+    ui_runners = {a["name"]: str(a["e2e_ui_runner"]) for a in areas if a.get("e2e_ui_runner") in RUNNERS}
     planned = [(a["name"], "generate_command", a["generate_command"]) for a in areas
                if str(a.get("generate_command") or "").strip()]
     gen_count = len(planned)
@@ -1564,7 +1569,9 @@ def check_commands(project, kit, cfg, cfg_src, timeout, only_area=None, dry=Fals
     for i, (name, key, cmd) in enumerate(planned):
         if i == gen_count:
             state = _tree_state(project)     # baseline after code generation
-        res = _run_one(project, tw_run, env, name, key, cmd, timeout, logdir, runners.get(name, "host"))
+        res = _run_one(project, tw_run, env, name, key, cmd, timeout, logdir,
+                       ui_runners.get(name) if key == "e2e_ui_command" and ui_runners.get(name)
+                       else runners.get(name, "host"))
         if state is not None:
             now_state = _tree_state(project) or {}
             tracked, untracked = _tree_diff(state, now_state)

@@ -991,6 +991,15 @@ else printf 'process:\n  models:\n    implement: claude-opus-5-5\n' >> "$TMP/ps-
 tw plan --project "$PS" --config "$TMP/ps-llm2.yml" > "$TMP/out" 2>&1
 expect_rc "a full Claude id on a stage of another provider: plan fails" 1 "$?"
 has "only an alias reaches another endpoint" "$TMP/out" "only an alias it remaps"
+cp "$TMP/ps.yml" "$TMP/ps-ui.yml"
+python3 - "$TMP/ps-ui.yml" <<'PY'
+import sys; p=sys.argv[1]; s=open(p).read()
+i=s.index("areas:\n")+len("areas:\n"); j=s.index("\n", s.index("- name:", i))+1
+open(p,"w").write(s[:j]+"    e2e_ui_runner: vm\n"+s[j:])
+PY
+tw plan --project "$PS" --config "$TMP/ps-ui.yml" > "$TMP/out" 2>&1
+expect_rc "e2e_ui_runner other than host or docker: plan fails" 1 "$?"
+has "e2e_ui_runner values named" "$TMP/out" "e2e_ui_runner must be host or docker"
 # acceptance rounds and catalog size (0.23, #56)
 cp "$TMP/ps.yml" "$TMP/ps-vf.yml"
 printf 'process:\n  verify:\n    acceptance_rounds: 9\n    mutant_catalog_max: x\n' >> "$TMP/ps-vf.yml"
