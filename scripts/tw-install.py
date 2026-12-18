@@ -941,7 +941,7 @@ def plan(project, kit, cfg, cfg_text, cfg_src, providers_dir):
                 a.pop("unresolved", None)
                 miss = missing_sections(disk, content) if dest.startswith("docs/process/") else []
                 acc = accepted.get(dest) or {}
-                if miss and not (acc.get("disk") == sha(disk) and acc.get("template") == sha(content)):
+                if miss and acc.get("template") != sha(content):
                     # a process document edited locally that lacks sections the kit added: kept
                     # silently, the project would run the new gates with the old instructions
                     a.update(op="conflict", template_sha=sha(content),
@@ -958,7 +958,10 @@ def plan(project, kit, cfg, cfg_text, cfg_src, providers_dir):
                 a.update(op="conflict", change=False)
                 a.pop("unresolved", None)
                 acc = accepted.get(dest) or {}
-                if disk is not None and acc.get("disk") == sha(disk):
+                # an accepted merge holds until the kit's template changes: the project keeps
+                # editing its own file (CLAUDE.md is its living map), and there is nothing new
+                # to merge while the template is the one that was merged
+                if disk is not None and acc:
                     if acc.get("template") == sha(content):
                         a.update(op="accepted", reason="merged by hand, accepted")
                     else:

@@ -2,6 +2,14 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.21.1] - 2026-12-15
+
+### Fixed
+- **An accepted merge no longer reopens on the project's own edits** (#46). `tw-install.py apply --accept <path>` used to hold only while the file matched the accepted copy byte for byte, so every later edit of `CLAUDE.md` — the project's living map — turned it back into a conflict in `/teamwright:update` and `/teamwright:status`, with nothing new to merge. Now an accepted file (and a process document accepted without a kit section) stays accepted until the kit's template of it changes; then it is a conflict again with the reason "the template changed since".
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.21.0] - 2026-12-02
 
 ### Added

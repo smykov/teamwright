@@ -205,6 +205,10 @@ has "a process doc kept locally without the kit's new section is a conflict" "$T
 has "the conflict names the missing section" "$TMP/out" '"99. A section the kit added"'
 has "apply does not report 0 conflicts then" "$TMP/out" "1 conflict(s)"
 hasnt "the local copy is not overwritten" "$G/docs/process/sessions.md" "99. A section the kit added"
+tw apply --project "$G" --accept docs/process/sessions.md > /dev/null 2>&1
+printf '\nanother local note\n' >> "$G/docs/process/sessions.md"
+tw plan --project "$G" > "$TMP/out" 2>&1
+has "accepted without the section, edited again, same template: kept-local" "$TMP/out" "kept-local      docs/process/sessions.md"
 printf '\n## 99. A section the kit added\n\nmerged by hand\n' >> "$G/docs/process/sessions.md"
 tw apply --project "$G" > "$TMP/out" 2>&1
 has "once merged, it is kept-local again" "$TMP/out" "kept-local      docs/process/sessions.md"
@@ -468,8 +472,10 @@ has "accepted file listed as accepted" "$TMP/out" "accepted        CLAUDE.md"
 cmp -s "$A/CLAUDE.md" "$TMP/mine.md" && ok "accept does not touch the file" || bad "accept does not touch the file"
 echo "later edit" >> "$A/CLAUDE.md"
 tw plan --project "$A" > "$TMP/out" 2>&1
-has "edited after accept: conflict again" "$TMP/out" "conflict        CLAUDE.md"
-tw apply --project "$A" --accept CLAUDE.md > /dev/null 2>&1
+hasnt "edited after accept, same template: still no conflict" "$TMP/out" "conflict        CLAUDE.md"
+has "edited after accept, same template: still accepted" "$TMP/out" "accepted        CLAUDE.md"
+tw apply --project "$A" --accept CLAUDE.md > "$TMP/out" 2>&1
+expect_rc "accept again after a project edit exits 0" 0 "$?"
 echo "kit change" >> "$K/template/CLAUDE.md"
 tw plan --project "$A" > "$TMP/out" 2>&1
 has "template changed after accept: conflict with reason" "$TMP/out" "template changed since"
