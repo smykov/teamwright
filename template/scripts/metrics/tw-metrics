@@ -54,6 +54,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCHEMA_VERSION = 1
 UTC = dt.timezone.utc
 NO_DATA = "no data"
+BATCHED_S = 60      # transitions closer than this were written together, not timed
 KINDS = ("input", "output", "cache_read", "cache_write")
 REVIEW_STATUSES = ("NEEDS_REVIEW", "CODE_COMPLETE", "VERIFY", "DEPLOYED", "VERIFIED")
 CHECK_ROLES_RE = re.compile(r"review|validat|verif|audit|check", re.I)
@@ -536,6 +537,7 @@ def journal_facts(eng, opt, id_rx):
         return None
     usage, events = [], []
     by_session = defaultdict(list)
+    escalated = set()
     for r in recs:
         if not r["ts"]:
             continue
@@ -553,7 +555,13 @@ def journal_facts(eng, opt, id_rx):
             if oc == "interrupted":
                 events.append((r["ts"], task, "interrupt", 1))
             elif oc == "escalate":
-                events.append((r["ts"], task, "escalation", 1))
+                # one question to the owner per session and task, not one per Stop turn: a
+                # long-running session that ends every turn with escalate is counted once
+                if not r["session"] and not task:
+                    events.append((r["ts"], task, "escalation_unattributed", 1))
+                elif (r["session"], task) not in escalated:
+                    escalated.add((r["session"], task))
+                    events.append((r["ts"], task, "escalation", 1))
     for sid, rs in by_session.items():
         stops = [r for r in rs if r["event"] in ("Stop", "SubagentStop")]
         if not stops:
@@ -639,6 +647,10 @@ def summarize(commits, tasks, cls, breaks, in_breaks):
         "review_rounds": {"mean": round(sum(rounds) / len(rounds), 2) if rounds else None,
                           "n": len(rounds)},
         "rework_rate": share(sum(1 for t in reviewed if t["returned"]), len(reviewed)),
+        "rework_review_rate": share(sum(1 for t in reviewed if t["returned_review"]), len(reviewed)),
+        "rework_acceptance_rate": share(sum(1 for t in reviewed if t["returned_acceptance"]),
+                                        len(reviewed)),
+        "batched": sum(1 for t in tasks if t["batched"]),
     }
 
 
@@ -667,11 +679,19 @@ def facts_summary(usage, events, active, prices, unpriced):
         "tool_errors_per_100": round(100.0 * ev.get("error", 0) / tools, 2) if tools else None,
         "interrupts": ev.get("interrupt", 0),
         "escalations": ev.get("escalation", 0),
+        "escalations_unattributed": ev.get("escalation_unattributed", 0),
         "roles": dict(roles.most_common()),
     }
 
 
 # ---------------------------------------------------------------- render
+
+def fmt_split(r, a):
+    """Rework split by source as `review% / acceptance%`."""
+    if not r or r.get("value") is None:
+        return "-"
+    return "%.0f%% / %.0f%%" % (100 * r["value"], 100 * a["value"])
+
 
 def fmt_share(s):
     if not s or s.get("value") is None:
@@ -715,10 +735,13 @@ def render_md(rep, max_weeks):
         ("Fix share", fmt_share(s["fix_share"])),
         ("Reverts", s["reverts"]),
         ("Tasks done", s["tasks_done"]),
-        ("Cycle time, first IN_PROGRESS → DONE", fmt_dist(s["cycle_h"])),
+        ("Cycle time, first IN_PROGRESS → DONE", fmt_dist(s["cycle_h"]) + (
+            " (%d batched left out)" % s["batched"] if s["batched"] else "")),
         ("Start → CODE_COMPLETE", fmt_dist(s["start_to_code_complete_h"])),
         ("Review rounds per reviewed task", "%s (n=%d)" % (fmt(s["review_rounds"]["mean"]), s["review_rounds"]["n"])),
-        ("Rework rate (sent back after review)", fmt_share(s["rework_rate"])),
+        ("Rework rate (sent back after review or acceptance)", fmt_share(s["rework_rate"])),
+        ("  returned by review", fmt_share(s["rework_review_rate"])),
+        ("  returned by acceptance or verify", fmt_share(s["rework_acceptance_rate"])),
         ("Release lead time, days", fmt_dist(s.get("release_lead_days"))),
         ("Test functions, first → last week", "%s → %s" % (fmt(s["tests_first"]), fmt(s["tests_last"]))),
     ]
@@ -728,7 +751,10 @@ def render_md(rep, max_weeks):
                   "$%.2f" % s["cost_usd_est"]),
                  ("Cost per done task with tokens", fmt_dist(s.get("task_cost_usd"))),
                  ("Active hours (gaps ≤ %d min)" % rep["params"]["active_gap_minutes"], s["active_h"]),
-                 ("Interrupts / escalations", "%d / %d" % (s["interrupts"], s["escalations"])),
+                 ("Interrupts / escalations (once per session and task)", "%d / %d%s" % (
+                     s["interrupts"], s["escalations"],
+                     " (+%d with no session or task, not counted)" % s["escalations_unattributed"]
+                     if s.get("escalations_unattributed") else "")),
                  ("Tool errors per 100 calls", fmt(s["tool_errors_per_100"])),
                  ("Check roles share of spawns", fmt_share(s.get("check_role_share")))]
     else:
@@ -748,13 +774,14 @@ def render_md(rep, max_weeks):
         L.append("Last %d of %d weeks; all weeks are in the JSON (`--format json`)." % (max_weeks, len(wk)))
         L.append("")
         wk = wk[-max_weeks:]
-    L.append("| Week | Work commits | Agent | Fix | Done | Cycle h | Rounds | Rework | Tests | Tokens | ≈$ |")
-    L.append("|---|---|---|---|---|---|---|---|---|---|---|")
+    L.append("| Week | Work commits | Agent | Fix | Done | Cycle h | Rounds | Rework | Rework review / acceptance | Tests | Tokens | ≈$ |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for w in wk:
-        L.append("| %s | %d | %s | %s | %d | %s | %s | %s | %s | %s | %s |" % (
+        L.append("| %s | %d | %s | %s | %d | %s | %s | %s | %s | %s | %s | %s |" % (
             w["week"], w["work_commits"], fmt_share(w["agent_share"]), fmt_share(w["fix_share"]),
             w["tasks_done"], fmt_dist(w["cycle_h"]), fmt(w["review_rounds"]["mean"], "-"),
-            fmt_share(w["rework_rate"]) if w["rework_rate"]["n"] else "-", fmt(w["tests"]),
+            fmt_share(w["rework_rate"]) if w["rework_rate"]["n"] else "-",
+            fmt_split(w["rework_review_rate"], w["rework_acceptance_rate"]), fmt(w["tests"]),
             fmt(w["tokens"]), fmt(w["cost_usd_est"])))
     if rep["events"]:
         L.append("")
@@ -763,17 +790,19 @@ def render_md(rep, max_weeks):
         L.append("Windows of %d days on each side. **Correlation, not causation**: the project "
                  "phase, the models and the team change in the same weeks." % rep["params"]["window_days"])
         L.append("")
-        L.append("| Event | Date | Commits/wk | Agent | Fix | Done/wk | Cycle h | Rework | Tests |")
-        L.append("|---|---|---|---|---|---|---|---|---|")
+        L.append("| Event | Date | Commits/wk | Agent | Fix | Done/wk | Cycle h | Rework | Rework review / acceptance | Tests |")
+        L.append("|---|---|---|---|---|---|---|---|---|---|")
         for e in rep["events"]:
             b, a = e["before"], e["after"]
-            L.append("| %s (%s) | %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s |" % (
+            L.append("| %s (%s) | %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s |" % (
                 e["name"], e["source"], e["date"], b["work_commits_per_week"], a["work_commits_per_week"],
                 fmt_share(b["agent_share"]), fmt_share(a["agent_share"]),
                 fmt_share(b["fix_share"]), fmt_share(a["fix_share"]),
                 b["tasks_done_per_week"], a["tasks_done_per_week"],
                 fmt_dist(b["cycle_h"]), fmt_dist(a["cycle_h"]),
                 fmt_share(b["rework_rate"]), fmt_share(a["rework_rate"]),
+                fmt_split(b["rework_review_rate"], b["rework_acceptance_rate"]),
+                fmt_split(a["rework_review_rate"], a["rework_acceptance_rate"]),
                 fmt(b["tests_at_start"]), fmt(a["tests_at_end"])))
     L.append("")
     L.append("## Limitations")
@@ -890,7 +919,7 @@ def main(argv=None):
     if tr:
         usage, fev, active = tr["usage"], list(tr["events"]), tr["active"]
         if jr:   # escalations exist only in the journal
-            fev += [e for e in jr["events"] if e[2] == "escalation"]
+            fev += [e for e in jr["events"] if e[2].startswith("escalation")]
         facts_from = tr["first"]
     elif jr:
         usage, fev, active = jr["usage"], jr["events"], []
@@ -919,12 +948,24 @@ def main(argv=None):
         for ts, task, model, u in usage:
             if task == tid:
                 add_tokens(tok, model, u)
+        # a duration between two transitions committed together (or under a minute apart) is
+        # when the chain wrote the ledger, not how long the stage ran: left out, and counted
+        cycle = hours(t["started"], t["done"]) if t["started"] and t["done"] else None
+        to_cc = hours(t["started"], cc) if t["started"] and cc and cc >= t["started"] else None
+        batched = False
+        if cycle is not None and cycle * 3600 < BATCHED_S:
+            cycle, batched = None, True
+        if to_cc is not None and to_cc * 3600 < BATCHED_S:
+            to_cc, batched = None, True
         tasks[tid] = {
             "done": t["done"], "last": t["last"], "final": t["final"],
             "reached_review": t["reached_review"],
-            "cycle_h": hours(t["started"], t["done"]) if t["started"] and t["done"] else None,
-            "to_code_complete_h": hours(t["started"], cc) if t["started"] and cc and cc >= t["started"] else None,
+            "cycle_h": cycle,
+            "to_code_complete_h": to_cc,
             "rounds": t["review_rounds_transitions"], "returned": t["rework_events"] > 0,
+            "returned_review": t.get("rework_review", 0) > 0,
+            "returned_acceptance": t.get("rework_acceptance", 0) > 0,
+            "batched": batched,
             "status_h": task_status_hours(evs),
             "tokens": token_total(tok) if tok else None,
             "cost_usd_est": round(cost_of(tok, prices, unpriced), 2) if tok else None,
@@ -1020,6 +1061,8 @@ def main(argv=None):
                 "tasks_done_per_week": round(s["tasks_done"] / weeks, 1),
                 "agent_share": s["agent_share"], "fix_share": s["fix_share"],
                 "cycle_h": s["cycle_h"], "rework_rate": s["rework_rate"],
+                "rework_review_rate": s["rework_review_rate"],
+                "rework_acceptance_rate": s["rework_acceptance_rate"],
                 "review_rounds": s["review_rounds"],
                 "tests_at_start": counter.at(x)[0], "tests_at_end": counter.at(y)[0],
                 "partial": x < dates[0] or y > dates[-1],
@@ -1063,6 +1106,14 @@ def main(argv=None):
     elif facts_from and weekly and facts_from > week_start(dates[0]) + dt.timedelta(days=14):
         warn("transcripts-retention", "Transcripts start on %s: earlier weeks have no token data "
              "(Claude Code removes old transcripts, see cleanupPeriodDays)." % facts_from.strftime("%Y-%m-%d"))
+    nb = summary.get("batched") or 0
+    if nb:
+        warn("batched", "%d done task(s) had their transitions committed together (under %d s "
+             "apart): their cycle or stage time is when the ledger was written, not how long the "
+             "work ran, so it is left out of the medians." % (nb, BATCHED_S))
+    if summary.get("escalations_unattributed"):
+        warn("escalations-unattributed", "%d escalate Stop record(s) carry no session and no task: "
+             "reported apart, not counted as escalations." % summary["escalations_unattributed"])
     if not jr:
         warn("no-journal", "No hook journal (.teamwright/logs): escalations are no data.")
     if have_facts:

@@ -175,6 +175,39 @@ mv "$TD" "$LTD"
 expect_rc "symlinked checkout: transcripts found under the logical path" True "$(q "d['sources']['transcripts']")"
 mv "$LTD" "$TD"
 
+# rework by source, batched ledger commits, escalations per session (#48, #49, #55)
+B="$TMP/batched"; mkdir -p "$B" && cd "$B" || exit 1
+git init -q -b main .
+c 2026-02-02T09:00:00 "chore(task): T-5 TODO→IN_PROGRESS"
+c 2026-02-02T10:00:00 "feat: T-5 thing" src/a.py
+c 2026-02-02T11:00:00 "chore(task): T-5 IN_PROGRESS→NEEDS_REVIEW"
+c 2026-02-02T12:00:00 "chore(task): T-5 NEEDS_REVIEW→CODE_COMPLETE"
+c 2026-02-02T13:00:00 "chore(task): T-5 CODE_COMPLETE→IN_PROGRESS"
+c 2026-02-02T14:00:00 "chore(task): T-5 IN_PROGRESS→NEEDS_REVIEW"
+c 2026-02-02T15:00:00 "chore(task): T-5 NEEDS_REVIEW→CODE_COMPLETE"
+c 2026-02-02T16:00:00 "chore(task): T-5 CODE_COMPLETE→DONE"
+c 2026-02-03T09:00:00 "feat: T-6 thing" src/b.py
+c 2026-02-03T09:00:10 "chore(task): T-6 TODO→IN_PROGRESS"
+c 2026-02-03T09:00:20 "chore(task): T-6 IN_PROGRESS→NEEDS_REVIEW"
+c 2026-02-03T09:00:30 "chore(task): T-6 NEEDS_REVIEW→CODE_COMPLETE"
+c 2026-02-03T09:00:40 "chore(task): T-6 CODE_COMPLETE→DONE"
+mkdir -p .teamwright/logs
+{ for i in 1 2 3; do printf '{"ts":"2026-02-02T1%d:30:00Z","event":"Stop","session_id":"loop","outcome":"escalate","batch":["T-5"]}\n' "$i"; done
+  for i in 1 2; do printf '{"ts":"2026-02-03T1%d:30:00Z","event":"Stop","outcome":"escalate"}\n' "$i"; done
+} > .teamwright/logs/outcomes.jsonl
+python3 "$M" --format json --no-transcripts > "$J" 2>"$TMP/err"; expect_rc "batched repo: json run exits 0" 0 "$?"
+expect_rc "rework split: by acceptance, not by review" "1/2 0/2 1/2" "$(q "' '.join('%d/%d' % (d['summary'][k]['num'], d['summary'][k]['n']) for k in ('rework_rate','rework_review_rate','rework_acceptance_rate'))")"
+expect_rc "batched task left out of cycle medians" "7.0 1 1" "$(q "'%s %s %s' % (d['summary']['cycle_h']['median'], d['summary']['cycle_h']['n'], d['summary']['batched'])")"
+expect_rc "batched warned" True "$(q "any(w['code']=='batched' for w in d['warnings'])")"
+expect_rc "escalations once per session and task; no session and no task apart" "1 2" "$(q "'%s %s' % (d['summary']['escalations'], d['summary']['escalations_unattributed'])")"
+python3 "$M" --no-transcripts > "$TMP/md" 2>&1
+has() { if grep -qF -- "$3" "$2"; then ok "$1"; else bad "$1" "'$3' not in $2"; fi; }
+has "markdown: rework label names both sources" "$TMP/md" "sent back after review or acceptance"
+has "markdown: rework returned by acceptance" "$TMP/md" "returned by acceptance or verify"
+has "markdown: batched count beside the cycle time" "$TMP/md" "1 batched left out"
+has "markdown: unattributed escalations shown apart" "$TMP/md" "+2 with no session or task"
+cd "$R" || exit 1
+
 # config errors are loud
 printf '{"windw_days": 3}\n' > .teamwright/tw-metrics.json
 python3 "$M" >/dev/null 2>&1; expect_rc "an unknown config key is an error" 2 "$?"
