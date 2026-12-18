@@ -415,7 +415,7 @@ def follow_up_window(items, a, b, tasks_done):
 def llm_provider_changes(repo, rev):
     """Dates of commits that changed which model provider runs the stages (`llm:` provider or
     stages in the config, #78)."""
-    out = git(repo, "log", "--reverse", "-G", r"^\s*(provider|review|analyze|red-tests|implement|verify):\s",
+    out = git(repo, "log", "--reverse", "-G", r"^[[:space:]]*(provider|review|analyze|red-tests|implement|verify):[[:space:]]",
               "--format=%H%x1f%aI", rev, "--", ".teamwright/config.yml") or ""
     res, last = [], None
     for line in out.splitlines():
