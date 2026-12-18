@@ -62,6 +62,8 @@ jobs:
           tar -xzf gitleaks.tgz gitleaks && sudo mv gitleaks /usr/local/bin/ && rm gitleaks.tgz
       - name: Scan the kit repository
         run: make scan
+      - name: The shipped gitleaks config against the kit's own files (#74)
+        run: bash tests/test-gitleaks-config.sh
       # The kit is public; the projects it is tried on are not. PRIVATE_NAMES_RE (a repository
       # secret, so the list itself stays private) must not appear in the tree or in the recent
       # commit messages - a squash merge copies the branch's commit bodies into main.

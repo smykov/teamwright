@@ -625,7 +625,7 @@ ledger exists — the gate writes both together, so a stamp without its line was
 written by the gate on this machine. Without the ledger (a fresh clone) it is not
 checked (*Gate stamps*).
 
-**False positive:** add `teamwright:allow-secret` (or `gitleaks:allow`) to the line.
+**False positive:** add `gitleaks:allow` to the line: gitleaks honours it for every rule in every version, and so does the fallback. `teamwright:allow-secret` (lines marked before 0.28.1) works only with the fallback and the template's two own rules — gitleaks' built-in rules do not see it. `tw-install.py scan` runs gitleaks too when it is installed, with the same `.gitleaks.toml`, so it agrees with the hook. A value that is a call (`"tokens": token_total(tok)`) is not a finding of `generic-secret-assignment`.
 **Deliberate bypass** (human, rare): `git commit --no-verify` — and say why in review.
 The kit installs no CI workflow. `--no-verify` skips the hook, so a project that wants a
 backstop adds the scan to its own CI, for example a `make scan` target that runs

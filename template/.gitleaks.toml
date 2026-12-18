@@ -1,5 +1,8 @@
 # .gitleaks.toml — secret-scan config used by scripts/hooks/pre-commit and CI.
 # Starts from the gitleaks default ruleset and adds a few generic rules.
+# False positive: `gitleaks:allow` on the line works with gitleaks (every rule, every version)
+# and with the built-in fallback scanner; `teamwright:allow-secret` only with the fallback and
+# the two rules below (gitleaks' own rules do not see it).
 # Docs: https://github.com/gitleaks/gitleaks#configuration
 
 title = "teamwright project secrets"
@@ -23,6 +26,9 @@ regexTarget = "line"
 regexes = [
   '''["']?\w+["']?\s*:\s*strings\.[a-z][A-Za-z0-9]*,?\s*$''',  # 'password_protected': strings.filePasswordProtected,
   '''\bpassword:\s*password[A-Z]\)[\s;,)]*$''',  # signIn(email: emailA, password: passwordA)
+  # the value is a call, not a literal: "tokens": token_total(tok), api_key = load_key(path)
+  '''(?i)(password|passwd|secret|token|api_?key|private_key)\w*["']?\s*[:=]\s*[A-Za-z_][\w.]*\(''',
+  '''(teamwright:allow-secret|gitleaks:allow)''',  # a line a person marked (the fallback's marker too)
 ]
 
 [[rules]]
@@ -31,6 +37,10 @@ description = "Credentials embedded in a connection URL"
 regex = '''\b[a-z][a-z0-9+.-]*://[^/\s:@]+:([^/\s:@]{6,})@'''
 secretGroup = 1
 keywords = ["://"]
+
+[[rules.allowlists]]
+regexTarget = "line"
+regexes = ['''(teamwright:allow-secret|gitleaks:allow)''']
 
 [allowlist]
 description = "Placeholders and non-secret files"

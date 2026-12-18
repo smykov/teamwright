@@ -302,6 +302,8 @@ tw plan --project "$J" --config "$TMP/green-enforce.yml" > "$TMP/out" 2>&1
 has "missing adapter is a note, not a failure" "$TMP/out" "note: tools.docs: none - no adapter block"
 
 # ---- secret scan ----------------------------------------------------------------
+# the built-in rules and their classes; scan with gitleaks: tests/test-gitleaks-config.sh
+export TEAMWRIGHT_NO_GITLEAKS=1
 S="$TMP/scan"; mkdir -p "$S/sub"; git -C "$S" init -q -b main
 echo "print('hello')" > "$S/app.py"
 git -C "$S" add app.py && git -C "$S" commit -qm init

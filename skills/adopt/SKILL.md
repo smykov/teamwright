@@ -101,7 +101,7 @@ Show the full config (schema: `docs/process/plugin.md`), then write it with the 
 
 - **tracked** → the secret is in history: tell the owner to rotate it; purging history is the owner's decision and is never done by you; add a first-sprint task;
 - **untracked, not ignored** → propose the `.gitignore` line; the pre-commit hook will refuse it later anyway;
-- **false positive** → the owner may mark the line with `teamwright:allow-secret`.
+- **false positive** → the owner may mark the line with `gitleaks:allow` (the one marker both gitleaks and the built-in scanner honour).
 
 ## 8. Plan
 

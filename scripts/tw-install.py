@@ -1236,8 +1236,48 @@ def scan(project, kit):
     out += [{"rule": a, "path": b, "line": int(c), "class": d, "blocks": False}
             for a, b, c, d in re.findall(r"note - \[([^\]]+)\] at (.+):(\d+) looks like (\S+) \(not blocking\)$",
                                          r.stderr, re.M)]
+    gl = gitleaks_findings(project, kit, set(scan_files(project)))
+    seen = {(f["path"], f["line"]) for f in out if f["blocks"]}
+    out += [f for f in gl if (f["path"], f["line"]) not in seen]
+    rc = r.returncode or (1 if any(f["blocks"] for f in gl) else 0)
     out.sort(key=lambda f: (not f["blocks"], f["path"], f["line"]))
-    return n, out, r.returncode
+    return n, out, rc
+
+
+def gitleaks_findings(project, kit, files):
+    """The pre-commit hook scans with gitleaks when it is installed, so the scan does too, with
+    the same config (the project's .gitleaks.toml, else the kit's): two engines that disagree
+    would let `scan` say clean and the first commit be refused (#74). No gitleaks or
+    TEAMWRIGHT_NO_GITLEAKS: [] (the built-in rules only)."""
+    if os.environ.get("TEAMWRIGHT_NO_GITLEAKS") or not shutil.which("gitleaks"):
+        return []
+    cfg = os.path.join(project, ".gitleaks.toml")
+    if not os.path.isfile(cfg):
+        cfg = os.path.join(kit, "template", ".gitleaks.toml")
+    import tempfile
+    fd, report = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    try:
+        base = ["--config", cfg, "--no-banner", "--redact", "--exit-code", "0",
+                "--report-format", "json", "--report-path", report]
+        r = subprocess.run(["gitleaks", "dir"] + base + [project], capture_output=True, text=True)
+        if r.returncode != 0 and "unknown command" in (r.stderr + r.stdout):
+            r = subprocess.run(["gitleaks", "detect", "--no-git", "--source", project] + base,
+                               capture_output=True, text=True)
+        try:
+            data = json.load(open(report, encoding="utf-8")) or []
+        except (OSError, ValueError):
+            data = []
+    finally:
+        os.unlink(report)
+    out = []
+    for f in data if isinstance(data, list) else []:
+        rel = os.path.relpath(os.path.join(project, f.get("File", "")), project) \
+            if not os.path.isabs(f.get("File", "")) else os.path.relpath(f["File"], project)
+        if rel in files:
+            out.append({"rule": "gitleaks:%s" % f.get("RuleID", "?"), "path": rel,
+                        "line": int(f.get("StartLine") or 0), "class": "secret-like", "blocks": True})
+    return out
 
 
 SCAN_CLASSES = ("secret-like", "config-placeholder", "test-fixture", "docs-example")
