@@ -826,13 +826,16 @@ read the log it prints):
 1. A test runner or gate called directly: `pytest`, `python -m pytest|unittest`,
    `make test|tests|check|test-*`, `flutter|dart|deno|bun|go test`, `cargo test|nextest`,
    `npm|pnpm|yarn [run] test[:*]`, `vitest`, `jest`, `phpunit`, `pest`,
-   `php artisan test`, `gradle(w) test|check`, `mvn test` — also behind `uv run`,
+   `php artisan test`, `gradle(w) test|check|test<Variant>|connected<Variant>AndroidTest`,
+   `mvn test` — also behind `uv run`,
    `poetry run`, `npx`, `pnpm exec` and the like, inside `sh -c '…'`, `eval`,
    `docker run|exec`, a wrapper script's arguments, and inside
    `scripts/tw-run <area> -- <cmd>`; plus every command the config names: each area's
    `gate_command`, `test_command` and `test_select_command` and the top-level
    `gate_command` (a repository script such as `tool/gate.sh` by its name, a
-   `make check`-style command by its first words), and the regular expressions in the
+   `make check`-style command by its first words, a build tool — `gradle(w)`, `mvn(w)` — by
+   the tasks it names: `./gradlew assembleDebug` stays allowed when the `test_command` is
+   `./gradlew testDebugUnitTest`), and the regular expressions in the
    top-level `test_runner_patterns: [...]`.
 2. Test or gate output — the wrappers' own included — piped into `grep`, `tail`, `head`,
    `sed`, `awk`, `cut`, `wc`, `sort`, `less`: the wrappers already print a summary and

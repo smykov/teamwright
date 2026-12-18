@@ -55,6 +55,36 @@ out="$(run "scripts/tw-run server -- \"tool/gate.sh sh -c 'cd server && pytest -
 expect_deny "the field case: gate script + pytest + grep + tail through tw-run" "$out" "scripts/tw-gate server"
 expect_deny "the field case also names the pipe" "$out" "Never pipe test output into"
 
+# ---- a build tool's test_command: its tasks are the signature, not the wrapper (#76) ----
+cp "$P/.teamwright/config.yml" "$TMP/tg.keep"
+cat >> "$P/.teamwright/config.yml" <<'YML'
+  - name: android
+    workdir: android
+    runner: docker
+    test_command: "sh ./gradlew --no-daemon testDebugUnitTest"
+  - name: jvm
+    workdir: jvm
+    test_command: "./mvnw -pl core verify"
+YML
+python3 - "$P/.teamwright/config.yml" <<'PY'
+import sys; p=sys.argv[1]; s=open(p).read()
+# the areas list ends before the top-level keys: move the two new areas up into it
+new = s[s.index("  - name: android"):]; s = s[:s.index("  - name: android")]
+i = s.index("gate_command: \"make check\"")
+open(p, "w").write(s[:i] + new + s[i:])
+PY
+expect_deny "the test_command's own task is refused" "$(run 'sh ./gradlew --no-daemon testDebugUnitTest')" "scripts/tw-test android"
+expect_deny "through tw-run too" "$(run "scripts/tw-run android -- sh ./gradlew --no-daemon testDebugUnitTest")" "scripts/tw-test android"
+expect_allow "assembleDebug through tw-run is a build, not a test run" "$(run "scripts/tw-run android -- sh ./gradlew --no-daemon assembleDebug")"
+expect_allow "compiling the instrumented tests is allowed" "$(run "scripts/tw-run android -- ./gradlew compileDebugAndroidTestJavaWithJavac")"
+expect_allow "dependencies and help are allowed" "$(run './gradlew -p app dependencies && ./gradlew help')"
+expect_deny "gradlew check is still refused (built-in)" "$(run './gradlew check')" "TEST GUARD"
+expect_deny "another test variant is refused (built-in test<Variant>)" "$(run './gradlew :app:testReleaseUnitTest')" "TEST GUARD"
+expect_deny "connected<Variant>AndroidTest is refused" "$(run './gradlew connectedDebugAndroidTest')" "TEST GUARD"
+expect_deny "mvnw: the configured task (verify) is refused" "$(run './mvnw -pl core verify')" "scripts/tw-test jvm"
+expect_allow "mvnw: the option value (-pl core) is not a task; package is allowed" "$(run './mvnw -pl core package -DskipTests')"
+cp "$TMP/tg.keep" "$P/.teamwright/config.yml"
+
 expect_deny "pytest | tail" "$(run 'pytest -q 2>&1 | tail -20')" "TEST GUARD"
 out="$(run 'scripts/tw-test server tests/pipeline | tail -5')"
 expect_deny "a wrapper piped into tail" "$out" "do not cut test or gate output"
