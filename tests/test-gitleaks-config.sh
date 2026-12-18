@@ -11,7 +11,7 @@ if [ -z "$GL" ] || ! "$GL" version >/dev/null 2>&1; then
   finish
   exit 0
 fi
-export PATH="$(dirname "$GL"):$PATH"
+GL_DIR="$(dirname "$GL")"; export PATH="$GL_DIR:$PATH"
 unset TEAMWRIGHT_NO_GITLEAKS
 leaks() {  # leaks DIR -> "RuleID:line" per finding, sorted, of the template config over DIR
   "$GL" dir --config "$KIT/template/.gitleaks.toml" --no-banner --redact --exit-code 0 \
