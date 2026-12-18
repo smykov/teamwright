@@ -12,12 +12,15 @@
 #   1. runs tests or a gate directly instead of through scripts/tw-test, scripts/tw-gate or
 #      scripts/tw-mutants: pytest, python -m pytest|unittest, make test|tests|check|test-*,
 #      flutter|dart|deno|bun|go test, cargo test|nextest, npm|pnpm|yarn [run] test,
-#      vitest, jest, phpunit, pest, php artisan test, gradle(w) test|check, mvn test —
+#      vitest, jest, phpunit, pest, php artisan test, gradle(w) test|check|test<Variant>|
+#      connected<Variant>AndroidTest, mvn test —
 #      also behind uv/poetry/npx/... run, sh -c, eval, docker run|exec, and inside
 #      `scripts/tw-run <area> -- <cmd>`; plus every command the config names as an area's
 #      gate_command, test_command or test_select_command, the top-level gate_command
 #      (a repository script such as tool/gate.sh by its name, `make check`-style commands
-#      by their first words), and the regular expressions in `test_runner_patterns`;
+#      by their first words, a build tool - gradle(w), mvn(w) - by the tasks it names: its
+#      other tasks, assemble or compile, stay allowed), and the regular expressions in
+#      `test_runner_patterns`;
 #   2. pipes test or gate output — the wrappers' included — into grep, tail, head, sed,
 #      awk, cut, wc, sort, less (the "cut output" pattern).
 # The refusal names the command to run instead (scripts/tw-test <area> <tests>, or
@@ -148,7 +151,8 @@ def builtin(w):
             return "%s %s" % (b, first)
         if first in ("run", "run-script") and len(pos) > 1 and re.fullmatch(r"test([:_-].*)?", pos[1]):
             return "%s run %s" % (b, pos[1])
-    if b in ("gradlew", "gradle") and any(re.search(r"(^|:)(test|check)$", p) for p in pos):
+    if b in ("gradlew", "gradle") and any(re.search(r"(^|:)(test|check|test[A-Z0-9]\w*|connected\w*AndroidTest)$", p)
+                                          for p in pos):
         return b + " test"
     if b in ("mvn", "mvnw") and any(p in ("test", "surefire:test") for p in pos):
         return "mvn test"
@@ -191,6 +195,34 @@ def words_of(text):
         pipes.append(cur)
     return pipes
 
+# Build tools run tests and everything else (assemble, compile, dependencies): their executable
+# is no test-runner signature, the tasks they are given are (#76). Options that take a value
+# in the next word, so the value is not taken for a task.
+BUILD_TOOLS = {
+    "gradlew": {"-p", "--project-dir", "-b", "--build-file", "-c", "--settings-file", "-x",
+                "--exclude-task", "-I", "--init-script", "-g", "--gradle-user-home", "--console",
+                "--include-build", "--priority", "--warning-mode", "-M", "--write-verification-metadata"},
+    "mvnw": {"-pl", "--projects", "-f", "--file", "-P", "--activate-profiles", "-s", "--settings",
+             "-gs", "--global-settings", "-rf", "--resume-from", "-T", "--threads", "-l", "--log-file",
+             "-t", "--toolchains", "-e"},
+}
+BUILD_TOOLS["gradle"] = BUILD_TOOLS["gradlew"]
+BUILD_TOOLS["mvn"] = BUILD_TOOLS["mvnw"]
+
+def tool_tasks(w):
+    """The tasks (positional words) a build tool's command names."""
+    takes = BUILD_TOOLS.get(base(w[0]), set())
+    out, skip = [], False
+    for x in w[1:]:
+        if skip:
+            skip = False
+            continue
+        if x.startswith("-"):
+            skip = x in takes
+            continue
+        out.append(x)
+    return out
+
 def config_matchers():
     out = []   # (kind, value, label, area, what)
     srcs = [(a["name"], k, str(a.get(k) or "").replace("{tests}", ""))
@@ -213,6 +245,11 @@ def config_matchers():
                 what = "gate" if key == "gate_command" else "tests"
                 label = "%s (the %s of %s)" % (" ".join(w[:3]), key, ("area " + area) if area else "project")
                 p = w[0]
+                if base(p) in BUILD_TOOLS:
+                    tasks = tool_tasks(w)
+                    if tasks:
+                        out.append(("tasks", (base(p), frozenset(tasks)), label, area, what))
+                    continue
                 if "/" in p or any(os.path.isfile(os.path.join(root, d, p)) for d in ("", wd)):
                     # a script that only wraps another command (`tool/gate.sh sh -c '...'`, a docker
                     # wrapper) is no signature: the project runs lint, codegen and migrations through it
@@ -281,7 +318,8 @@ def classify(words, cd, depth):
         return "test" if any(f["kind"] == "direct" for f in findings[n:]) else None
     label, area, what = None, None, "tests"
     for kind, val, lab, ar, wh in MATCHERS:   # the config's own commands first: they name the area
-        if (kind == "file" and base(w[0]) == val) or (kind == "prefix" and w[:len(val)] == val):
+        if (kind == "file" and base(w[0]) == val) or (kind == "prefix" and w[:len(val)] == val) or \
+                (kind == "tasks" and base(w[0]) == val[0] and val[1] & set(tool_tasks(w))):
             label, area, what = lab, ar, wh
             break
     if not label:

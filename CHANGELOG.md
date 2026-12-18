@@ -2,6 +2,15 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.28.2] - 2026-12-18
+
+### Fixed
+- **The test guard refused every Gradle call when the `test_command` used the wrapper** (#76). `./gradlew` (with a `/`) became a file signature, so `assembleDebug`, `compileDebugAndroidTestJavaWithJavac`, `dependencies` and `help` were refused too, even through `scripts/tw-run`. A build tool — `gradle(w)`, `mvn(w)` — is now matched by the tasks its configured command names (option values such as `-p app` or `-pl core` are not tasks); its other tasks stay allowed. The built-in rule also refuses `test<Variant>` and `connected<Variant>AndroidTest` tasks.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- A project that set `process.test_guard: warn` because of this can set it back to `block`.
+
 ## [0.28.1] - 2026-12-18
 
 ### Fixed
