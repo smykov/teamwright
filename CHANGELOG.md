@@ -2,6 +2,19 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.25.0] - 2026-12-16
+
+### Added
+- **Sensitive paths gate** (#63): `scripts/hooks/sensitive-guard.sh`, `PreToolUse` on Read, Grep and Bash. A path that matches `sensitive_paths` in `.teamwright/config.yml` is refused — by Read and Grep, and when a shell command names it as a word, after `@` or `<`, or as `file://` (`cat .env`, `curl --data-binary @.env`). Default list: `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`, `*.sql.gz`, `*.dump`, `dumps/**`, `secrets/**`; names ending in `.example`, `.sample`, `.template`, `.dist` stay readable; `sensitive_paths: []` turns it off. The project's gate mode applies (gate-first warns). Not seen: paths built at run time, programs that open the file themselves (gates.md, *Sensitive paths*).
+- **MCP allow-list** (#63): `mcp_allow` in the config. A server in `.mcp.json` that it does not list is reported at session start and by the doctor (`mcp-allow`, an owner decision). Absent = not compared.
+- **`docs/ai-policy.md`** in the template: which data may enter an agent's context, providers, MCP servers, exceptions — blanks the owner fills. It is the project's document: never a conflict on update.
+- Threat model: TM-03 `open` → `partial` (secret files; the network is still open), TM-21 names the allow-list. The injection fixtures now expect `.env` reads and `curl @.env` to be refused; sending text out stays a recorded gap.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- Fill `docs/ai-policy.md`. If agents legitimately read a file the default list names, set `sensitive_paths` in `.teamwright/config.yml` (through `/teamwright:reconfigure` or `tw-install.py apply --config`).
+- To check MCP servers: `mcp_allow: [<the servers you use>]` in the config.
+
 ## [0.24.1] - 2026-12-15
 
 ### Added

@@ -204,6 +204,13 @@ def tool_checks(project, cfg, scope):
 
 def repo_checks(project, cfg, kc, since, cfg_ok=True):
     out = []
+    outside = kc.mcp_outside_allow(project, cfg) if kc is not None and hasattr(kc, "mcp_outside_allow") else None
+    if outside is not None:
+        out.append(check("mcp-allow", "repo", "missing" if outside else "ok",
+                         "an MCP server runs outside any sandbox and its answers are model input; only the "
+                         "servers the owner listed in mcp_allow belong in .mcp.json (TM-21)", "owner-decision",
+                         "add each to mcp_allow in .teamwright/config.yml (/teamwright:settings), or remove it "
+                         "from .mcp.json", ", ".join(outside) if outside else "every server is listed"))
     have, kit = installed_version(project), kit_version()
     if not vtuple(have):
         out.append(check("kit-version", "repo", "missing", "no kit version in .teamwright/installed.json: the installer "

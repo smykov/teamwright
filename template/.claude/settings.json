@@ -62,6 +62,12 @@
         "hooks": [
           { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/test-guard.sh\"" }
         ]
+      },
+      {
+        "matcher": "Read|Grep|Bash",
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/sensitive-guard.sh\"" }
+        ]
       }
     ],
     "PostToolUse": [

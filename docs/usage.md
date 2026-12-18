@@ -280,6 +280,8 @@ python3 <kit>/scripts/tw-install.py apply --config .teamwright/config.next.yml  
 
 `/teamwright:reconfigure` does this for you and swaps a tool provider, re-rendering only the tool blocks in `AGENTS.md` and the role files. Config schema: [plugin.md](process/plugin.md#config-teamwrightconfigyml).
 
+**What may reach the model.** `docs/ai-policy.md` (installed with the kit, yours to fill) says which data may enter an agent's context and which MCP servers are allowed. Two keys enforce it: `sensitive_paths` — paths agents may not read (default `.env`, `.env.*`, keys, dumps, `secrets/**`; `[]` turns it off; [gates.md](process/gates.md#sensitive-paths)) — and `mcp_allow`, the MCP servers allowed in `.mcp.json`; a server outside it is reported at session start and by `/teamwright:status`.
+
 ## Updating the plugin
 
 `/teamwright:update` does it in one step: the plugin (marketplace, then plugin, for the project's channel) and the project's kit files from the updated copy — a plan first, apply and a commit on your yes, then restart Claude Code (`tw-install.py update [--apply] [--no-fetch]` underneath). By hand:

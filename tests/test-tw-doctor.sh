@@ -27,6 +27,15 @@ git add -A; git commit -qm init
 # repo
 expect_rc "an older kit than the plugin: update" "missing agent" "$(st kit-version) $(field kit-version class)"
 expect_rc "git hooks off" "missing" "$(st git-hooks)"
+# MCP allow-list (#63): compared only when the owner keeps one
+expect_rc "no mcp_allow: no MCP check" "" "$(st mcp-allow)"
+cp .teamwright/config.yml "$TMP/doctor-cfg.keep"
+echo '{"mcpServers": {"nav": {"command": "nav"}, "helper": {"command": "npx"}}}' > .mcp.json
+printf 'mcp_allow: [nav]\n' >> .teamwright/config.yml
+expect_rc "a server outside mcp_allow: an owner decision" "missing owner-decision helper" "$(st mcp-allow) $(field mcp-allow class) $(field mcp-allow evidence)"
+printf 'mcp_allow: [nav, helper]\n' > "$TMP/allow.yml"; sed '/^mcp_allow:/d' .teamwright/config.yml > "$TMP/c.yml"; cat "$TMP/c.yml" "$TMP/allow.yml" > .teamwright/config.yml
+expect_rc "every server listed: ok" "ok" "$(st mcp-allow)"
+cp "$TMP/doctor-cfg.keep" .teamwright/config.yml; rm -f .mcp.json
 git config core.hooksPath scripts/hooks
 expect_rc "git hooks on" "ok" "$(st git-hooks)"
 expect_rc "a setting left below its recommended value is an owner decision" "warn owner-decision" \

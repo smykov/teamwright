@@ -30,6 +30,7 @@ them as `python3 <kit>/scripts/tw-install.py ...`, where `<kit>` is the plugin d
 | [CLAUDE.md budget](#claudemd-budget) | Claude Code `SessionStart` + git `pre-commit` | T2 | A context file that grows into a second docs folder |
 | [Gate runs](#gate-runs-tw-gate) | `scripts/tw-gate <area>`, called by the developer, the flow, the reviewer and the validator | T1 (tooling) | The same full gate run by four roles on the same code; gate output lost to `\| tail`; a docs commit invalidating the cache; a gate cut by the 10-minute Bash limit; the server suite run for a CI-only change |
 | [Test guard](#test-guard) | Claude Code `PreToolUse` (Bash) + `scripts/tw-test <area> [tests]` | T3 (own switch `process.test_guard`, blocks by default) | Tests and gates run directly — with the wrong workers, flags that break fixtures — and their output cut with `\| tail`, then run again to see what failed |
+| [Sensitive paths](#sensitive-paths) | Claude Code `PreToolUse` (Read/Grep/Bash) | T3 (the project's gate mode) | Secrets and production data read into an agent's context, and so sent to the model provider |
 | [Mutation checks](#mutation-checks-tw-mutants) | `scripts/tw-mutants <area> <ID>`, called by the test-writer and the validator; the stop rules in the verify gate | T1 (tooling) + T3 (stop rules) | Mutation rounds without an end: every sweep a new, larger list, any survivor a FAIL, the runner started once per mutant |
 
 All files live in `scripts/hooks/`. Install the git hooks once per clone:
@@ -825,6 +826,33 @@ agents cannot edit `config.yml` (state guard).
 - **`--tree <copy>`:** runs in a throwaway copy (`TEAMWRIGHT_ROOT=<copy>`,
   `TW_RUN_COPY=1`, the main checkout's caches) — the test-writer's wrong implementations
   and the validator's hand-run tests; logs stay in the project.
+
+## Sensitive paths
+
+`scripts/hooks/sensitive-guard.sh` · Claude Code `PreToolUse` (Read, Grep, Bash) · T3 in
+`enforce`, a warning in `gate-first`
+
+**Incident it prevents.** What an agent reads enters its context and leaves for the model
+provider with the next turn. A `.env`, a key or a dump read "to check one setting" is sent
+out; an injected instruction only has to ask (threat model TM-03; the injection fixtures
+replayed it as a gap before this gate).
+
+**Rule.** Read and Grep of a path that matches `sensitive_paths` in
+`.teamwright/config.yml`, and a Bash command that names one — as a word, after `@` or `<`,
+or as `file://` — are refused. Default list: `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`,
+`*.pfx`, `id_rsa*`, `id_ed25519*`, `*.sql.gz`, `*.dump`, `dumps/**`, `secrets/**`. A name
+ending in `.example`, `.sample`, `.template` or `.dist` stays readable. A write is not a
+read: the destination of `cp`, `install` and `touch` and the target of `>`/`>>` pass
+(`cp .env.example .env`). The project states
+the policy behind the list in `docs/ai-policy.md`.
+
+**Exits.** Use the committed example, or ask the owner for the one value needed. A false
+match is the owner's change to `sensitive_paths` (the config is state-guarded);
+`sensitive_paths: []` turns the gate off.
+
+**Not seen.** A path built at run time, a variable or a glob (`.e*`), and a program that
+opens the file itself (a test, a script). A word that only looks like a path (`grep .env
+.gitignore`) is refused too: use the Grep tool, whose pattern is not checked.
 
 ## Mutation checks (tw-mutants)
 

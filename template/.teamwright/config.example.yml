@@ -46,6 +46,8 @@ tools:                         # one provider per capability; "none" = no tool
 # no_mcp: [ui_verify]          # capabilities whose tool is used without its MCP server (not added to .mcp.json)
 # test_runner_patterns: ["^bin/run-specs( |$)"]   # optional: more commands the test guard treats as test runs
 language: en                   # language of generated project docs
+# sensitive_paths: [.env, .env.*, "*.pem", "*.key", "dumps/**", "secrets/**"]  # agents may not read these (default list; [] = off; docs/ai-policy.md)
+# mcp_allow: [serena]          # MCP servers allowed in .mcp.json; others are reported at session start and by the doctor
 process:                       # parameters of the fixed pipeline; absent keys = defaults (/teamwright:settings)
   review:
     blocking: medium           # low | medium | high: from which severity a finding returns the task

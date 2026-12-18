@@ -466,6 +466,36 @@ def process_of(cfg):
     return out
 
 
+# Paths an agent must not read (sensitive-guard.sh): what it reads goes to the model
+# provider. `sensitive_paths` in config.yml replaces the list; [] turns the guard off.
+DEFAULT_SENSITIVE_PATHS = [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*",
+                           "id_ed25519*", "*.sql.gz", "*.dump", "dumps/**", "secrets/**"]
+
+
+def sensitive_paths(cfg):
+    v = cfg.get("sensitive_paths") if isinstance(cfg, dict) else None
+    if v is None:
+        return list(DEFAULT_SENSITIVE_PATHS)
+    if isinstance(v, str):
+        v = [v]
+    return [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else list(DEFAULT_SENSITIVE_PATHS)
+
+
+def mcp_outside_allow(root, cfg):
+    """MCP servers in the project's .mcp.json that `mcp_allow` in config.yml does not list;
+    None when there is no allow-list (nothing to compare with)."""
+    allow = cfg.get("mcp_allow") if isinstance(cfg, dict) else None
+    if not isinstance(allow, list):
+        return None
+    try:
+        with open(os.path.join(root, ".mcp.json"), encoding="utf-8") as fh:
+            servers = (json.load(fh) or {}).get("mcpServers") or {}
+    except (OSError, ValueError, AttributeError):
+        servers = {}
+    names = {str(x).strip() for x in allow}
+    return sorted(n for n in servers if n not in names)
+
+
 def acceptance_rule(proc):
     """The sentence the installer renders into task-validator.md ({{ACCEPTANCE_RULE}})."""
     n = proc["verify"]["acceptance_rounds"]
