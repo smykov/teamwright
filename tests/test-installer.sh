@@ -301,6 +301,59 @@ sed 's/^mode: gate-first/mode: enforce/' "$TMP/green.yml" > "$TMP/green-enforce.
 tw plan --project "$J" --config "$TMP/green-enforce.yml" > "$TMP/out" 2>&1
 has "missing adapter is a note, not a failure" "$TMP/out" "note: tools.docs: none - no adapter block"
 
+# ---- inventory: a Gradle / Android project (#73) -----------------------------------
+A="$TMP/android"; mkdir -p "$A/gradle/wrapper" "$A/app/src/main" "$A/app/src/test/java" "$A/app/src/androidTest/java"
+git -C "$A" init -q -b main
+printf 'pluginManagement { repositories { google() } }\nrootProject.name = "demo"\ninclude(":app")\n' > "$A/settings.gradle.kts"
+cat > "$A/build.gradle.kts" <<'KTS'
+plugins {
+    id("com.android.application") version "8.5.2" apply false
+    kotlin("android") version "2.0.20" apply false
+}
+KTS
+cat > "$A/app/build.gradle.kts" <<'KTS'
+plugins {
+    id("com.android.application")
+    alias(libs.plugins.kotlin.android)
+}
+android {
+    namespace = "com.example.demo"
+    compileSdk = 35
+    defaultConfig {
+        minSdk = 26
+        targetSdk = 35
+    }
+}
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation(libs.androidx.appcompat)
+    testImplementation("junit:junit:4.13.2")
+}
+KTS
+printf 'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip\n' > "$A/gradle/wrapper/gradle-wrapper.properties"
+printf '[versions]\nkotlin = "2.0.20"\nappcompat = "1.7.0"\n\n[plugins]\nkotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }\n' > "$A/gradle/libs.versions.toml"
+printf 'org.gradle.jvmargs=-Xmx2g\n' > "$A/gradle.properties"
+printf '#!/bin/sh\n' > "$A/gradlew"   # committed without the exec bit
+tw inventory --project "$A" > "$TMP/inv-a.json"
+inv() { python3 -c "import json,sys; d=json.load(open('$TMP/inv-a.json')); print($1)"; }
+expect_rc "gradle build files are build files, modules included" \
+  "['settings.gradle.kts', 'build.gradle.kts', 'gradlew', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'app/build.gradle.kts']" \
+  "$(inv "d['ci_and_build']")"
+expect_rc "test source sets of the module are test dirs" "['app/src/test', 'app/src/androidTest']" "$(inv "d['test_dirs']")"
+expect_rc "the wrapper's Gradle version" "8.9" "$(inv "d['versions']['gradle/wrapper/gradle-wrapper.properties']['gradle']")"
+expect_rc "plugin versions from the root script (AGP, Kotlin)" "{'com.android.application': '8.5.2', 'org.jetbrains.kotlin.android': '2.0.20'}" \
+  "$(inv "d['versions']['build.gradle.kts']['plugins']")"
+expect_rc "SDK levels of the module" "{'compileSdk': '35', 'minSdk': '26', 'targetSdk': '35'}" "$(inv "d['versions']['app/build.gradle.kts']['android']")"
+expect_rc "literal dependencies; a catalog reference is left to the catalog" "{'androidx.core:core-ktx': '1.13.1', 'junit:junit': '4.13.2'}" \
+  "$(inv "d['versions']['app/build.gradle.kts']['dependencies']")"
+expect_rc "the version catalog: versions and a plugin by version.ref" "2.0.20 2.0.20" \
+  "$(inv "d['versions']['gradle/libs.versions.toml']['versions']['kotlin'], d['versions']['gradle/libs.versions.toml']['plugins']['org.jetbrains.kotlin.android']" | tr -d "(),'")"
+expect_rc "an Android module: the proposed commands (wrapper without the exec bit: sh ./gradlew)" \
+  "sh ./gradlew --no-daemon testDebugUnitTest|sh ./gradlew --no-daemon lintDebug|['app']" \
+  "$(inv "d['gradle']['suggested']['test_command'] + '|' + d['gradle']['suggested']['lint_command'] + '|' + str(d['gradle']['android_modules'])")"
+mkdir -p "$TMP/no-gradle"; echo "x" > "$TMP/no-gradle/app.py"
+expect_rc "no Gradle: no gradle block" "None" "$(tw inventory --project "$TMP/no-gradle" | python3 -c "import json,sys; print(json.load(sys.stdin).get('gradle'))")"
+
 # ---- secret scan ----------------------------------------------------------------
 # the built-in rules and their classes; scan with gitleaks: tests/test-gitleaks-config.sh
 export TEAMWRIGHT_NO_GITLEAKS=1
