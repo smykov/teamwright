@@ -919,6 +919,23 @@ tw plan --project "$PS" --config "$TMP/ps-sec.yml" > "$TMP/out" 2>&1
 expect_rc "security with a bad threshold and a command without {dir}: plan fails" 1 "$?"
 has "security.threshold values named" "$TMP/out" "security.threshold must be one of low | medium | high | critical"
 has "sca_command needs {dir}" "$TMP/out" "security.sca_command needs {dir}"
+cp "$TMP/ps.yml" "$TMP/ps-llm.yml"
+printf 'llm:\n  provider: glm\n  stages:\n    review: nope\n  providers:\n    glm:\n      base_url: "https://x.example"\n      models:\n        opus: "glm 5"\n' >> "$TMP/ps-llm.yml"
+tw plan --project "$PS" --config "$TMP/ps-llm.yml" > "$TMP/out" 2>&1
+expect_rc "llm: an endpoint in the config, a bad model name, an unknown provider: plan fails" 1 "$?"
+has "the endpoint belongs in the workflow" "$TMP/out" "llm.providers.glm.base_url: unknown key"
+has "model names are checked" "$TMP/out" "llm.providers.glm.models.opus"
+has "a stage names an unknown provider" "$TMP/out" "llm.stages.review: 'nope' is not a provider"
+grep -q "^process:" "$TMP/ps.yml" && pm=1 || pm=0
+cp "$TMP/ps.yml" "$TMP/ps-llm2.yml"
+printf 'llm:\n  provider: glm\n  providers:\n    glm:\n      models:\n        opus: glm-5.4\n' >> "$TMP/ps-llm2.yml"
+if [ "$pm" = 1 ]; then python3 - "$TMP/ps-llm2.yml" <<'PY'
+import sys; p=sys.argv[1]; s=open(p).read(); s=s.replace("process:\n", "process:\n  models:\n    implement: claude-opus-5-5\n", 1); open(p,"w").write(s)
+PY
+else printf 'process:\n  models:\n    implement: claude-opus-5-5\n' >> "$TMP/ps-llm2.yml"; fi
+tw plan --project "$PS" --config "$TMP/ps-llm2.yml" > "$TMP/out" 2>&1
+expect_rc "a full Claude id on a stage of another provider: plan fails" 1 "$?"
+has "only an alias reaches another endpoint" "$TMP/out" "only an alias it remaps"
 # acceptance rounds and catalog size (0.23, #56)
 cp "$TMP/ps.yml" "$TMP/ps-vf.yml"
 printf 'process:\n  verify:\n    acceptance_rounds: 9\n    mutant_catalog_max: x\n' >> "$TMP/ps-vf.yml"

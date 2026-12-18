@@ -1288,6 +1288,33 @@ def describe_stage(first, cands, info, proc, budget):
     first["headless"] = headless_for(first, cands, info)
 
 
+def llm_headless(project, kc, h):
+    """The model provider of the job (`llm:` in the config, issue #78): `provider` and `env`
+    (alias -> model mapping, timeout, provider name - never an endpoint or a secret name; the
+    workflow holds those). An invalid llm block stops the job instead of running on Claude."""
+    if not hasattr(kc, "llm_env"):
+        return
+    bad = None
+    try:
+        cfg = kc.parse_yaml(open(os.path.join(project, kc.CONFIG), encoding="utf-8").read())
+    except OSError:
+        cfg = {}
+    except ValueError as e:
+        cfg, bad = {}, "cannot read %s: %s" % (kc.CONFIG, e)
+    if not h.get("run"):
+        h.update(provider=None, env={})
+        return
+    got = {"provider": None, "error": bad} if bad else kc.llm_env(cfg, h.get("stage"))
+    if got["provider"] is None:
+        h.update(run=False, prompt=None, model=None, provider=None, env={},
+                 note="llm block invalid: no job runs (it would run on the wrong provider)",
+                 reason=got.get("error") or "llm block invalid")
+        return
+    h.update(provider=got["provider"], env=got["env"])
+    if got["provider"] != kc.LLM_BUILTIN:
+        h["note"] += "; model provider %s (the workflow wires its endpoint and key)" % got["provider"]
+
+
 def decisions_of(cands):
     """Every owner decision the router sees ({task, reason}), in router order: in an
     autonomous run they are reported to a person while the other work goes on."""
@@ -1571,6 +1598,7 @@ def decide(project, taken=None, stage=None, ids=None, worked=None):
     first["parallel"] = {"own": own, "elsewhere": elsewhere, "worktrees": wts}
     first["budget"] = budget
     describe_stage(first, cands, info, proc, budget)
+    llm_headless(project, kc, first["headless"])
     first["candidates"] = stage_candidates(project, first["stage"], cands, tasks, eff) if first["stage"] else []
     if stage:
         first["request"] = request_for(first, cands, tasks, stage, ids or [])

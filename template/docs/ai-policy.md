@@ -17,7 +17,7 @@ What may reach the coding agents and their model provider, and who decides the e
 
 ## Providers and where they run
 
-- Model provider and region: <e.g. Anthropic API, region …; or a cloud provider's endpoint>
+- Model provider and region: <e.g. Anthropic API, region …; or a cloud provider's endpoint>. Every provider `llm:` in `.teamwright/config.yml` selects for the contour is named here (the doctor checks it), with what may reach it
 - Who holds the keys and where: <the owner's machine, the CI runner's secret store>
 
 ## MCP servers

@@ -43,6 +43,17 @@ tools:                         # one provider per capability; "none" = no tool
   ui_verify: patrol            # playwright | patrol | flutter-integration-test | maestro | espresso-xcuitest | none
   api_verify: project-runner   # project-runner
   sca: osv-scanner             # osv-scanner | none: dependency audit by scripts/tw-sec (none: the lockfile rule only)
+# llm:                         # model provider of the contour's stages (docs/usage.md, Model provider); absent = claude
+#   provider: glm              # claude | a key of providers; the workflow wires its endpoint and key
+#   stages:
+#     review: claude           # optional per-stage override
+#   providers:
+#     glm:
+#       models:                # what the aliases mean there; process.models takes aliases for these stages
+#         opus: glm-5.4
+#         sonnet: glm-5.4
+#         haiku: glm-5.3-flash
+#       timeout_ms: 3000000
 # security:                    # scripts/tw-sec and the review gate
 #   threshold: high            # low | medium | high | critical: a new finding at or above it blocks the task
 #   sca_command: "my-audit {dir}"   # any other tool; {dir} holds the manifests and lockfiles

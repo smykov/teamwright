@@ -2,6 +2,21 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.28.0] - 2026-12-18
+
+### Added
+- **Model provider of the contour's stages** (#78). `llm:` in `.teamwright/config.yml` selects a provider with an Anthropic-compatible endpoint for the autonomous contour, for every stage or per stage (`llm.stages`):
+  - **The config only selects.** Each provider's endpoint and key are written in the contour workflow (`docs/usage.md`, Model provider: one `case` branch per provider). An endpoint or a key in the config is refused: a config that could name both would let one commit send any repository secret anywhere (threat model TM-37).
+  - The router's `headless` gains `provider` and `env`: the alias mapping (`ANTHROPIC_DEFAULT_*_MODEL`), `API_TIMEOUT_MS` and `TEAMWRIGHT_MODEL_PROVIDER`, each value checked before it can reach `$GITHUB_ENV`. An invalid block or an unreadable config runs no job, never the wrong provider.
+  - The installer refuses a full `claude-…` id in `process.models` for a stage on another provider (only the aliases are remapped), unknown providers and keys, and model names outside `[A-Za-z0-9._:/-]`.
+  - Doctor (`--scope contour`): `llm-wiring` — the workflow has a branch for every selected provider; `llm-policy` — `docs/ai-policy.md` names it.
+  - `/teamwright:metrics`: `llm.providers.<name>.prices` join the price table (a model without a price stays unpriced); a change of provider is a `model-provider` before/after event.
+- The workflow sketch passes a provider's key to `claude-code-action` when one is wired; with no provider nothing changes. No fallback to Claude: a provider that is down stops the chain. Local sessions keep their own settings.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- To use a provider: the `llm:` block, the *Model provider* step in the contour workflow with that provider's endpoint and `secrets.<KEY>`, the key as a repository secret, and the provider named in `docs/ai-policy.md`. Then `doctor --scope contour`.
+
 ## [0.27.0] - 2026-12-18
 
 ### Added

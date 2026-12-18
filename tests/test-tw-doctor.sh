@@ -170,6 +170,24 @@ sedi 's/allowed_bots: .*$/prompt_extra: x/' .github/workflows/teamwright-stage.y
 expect_rc "claude-code-action without allowed_bots" "missing" "$(st workflow-allowed-bots)"
 sedi 's/      TEAMWRIGHT_KIT: \/opt\/teamwright/      TEAMWRIGHT_KIT: \/opt\/teamwright\n      CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"/' .github/workflows/teamwright-stage.yml
 expect_rc "the env scrub with a docker area: a conflict" "missing" "$(st workflow-scrub)"
+# contour: a model provider (llm:, #78)
+expect_rc "no llm block: no provider checks" "" "$(st llm-wiring)$(st llm-policy)"
+cp .teamwright/config.yml "$TMP/doctor-llm.keep"; cp "$W" "$TMP/wf-llm.yml"
+printf 'llm:\n  provider: claude\n  stages:\n    review: glm\n  providers:\n    glm:\n      models:\n        opus: glm-5.4\n' >> .teamwright/config.yml
+expect_rc "a provider the workflow does not wire: missing (the stage would run on Claude)" "missing" "$(st llm-wiring)"
+expect_rc "the fix names the provider's branch" "add the provider branch from docs/usage.md" "$(field llm-wiring fix | cut -c1-42)"
+python3 - "$KIT/docs/usage.md" >> "$W" <<'PY'
+import re, sys
+print(re.search(r"```yaml\n(      - name: Model provider\n.*?)```", open(sys.argv[1]).read(), re.S).group(1))
+PY
+expect_rc "the documented Model provider step wires it" "ok" "$(st llm-wiring)"
+sedi 's/            glm)/            other)/' "$W"
+expect_rc "a branch for another provider only: missing" "missing" "$(st llm-wiring)"
+mkdir -p docs; printf '# AI usage policy\n\n## Providers and where they run\n\n- Model provider and region: Anthropic API\n\n## MCP servers\n- glm is not here\n' > docs/ai-policy.md
+expect_rc "ai-policy does not name the provider under Providers: missing" "missing owner-decision" "$(st llm-policy) $(field llm-policy class)"
+printf '# AI usage policy\n\n## Providers and where they run\n\n- Model provider and region: Anthropic API; GLM (review stage), region ...\n' > docs/ai-policy.md
+expect_rc "named (any case): ok" "ok" "$(st llm-policy)"
+cp "$TMP/doctor-llm.keep" .teamwright/config.yml; cp "$TMP/wf-llm.yml" "$W"; rm -f docs/ai-policy.md
 
 # contour: GitHub
 expect_rc "the model key the workflow names is not set" "missing" "$(st model-secret)"

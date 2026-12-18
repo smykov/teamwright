@@ -244,6 +244,18 @@ has "min_sample lowers the threshold" "$TMP/md" "(n=2)"
 printf '{"windw_days": 3}\n' > .teamwright/tw-metrics.json
 python3 "$M" >/dev/null 2>&1; expect_rc "an unknown config key is an error" 2 "$?"
 
+# model provider (llm:, #78): its prices join the table; a change of provider is an event
+cd "$R" || exit 1
+mkdir -p scripts/hooks; cp "$KIT/template/scripts/hooks/_config.py" scripts/hooks/
+printf '{"window_days": 7, "prices": {"as_of": "2099-01-01", "models": {"test-model": {"input": 10, "output": 100, "cache_read": 1, "cache_write": 0}}}}\n' > .teamwright/tw-metrics.json
+printf 'version: 1\nllm:\n  provider: claude\n' > .teamwright/config.yml
+git add -A; GIT_AUTHOR_DATE=2026-01-15T10:00:00Z GIT_COMMITTER_DATE=2026-01-15T10:00:00Z git commit -qm "chore: llm claude"
+printf 'version: 1\nllm:\n  provider: glm\n  providers:\n    glm:\n      models:\n        opus: claude-other-model\n      prices:\n        claude-other-model:\n          input: 2000\n          output: 0\n' > .teamwright/config.yml
+git add -A; GIT_AUTHOR_DATE=2026-01-15T11:00:00Z GIT_COMMITTER_DATE=2026-01-15T11:00:00Z git commit -qm "chore: llm glm"
+python3 "$M" --format json > "$J" 2>"$TMP/err"; expect_rc "llm: json run exits 0" 0 "$?"
+expect_rc "a provider's price prices its model (no longer unpriced)" "False" "$(q "any(w['code']=='unpriced' for w in d['warnings'])")"
+expect_rc "a change of llm.provider is an event" True "$(q "any(e['name']=='model-provider' for e in d['events'])")"
+
 # shipped files
 python3 -m json.tool "$KIT/template/scripts/metrics/tw-metrics.example.json" >/dev/null; expect_rc "example config is JSON" 0 "$?"
 [ -x "$M" ] && ok "tw-metrics is executable" || bad "tw-metrics is executable"
