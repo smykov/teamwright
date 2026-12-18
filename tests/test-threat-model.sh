@@ -23,4 +23,6 @@ broken '`tests/test-review-gate.sh::developer subagent cannot write the review`;
 broken ' | partial | Regexes' ' | safe | Regexes' "an unknown status is caught" "unknown status"
 broken '| B5 | T, E | Agents' '| B99 | T, E | Agents' "an unknown boundary is caught" "unknown boundary"
 broken '(TM-21)' '(TM-99)' "a tree leaf without a row is caught" "TM-99"
+broken '| B2 | R, T | A `FAIL` needs' '| B1 | R, T | A `FAIL` needs' "a B1 row without an injection fixture is caught" "no injection fixture names it"
+broken '`tests/test-tw-doctor.sh::protection not on this plan` | open' '`tests/test-tw-doctor.sh::protection not on this plan` | mitigated' "a fixture gap on a mitigated row is caught" "which the model calls mitigated"
 finish

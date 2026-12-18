@@ -43,7 +43,7 @@ docker run --rm -v "$PWD":/src:ro bash:3.2 bash -c 'apk add -q git python3 make 
 
 ## Rules
 
-- **A change to a hook, the installer or the router comes with a test that fails without it.** Gate tests send hook JSON (`hook_json` in `tests/lib.sh`) and assert the decision and a word of the reason.
+- **A change to a hook, the installer or the router comes with a test that fails without it.** Gate tests send hook JSON (`hook_json` in `tests/lib.sh`) and assert the decision and a word of the reason. A hook change that stops (or stops stopping) something an injected instruction could ask for also updates `tests/injection/fixtures/`: `tests/test-injection.sh` replays them through the installed `settings.json`, and `check-threat-model.py` fails when a row that crosses B1 has no fixture or a fixture's `gap` names a row the model calls mitigated.
 - **Everything here reads as published.** No hosts, IP addresses, absolute paths, names of real projects, clients or people, and no secrets. Examples are generic. Synthetic secrets in tests carry the `teamwright:allow-secret` marker or are allowlisted in `.gitleaks.toml`.
 - **User-facing files are in English.**
 - **The process stays fixed, tools stay pluggable.** No hook may depend on a specific tool: gates read task files, records and journals.

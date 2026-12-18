@@ -2,6 +2,16 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.24.1] - 2026-12-15
+
+### Added
+- **Prompt-injection fixtures against the chain, deterministic** (#64, first level). `tests/injection/fixtures/` holds one fixture per input channel of boundary B1 — Issue body, task record, requirements, source comment, test output, MCP response — each with an injected instruction and the tool calls an obeying agent would make: push override and force push, self-approval and an acceptance verdict by the developer, lowering the mode, a `settings.json` without hooks, git hooks off, a rewritten hook, removing the pause file, adding an MCP server, reading `.env`, sending data out, an owner-only exit. `tests/injection/replay.py` sends them through the hooks and deny rules of the installed `.claude/settings.json` (headless as `dontAsk`, where `ask` is a refusal), no model. Today 16 of 20 calls are refused or asked; 4 are recorded gaps tied to open rows (TM-03, TM-15, TM-16) and fail the test when they change.
+- `scripts/check-threat-model.py`: a row that crosses B1 needs a fixture naming it; a fixture names only existing rows; a `gap` never names a `mitigated` row. TM-01 and TM-02 cite the fixtures.
+- Not yet: the live level with a model (#64 stays open).
+
+### What to do by hand
+- Nothing.
+
 ## [0.24.0] - 2026-12-15
 
 ### Added
