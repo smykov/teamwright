@@ -67,7 +67,13 @@ LOCK_FILES = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "
               "poetry.lock", "uv.lock", "Pipfile.lock", "requirements.txt", "Cargo.lock",
               "go.sum", "Gemfile.lock", "composer.lock", "gradle.lockfile", "Podfile.lock"]
 CI_FILES = [".github/workflows", ".gitlab-ci.yml", ".circleci", "Jenkinsfile",
-            "azure-pipelines.yml", "bitbucket-pipelines.yml", "Makefile", "justfile", "Taskfile.yml"]
+            "azure-pipelines.yml", "bitbucket-pipelines.yml", "Makefile", "justfile", "Taskfile.yml",
+            "settings.gradle.kts", "settings.gradle", "build.gradle.kts", "build.gradle", "gradlew",
+            "gradle.properties", "gradle/wrapper/gradle-wrapper.properties", "gradle/libs.versions.toml",
+            "pom.xml", "mvnw"]
+GRADLE_BUILD = ("build.gradle.kts", "build.gradle")
+# test source sets of a JVM / Android module (src/<set>/), looked for in the root and in modules
+TEST_SOURCE_SETS = ("test", "androidTest", "testFixtures", "integrationTest")
 SECRETISH = re.compile(r"(^|/)(\.env(\..+)?|[^/]*\.local\.json|[^/]*\.(pem|key|p12|pfx|keystore|jks)|"  # gitleaks:allow
                        r"id_(rsa|dsa|ecdsa|ed25519)|credentials(\.json)?|service-account[^/]*\.json)$")
 SECRET_OK = re.compile(r"(^|/)\.env\.(example|sample|template)$")  # gitleaks:allow
@@ -447,6 +453,9 @@ def inventory(project, providers_dir, kit=KIT):
     out["ci_and_build"] = [f for f in CI_FILES if ex(f)]
     out["test_dirs"] = [d for d in ("test", "tests", "spec", "__tests__", "e2e", "integration_test",
                                     "playwright.config.ts", "playwright.config.js") if ex(d)]
+    out["test_dirs"] += [d for d in gradle_test_dirs(project) if d not in out["test_dirs"]]
+    out["ci_and_build"] += [f for f in gradle_module_builds(project) if f not in out["ci_and_build"]]
+    out["gradle"] = gradle_hints(project)
     out["lock_files"] = sorted(os.path.relpath(p, project) for p in _walk(project, depth=2)
                                if os.path.basename(p) in LOCK_FILES)
     out["secret_looking_files"] = secret_looking(project)
@@ -518,7 +527,66 @@ def repo_kind(project):
 # Read from manifests and lock files only: a version that is not written down in the
 # project is reported as absent, never guessed.
 MANIFEST_FILES = ("package.json", "package-lock.json", "pubspec.yaml", "pubspec.lock",
-                  ".nvmrc", ".node-version", ".tool-versions", ".fvmrc", "go.mod", ".python-version")
+                  ".nvmrc", ".node-version", ".tool-versions", ".fvmrc", "go.mod", ".python-version",
+                  "gradle-wrapper.properties", "libs.versions.toml", "build.gradle.kts", "build.gradle",
+                  "settings.gradle.kts", "settings.gradle")
+
+
+_GRADLE_DEP = re.compile(r"""\b(implementation|api|compileOnly|runtimeOnly|kapt|ksp|testImplementation|"""
+                         r"""androidTestImplementation|debugImplementation|classpath)\s*\(?\s*["']"""
+                         r"""([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+):([^"'$@]+)["']""")
+_GRADLE_PLUGIN = re.compile(r"""(?:\bid\s*\(?\s*["']([A-Za-z0-9_.\-]+)["']\s*\)?|\bkotlin\s*\(\s*["']([A-Za-z0-9_.\-]+)["']\s*\))"""
+                            r"""\s*version\s*\(?\s*["']([^"']+)["']""")
+_GRADLE_SDK = re.compile(r"""\b(compileSdk|minSdk|targetSdk)(?:Version)?\s*(?:=\s*|\s+|\(\s*)(\d+)""")
+
+
+def _gradle_versions(text):
+    """Versions a Gradle build or settings script declares literally: plugins, SDK levels,
+    dependencies. A version from a catalog (libs.x) or a variable is in the catalog, not here."""
+    res = {"kind": "declared"}
+    plugins = {}
+    for m in _GRADLE_PLUGIN.finditer(text):
+        name = m.group(1) or "org.jetbrains.kotlin." + m.group(2)
+        plugins[name] = m.group(3)
+    if plugins:
+        res["plugins"] = plugins
+    sdk = {m.group(1): m.group(2) for m in _GRADLE_SDK.finditer(text)}
+    if sdk:
+        res["android"] = sdk
+    deps = {"%s:%s" % (m.group(2), m.group(3)): m.group(4) for m in _GRADLE_DEP.finditer(text)}
+    if deps:
+        res["dependencies"] = deps
+    return res
+
+
+def _catalog_versions(text):
+    """gradle/libs.versions.toml: the [versions] table and the plugins with a literal or
+    referenced version."""
+    try:
+        import tomllib
+        d = tomllib.loads(text)
+    except ImportError:
+        d, sec = {"versions": {}}, None
+        for line in text.splitlines():
+            t = line.split("#", 1)[0].strip()
+            if t.startswith("["):
+                sec = t.strip("[]").strip()
+            elif sec == "versions" and "=" in t:
+                k, v = t.split("=", 1)
+                d["versions"][k.strip()] = v.strip().strip("\"'")
+    vers = {k: v for k, v in (d.get("versions") or {}).items() if isinstance(v, str)}
+    res = {"kind": "declared", "versions": vers}
+    plugins = {}
+    for k, v in (d.get("plugins") or {}).items():
+        if isinstance(v, dict) and v.get("id"):
+            ver = v.get("version")
+            if isinstance(ver, dict):
+                ver = vers.get(str(ver.get("ref")))
+            if isinstance(ver, str):
+                plugins[v["id"]] = ver
+    if plugins:
+        res["plugins"] = plugins
+    return res
 
 
 def _pub_sections(text):
@@ -592,6 +660,13 @@ def _versions_of(rel, text):
     if base == ".tool-versions":
         return {"kind": "declared", "tools": dict(l.split(None, 1) for l in text.splitlines()
                                                   if l.strip() and not l.startswith("#") and len(l.split()) > 1)}
+    if base == "gradle-wrapper.properties":
+        m = re.search(r"gradle-([0-9][0-9A-Za-z.\-]*?)-(?:bin|all)\.zip", text)
+        return {"kind": "declared", **({"gradle": m.group(1)} if m else {})}
+    if base == "libs.versions.toml":
+        return _catalog_versions(text)
+    if base in GRADLE_BUILD or base in ("settings.gradle.kts", "settings.gradle"):
+        return _gradle_versions(text)
     if base == ".fvmrc":
         j = json.loads(text)
         return {"kind": "declared", "flutter": j.get("flutter") or j.get("flutterSdkVersion")}
@@ -613,6 +688,71 @@ def detect_versions(project):
         except (ValueError, AttributeError, TypeError) as e:
             out[rel] = {"kind": "unreadable", "error": str(e)[:120]}
     return dict(sorted(out.items()))
+
+
+def gradle_modules(project):
+    """Directories (relative, "" = root) holding a Gradle build script, two levels down at most."""
+    mods = []
+    for p in _walk(project, depth=3):
+        if os.path.basename(p) in GRADLE_BUILD:
+            d = os.path.relpath(os.path.dirname(p), project).replace(os.sep, "/")
+            d = "" if d == "." else d
+            if d not in mods and d.count("/") < 2:
+                mods.append(d)
+    return sorted(mods)
+
+
+def gradle_module_builds(project):
+    return ["%s/%s" % (m, f) for m in gradle_modules(project) if m
+            for f in GRADLE_BUILD if os.path.isfile(os.path.join(project, m, f))]
+
+
+def gradle_test_dirs(project):
+    """src/<test set> of the root and of every Gradle module (src/test, src/androidTest, ...)."""
+    out = []
+    for m in gradle_modules(project):
+        for ts in TEST_SOURCE_SETS:
+            d = "/".join(x for x in (m, "src", ts) if x)
+            if os.path.isdir(os.path.join(project, d)):
+                out.append(d)
+    return out
+
+
+def gradle_hints(project):
+    """A Gradle project's facts and the commands adopt proposes for it (candidates: adopt runs
+    every command once through check-commands before it goes into the config). None: no Gradle."""
+    mods = gradle_modules(project)
+    if not mods:
+        return None
+    wrapper = os.path.isfile(os.path.join(project, "gradlew"))
+    run = "./gradlew" if wrapper else "gradle"
+    if wrapper and not os.access(os.path.join(project, "gradlew"), os.X_OK):
+        run = "sh ./gradlew"   # committed without the exec bit
+    texts = {m: read(os.path.join(project, m, f)) or "" for m in mods for f in GRADLE_BUILD
+             if os.path.isfile(os.path.join(project, m, f))}
+    # a module that applies the Android plugin (the root's `apply false` only declares it)
+    android = [m for m, t in texts.items()
+               if re.search(r"^\s*android\s*\{", t, re.M) or any(
+                   "apply false" not in l for l in t.splitlines()
+                   if re.search(r"com\.android\.(application|library)", l))]
+    out = {"wrapper": wrapper, "modules": [m or "." for m in mods], "android_modules": [m or "." for m in android]}
+    if android:
+        out["suggested"] = {
+            "test_command": "%s --no-daemon testDebugUnitTest" % run,
+            "test_select_command": "%s --no-daemon testDebugUnitTest --tests {tests}" % run,
+            "lint_command": "%s --no-daemon lintDebug" % run,
+            "e2e_ui_command": "%s --no-daemon connectedDebugAndroidTest   # needs a device or an emulator" % run,
+            "note": "Android unit tests take class names or patterns for --tests (com.example.FooTest), "
+                    "not file paths; JDK and the Android SDK come from the area's runner (host or docker)",
+        }
+    else:
+        out["suggested"] = {
+            "test_command": "%s --no-daemon test" % run,
+            "test_select_command": "%s --no-daemon test --tests {tests}" % run,
+            "lint_command": "%s --no-daemon check -x test" % run,
+            "note": "--tests takes class names or patterns, not file paths",
+        }
+    return out
 
 
 def unfilled_docs(project, kit):

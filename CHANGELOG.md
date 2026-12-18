@@ -2,6 +2,18 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.28.3] - 2026-12-18
+
+### Fixed
+- **The inventory did not recognise Gradle / Android projects** (#73): `ci_and_build`, `versions` and the test dirs came back empty, and adopt collected areas, commands and versions by hand.
+  - Build files: `settings.gradle(.kts)`, `build.gradle(.kts)` (the root and each module), `gradlew`, `gradle.properties`, the wrapper properties, `gradle/libs.versions.toml`, `pom.xml`, `mvnw`.
+  - Versions: the wrapper's Gradle, plugin versions declared in build and settings scripts (AGP, Kotlin), `compileSdk` / `minSdk` / `targetSdk`, literal dependencies, and the version catalog's `[versions]` and plugins (`version.ref` resolved).
+  - Test dirs: `src/test`, `src/androidTest`, `src/testFixtures`, `src/integrationTest` of the root and each module.
+  - A new `gradle` block: modules, Android modules (a root `apply false` does not count) and suggested commands — `testDebugUnitTest`, `... --tests {tests}`, `lintDebug`, `connectedDebugAndroidTest` for Android, `test` / `check -x test` otherwise; `sh ./gradlew` when the wrapper has no exec bit. Adopt runs each through `check-commands` before it goes into the config.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.28.2] - 2026-12-18
 
 ### Fixed
