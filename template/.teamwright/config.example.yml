@@ -75,3 +75,6 @@ process:                       # parameters of the fixed pipeline; absent keys =
     verify: opus
   router:
     select: script             # script: tw-next.py lists the candidates, the session picks the batch | agent: the session reads the task records itself
+  verify:                      # acceptance (task-validator); absent = no limits
+    acceptance_rounds: 0       # 0 = no limit | 1..5: a FAIL needs a behaviour defect; after N FAILs only PASS or NEEDS_OWNER
+    mutant_catalog_max: 0      # 0 = no limit | 1..500: entries in a task's mutant catalog (tw-mutants warns above)

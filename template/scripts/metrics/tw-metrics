@@ -337,6 +337,88 @@ def release_lead_times(repo, rev, tag_rx, commit_dates):
     return leads, [d for _, d in tags]
 
 
+FU_GLOB = "docs/tasks/*.follow-ups/*.md"
+_FU_OPEN = re.compile(r"^- \[ \]\s+(.+?)\s*$")
+_FU_LINK = re.compile(r"\s*(?:\u2192|->)\s*[A-Za-z][\w.-]*-\d+\s*$")
+_FU_MUTANT = re.compile(r"^\S+\s+v\d+\s+mutant\b|\bmutant\b", re.I)
+_FU_SEVERITY = re.compile(r"\b(critical|high|medium|low)\b", re.I)
+
+
+def follow_up_items(repo, rev):
+    """Open follow-up lines of docs/tasks/<ID>.follow-ups/*.md over the history: one item
+    per `- [ ] ...` line, opened when the line appears, closed when it leaves (ticked or
+    deleted). A link appended later (`-> T-NNN`) is the same line. Returns None when no
+    follow-up file was ever committed, else [{opened, closed, origin, severity}]."""
+    out = git(repo, "log", "--reverse", "-p", "--no-renames", "--format=@@C %aI", rev, "--",
+              FU_GLOB)
+    if not out:
+        return None
+    items, live = [], {}
+    date, fname, added, removed = None, None, {}, set()
+
+    def flush():
+        for k in removed - set(added):
+            it = live.pop(k, None)
+            if it:
+                it["closed"] = date
+        for k, text in added.items():
+            if k in live or k in removed:
+                continue
+            head = text.split(":", 1)[0]
+            mut = _FU_MUTANT.search(text)
+            sev = None if mut else _FU_SEVERITY.search(head)
+            it = {"opened": date, "closed": None,
+                  "origin": "mutant" if mut else ("review" if sev else "other"),
+                  "severity": sev.group(1).capitalize() if sev else None}
+            live[k] = it
+            items.append(it)
+
+    for line in out.splitlines():
+        if line.startswith("@@C "):
+            if date:
+                flush()
+            date = dt.datetime.fromisoformat(line[4:].strip()).astimezone(UTC)
+            added, removed = {}, set()
+        elif line.startswith("+++ "):
+            fname = line[6:] if line.startswith("+++ b/") else fname
+        elif line.startswith("--- a/"):
+            fname = line[6:]
+        elif line and line[0] in "+-" and not line.startswith(("+++", "---")):
+            m = _FU_OPEN.match(line[1:].strip())
+            if m and fname:
+                text = _FU_LINK.sub("", m.group(1))
+                key = (fname, text)
+                if line[0] == "+":
+                    added[key] = text
+                else:
+                    removed.add(key)
+    if date:
+        flush()
+    return items
+
+
+def follow_up_window(items, a, b, tasks_done):
+    """Follow-up facts of [a, b): opened, closed, open at b, Medium+ open at b, age of the
+    open ones at b (days), opened by origin, opened per done task."""
+    if items is None:
+        return None
+    opened = [i for i in items if a <= i["opened"] < b]
+    closed = [i for i in items if i["closed"] and a <= i["closed"] < b]
+    still = [i for i in items if i["opened"] < b and not (i["closed"] and i["closed"] < b)]
+    return {"opened": len(opened), "closed": len(closed), "open_end": len(still),
+            "open_medium_plus_end": sum(1 for i in still if i["severity"] in ("Medium", "High", "Critical")),
+            "open_age_days": dist(round((b - i["opened"]).total_seconds() / 86400.0, 1) for i in still),
+            "by_origin": {k: sum(1 for i in opened if i["origin"] == k) for k in ("mutant", "review", "other")},
+            "per_done_task": round(len(opened) / tasks_done, 2) if tasks_done else None}
+
+
+def acceptance_rule_changes(repo, rev):
+    """Dates of commits that changed process.verify.acceptance_rounds in the config."""
+    out = git(repo, "log", "--reverse", "-G", r"acceptance_rounds:", "--format=%aI", rev, "--",
+              ".teamwright/config.yml") or ""
+    return [dt.datetime.fromisoformat(x.strip()).astimezone(UTC) for x in out.split() if x.strip()]
+
+
 def first_added(repo, rev, paths):
     out = git(repo, "log", "--diff-filter=A", "--format=%aI", rev, "--", *paths) or ""
     ds = [dt.datetime.fromisoformat(x.strip()).astimezone(UTC) for x in out.split() if x.strip()]
@@ -691,6 +773,10 @@ def facts_summary(usage, events, active, prices, unpriced):
 
 # ---------------------------------------------------------------- render
 
+def fmt_fu(f):
+    return "-" if f is None else "%d / %d / %d" % (f["opened"], f["closed"], f["open_end"])
+
+
 def fmt_split(r, a):
     """Rework split by source as `review% / acceptance%`."""
     if not r or r.get("value") is None:
@@ -757,6 +843,16 @@ def render_md(rep, max_weeks):
          fmt(s.get("releases_per_week"), NO_DATA + " (no tag matches release_tag_regex)")),
         ("Test functions, first → last week", "%s → %s" % (fmt(s["tests_first"]), fmt(s["tests_last"]))),
     ]
+    fu = s.get("follow_ups")
+    if fu is None:
+        rows.append(("Follow-ups", NO_DATA + " (no docs/tasks/<ID>.follow-ups/ in the history)"))
+    else:
+        rows += [("Follow-ups opened / closed", "%d / %d (mutant %d, review %d, other %d)" % (
+                     fu["opened"], fu["closed"], fu["by_origin"]["mutant"], fu["by_origin"]["review"],
+                     fu["by_origin"]["other"])),
+                 ("Follow-ups open at the end (Medium and above)", "%d (%d)" % (fu["open_end"], fu["open_medium_plus_end"])),
+                 ("Age of open follow-ups, days", fmt_dist(fu["open_age_days"])),
+                 ("Follow-ups opened per done task", fmt(fu["per_done_task"]))]
     if s.get("tokens") is not None:
         rows += [("Tokens", "{:,}".format(s["tokens"])),
                  ("≈ cost, list prices of %s (subscription: notional)" % rep["params"]["prices_as_of"],
@@ -788,15 +884,16 @@ def render_md(rep, max_weeks):
         L.append("Last %d of %d weeks; all weeks are in the JSON (`--format json`)." % (max_weeks, len(wk)))
         L.append("")
         wk = wk[-max_weeks:]
-    L.append("| Week | Work commits | Agent | Fix | Done | Cycle h | Rounds | First pass | Rework | Rework review / acceptance | Tests | Tokens | ≈$ |")
-    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    L.append("| Week | Work commits | Agent | Fix | Done | Cycle h | Rounds | First pass | Rework | Rework review / acceptance | Follow-ups +/−/open | Tests | Tokens | ≈$ |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for w in wk:
-        L.append("| %s | %d | %s | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+        L.append("| %s | %d | %s | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             w["week"], w["work_commits"], fmt_share(w["agent_share"]), fmt_share(w["fix_share"]),
             w["tasks_done"], fmt_dist(w["cycle_h"]), fmt(w["review_rounds"]["mean"], "-"),
             fmt_share(w["first_pass"]) if w["first_pass"]["n"] else "-",
             fmt_share(w["rework_rate"]) if w["rework_rate"]["n"] else "-",
-            fmt_split(w["rework_review_rate"], w["rework_acceptance_rate"]), fmt(w["tests"]),
+            fmt_split(w["rework_review_rate"], w["rework_acceptance_rate"]), fmt_fu(w["follow_ups"]),
+            fmt(w["tests"]),
             fmt(w["tokens"]), fmt(w["cost_usd_est"])))
     if rep["events"]:
         L.append("")
@@ -805,11 +902,11 @@ def render_md(rep, max_weeks):
         L.append("Windows of %d days on each side. **Correlation, not causation**: the project "
                  "phase, the models and the team change in the same weeks." % rep["params"]["window_days"])
         L.append("")
-        L.append("| Event | Date | Commits/wk | Agent | Fix | Done/wk | Cycle h | First pass | Rework | Rework review / acceptance | Tests |")
-        L.append("|---|---|---|---|---|---|---|---|---|---|---|")
+        L.append("| Event | Date | Commits/wk | Agent | Fix | Done/wk | Cycle h | First pass | Rework | Rework review / acceptance | Follow-ups open | Tests |")
+        L.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
         for e in rep["events"]:
             b, a = e["before"], e["after"]
-            L.append("| %s (%s) | %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s |" % (
+            L.append("| %s (%s) | %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s |" % (
                 e["name"], e["source"], e["date"], b["work_commits_per_week"], a["work_commits_per_week"],
                 fmt_share(b["agent_share"]), fmt_share(a["agent_share"]),
                 fmt_share(b["fix_share"]), fmt_share(a["fix_share"]),
@@ -819,6 +916,8 @@ def render_md(rep, max_weeks):
                 fmt_share(b["rework_rate"]), fmt_share(a["rework_rate"]),
                 fmt_split(b["rework_review_rate"], b["rework_acceptance_rate"]),
                 fmt_split(a["rework_review_rate"], a["rework_acceptance_rate"]),
+                fmt(b["follow_ups"] and b["follow_ups"]["open_end"], "-"),
+                fmt(a["follow_ups"] and a["follow_ups"]["open_end"], "-"),
                 fmt(b["tests_at_start"]), fmt(a["tests_at_end"])))
     L.append("")
     L.append("## Limitations")
@@ -1002,6 +1101,7 @@ def main(argv=None):
     w0 = week_start(since or dates[0])
     w_end = week_start((until - dt.timedelta(seconds=1)) if until else dates[-1])
     counter = TestCounter(top, ns.rev, tests)
+    fu_items = follow_up_items(top, ns.rev)
     weekly = []
     w = w0
     while w <= w_end:
@@ -1010,6 +1110,7 @@ def main(argv=None):
         row = {"week": w.strftime("%Y-%m-%d"), "iso_week": iso_week(w)}
         row.update(summarize(cs, done_in(w, e), cls, breaks, eng.in_breaks))
         row["tests"] = counter.at(e)[0]
+        row["follow_ups"] = follow_up_window(fu_items, w, e, row["tasks_done"])
         if have_facts and facts_from and e > week_start(facts_from):
             fs = facts_summary(facts_in(usage, w, e), facts_in(fev, w, e), facts_in(active, w, e),
                                prices, unpriced)
@@ -1034,6 +1135,7 @@ def main(argv=None):
     summary["tests_first"] = weekly[0]["tests"] if weekly else None
     summary["tests_last"] = weekly[-1]["tests"] if weekly else None
     summary["tests_by_pattern"] = counter.at(p1)[1]
+    summary["follow_ups"] = follow_up_window(fu_items, p0, p1, len(done))
     leads, tag_dates = release_lead_times(top, ns.rev, tag_rx, {c["sha"]: c["date"] for c in commits if not c["ledger"]})
     summary["release_lead_days"] = dist(round(d, 2) for when, d in leads if p0 <= when < p1) \
         if len(tag_dates) > 1 else None
@@ -1070,6 +1172,9 @@ def main(argv=None):
             d = first_added(top, ns.rev, paths)
             if d:
                 found.append((name, d, "auto"))
+        # the acceptance rule changes what "returned by acceptance" means (#56)
+        for d in acceptance_rule_changes(top, ns.rev):
+            found.append(("acceptance-rule", d, "auto"))
         # kit versions released days apart get one row: their windows are nearly the same
         groups = []
         for d, ver in kit_versions(top, ns.rev)[-10:]:
@@ -1098,6 +1203,7 @@ def main(argv=None):
                 "rework_review_rate": s["rework_review_rate"],
                 "rework_acceptance_rate": s["rework_acceptance_rate"],
                 "first_pass": s["first_pass"],
+                "follow_ups": follow_up_window(fu_items, x, y, s["tasks_done"]),
                 "review_rounds": s["review_rounds"],
                 "tests_at_start": counter.at(x)[0], "tests_at_end": counter.at(y)[0],
                 "partial": x < dates[0] or y > dates[-1],

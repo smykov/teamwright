@@ -412,7 +412,11 @@ may be empty).
    one survivor per round, so a third sample does not end the loop — the same stop rule
    as two `REQUEST_CHANGES` in review. After two **sweep** rounds with `FAIL` (since the
    last `PASS` or `NEEDS_OWNER` round) the next verdict must be `NEEDS_OWNER`, not a third
-   sweep: each sweep finds new survivors on the same code. See
+   sweep: each sweep finds new survivors on the same code. With
+   `process.verify.acceptance_rounds: N` (off by default) a `FAIL` needs
+   `defect: behaviour — <observation>` (the code does the wrong thing, or an Acceptance
+   failure branch is not met), and after N `FAIL` rounds (since the last `NEEDS_OWNER`)
+   the next verdict must be `PASS` or `NEEDS_OWNER`. See
    [Mutation checks](#mutation-checks-tw-mutants).
 
 **Deliberate exits** (all stay visible in the task file)
@@ -859,7 +863,19 @@ arXiv 2102.11378).
 4. **Stop.** Two `FAIL` rounds in a row → the next is a sweep or `NEEDS_OWNER`; two
    sweep rounds with `FAIL` → the next verdict is `NEEDS_OWNER` (accept the rest as
    follow-ups, or rethink the task). The verify gate refuses anything else.
-5. **Machine mutation tools** (mutmut, PIT, Stryker, cargo-mutants) stay off the
+5. **One acceptance round** (opt-in: `process.verify.acceptance_rounds`,
+   `process.verify.mutant_catalog_max`). Every acceptance `FAIL` repeats red-tests,
+   implement, review, CI and verify; one project saw five tasks sent back from
+   acceptance in a day, all on survivors that were test gaps while the code behaved
+   correctly, and one catalog grew to 50 entries. With the setting, a `FAIL` needs a
+   behaviour defect, a test gap goes to `docs/tasks/<ID>.follow-ups/`, and after N `FAIL`
+   rounds only `PASS` or `NEEDS_OWNER` is accepted; the catalog keeps the Acceptance lines
+   and failure branches first, and `tw-mutants` warns above the cap. **The trade-off:**
+   fewer full re-runs and lower cost, against a follow-up backlog that needs the owner's
+   decisions in `/teamwright:sprint`. Returns from acceptance then fall because of the
+   rule, not because quality rose: `/teamwright:metrics` shows them next to the open
+   follow-ups, and a change of the setting is a before/after event (`acceptance-rule`).
+6. **Machine mutation tools** (mutmut, PIT, Stryker, cargo-mutants) stay off the
    acceptance path: a project that wants them runs them in a scheduled CI job whose
    survivors become follow-ups.
 

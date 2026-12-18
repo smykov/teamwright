@@ -2,6 +2,17 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.23.0] - 2026-12-15
+
+### Added
+- **One acceptance round, opt-in** (#56): `process.verify.acceptance_rounds` (0–5, default 0 = no limit) and `process.verify.mutant_catalog_max` (0–500, default 0). With a limit, the verify gate accepts an acceptance `FAIL` only with `defect: behaviour — <observation>` (the code does the wrong thing, or an Acceptance failure branch is not met): a survivor that only shows a test gap goes to `docs/tasks/<ID>.follow-ups/`. After N `FAIL` rounds since the owner's last `NEEDS_OWNER`, only `PASS` or `NEEDS_OWNER`. The catalog cap is rendered into the task-validator and test-writer; `tw-mutants` warns above it and still runs. The trade-off is in `docs/process/gates.md` (*Mutation checks*, rule 5); threat model TM-35.
+- **`tw-metrics`: follow-ups** (#56) from the history of `docs/tasks/<ID>.follow-ups/*.md`: opened / closed, open at the end and Medium-and-above, age of the open ones, by origin (mutant, review, other), per done task — in the summary, the weekly table (`+/−/open`) and before/after. A commit that changes `acceptance_rounds` is an `acceptance-rule` event.
+- `/teamwright:settings` offers the two keys; `config.example.yml` lists them.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- To limit acceptance rounds: `/teamwright:settings`, *acceptance* — for example `acceptance_rounds: 1`, `mutant_catalog_max: 15` — and watch the open follow-ups in `/teamwright:metrics`.
+
 ## [0.22.0] - 2026-12-15
 
 ### Added

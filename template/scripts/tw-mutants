@@ -263,6 +263,12 @@ files = sorted(glob.glob(os.path.join(cat, "*.mutant")))
 if not files:
     fail("no *.mutant files in %s" % cat)
 muts = [parse(f) for f in files]
+cap = _config.process_of(cfg)["verify"]["mutant_catalog_max"]
+if cap and len(muts) > cap:
+    # a warning, not a refusal: a catalog written before the limit still runs
+    print("tw-mutants: warning - the catalog has %d entries, more than "
+          "process.verify.mutant_catalog_max (%d); keep the Acceptance lines and failure "
+          "branches first, a test gap beyond them is a follow-up" % (len(muts), cap), file=sys.stderr)
 if only:
     unknown = only - {m["name"] for m in muts}
     if unknown:

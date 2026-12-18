@@ -221,7 +221,14 @@ PROCESS_DEFAULTS = {
     # how many tasks one /teamwright:flow session works before it ends with "continue in a
     # fresh session" (its context is re-read on every turn); 0 = no limit
     "flow": {"max_tasks_per_session": 2},
+    # acceptance (task-validator): 0 = no limit, the behaviour before the setting existed.
+    # acceptance_rounds N: an acceptance FAIL needs a behaviour defect (`defect:` in the
+    # record), and after N FAIL rounds the next verdict is PASS or NEEDS_OWNER - a test gap
+    # is a follow-up, not another full round. mutant_catalog_max: entries in a task's catalog
+    "verify": {"acceptance_rounds": 0, "mutant_catalog_max": 0},
 }
+MAX_ACCEPTANCE_ROUNDS = 5
+MAX_MUTANT_CATALOG = 500
 # Recommended for new projects (offered by adopt, init and /teamwright:settings).
 PROCESS_RECOMMENDED = {
     "review": {"blocking": "medium"},
@@ -295,7 +302,8 @@ def process_errors(cfg):
     allowed = {"review": ("blocking",), "batch": ("max_tasks", "by_priority", "parallel"),
                "autonomy": ("start", "continue"), "ready": ("after", "sprint_first"), "test_guard": None,
                "stages": STAGES, "models": STAGES, "router": ("select",),
-               "questions": ("closed_patterns",), "flow": ("max_tasks_per_session",)}
+               "questions": ("closed_patterns",), "flow": ("max_tasks_per_session",),
+               "verify": ("acceptance_rounds", "mutant_catalog_max")}
     for k, v in p.items():
         if k not in allowed:
             errs.append("process.%s: unknown key (known: %s)" % (k, ", ".join(allowed)))
@@ -354,6 +362,11 @@ def process_errors(cfg):
     fl = p.get("flow") if isinstance(p.get("flow"), dict) else {}
     if "max_tasks_per_session" in fl and not _in_range(fl["max_tasks_per_session"], 0, MAX_FLOW_TASKS):
         errs.append("process.flow.max_tasks_per_session must be 0..%d (0 = no limit)" % MAX_FLOW_TASKS)
+    vf = p.get("verify") if isinstance(p.get("verify"), dict) else {}
+    if "acceptance_rounds" in vf and not _in_range(vf["acceptance_rounds"], 0, MAX_ACCEPTANCE_ROUNDS):
+        errs.append("process.verify.acceptance_rounds must be 0..%d (0 = no limit)" % MAX_ACCEPTANCE_ROUNDS)
+    if "mutant_catalog_max" in vf and not _in_range(vf["mutant_catalog_max"], 0, MAX_MUTANT_CATALOG):
+        errs.append("process.verify.mutant_catalog_max must be 0..%d (0 = no limit)" % MAX_MUTANT_CATALOG)
     qs = p.get("questions") if isinstance(p.get("questions"), dict) else {}
     if "closed_patterns" in qs and _patterns(qs["closed_patterns"]) is None:
         errs.append("process.questions.closed_patterns must be a list of regular expressions")
@@ -444,8 +457,35 @@ def process_of(cfg):
     if _patterns(qs.get("closed_patterns")) is not None:
         out["questions"]["closed_patterns"] = _patterns(qs["closed_patterns"])
         explicit.append("questions.closed_patterns")
+    vf = p.get("verify") if isinstance(p.get("verify"), dict) else {}
+    for k, hi in (("acceptance_rounds", MAX_ACCEPTANCE_ROUNDS), ("mutant_catalog_max", MAX_MUTANT_CATALOG)):
+        if k in vf and _in_range(vf[k], 0, hi):
+            out["verify"][k] = int(vf[k])
+            explicit.append("verify." + k)
     out["explicit"] = explicit
     return out
+
+
+def acceptance_rule(proc):
+    """The sentence the installer renders into task-validator.md ({{ACCEPTANCE_RULE}})."""
+    n = proc["verify"]["acceptance_rounds"]
+    if not n:
+        return "**Acceptance rounds: no limit** (`process.verify.acceptance_rounds: 0`)."
+    return ("**Acceptance rounds: %d** (`process.verify.acceptance_rounds`, set by the owner). A "
+            "`FAIL` needs a behaviour defect, written as `defect: behaviour \u2014 <the observation>`: "
+            "the code does the wrong thing, or an Acceptance failure branch is not met. A survivor "
+            "that only shows a test gap goes to `docs/tasks/<ID>.follow-ups/` (Medium when it covers "
+            "an Acceptance line) and does not fail the round. After %d `FAIL` round(s) the verify "
+            "gate accepts only `PASS` or `NEEDS_OWNER`." % (n, n))
+
+
+def mutant_catalog_rule(proc):
+    """The sentence rendered into task-validator.md and test-writer.md ({{MUTANT_CATALOG_RULE}})."""
+    n = proc["verify"]["mutant_catalog_max"]
+    if not n:
+        return "**Catalog size: no limit** (`process.verify.mutant_catalog_max: 0`)."
+    return ("**Catalog size: at most %d mutants** (`process.verify.mutant_catalog_max`): the "
+            "Acceptance lines and failure branches first; `scripts/tw-mutants` warns above it." % n)
 
 
 def read_process(path):
