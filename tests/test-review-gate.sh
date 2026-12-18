@@ -428,4 +428,37 @@ printf 'version: 1\ntools:\n  context: builtin\n' > "$P/.teamwright/config.yml"
 expect_allow "context_tool: not asked of a project with no provider" "$(ctx '')"
 rm -f "$P/.teamwright/config.yml"
 
+# ---- a risky change needs a Rollback section before APPROVE (#60) ----
+Q="$TMP/risky"; mkdir -p "$Q/docs/tasks" "$Q/scripts" "$Q/.teamwright" "$Q/db/migrations"
+cp -R "$HOOKS" "$Q/scripts/hooks"; cp "$KIT/template/scripts/tw-gate" "$KIT/template/scripts/tw-run" "$Q/scripts/"
+git -C "$Q" init -q -b main .
+printf 'version: 1\nmode: enforce\nareas:\n  - name: core\n' > "$Q/.teamwright/config.yml"
+task_file "$Q/docs/tasks/T-50.md" T-50 NEEDS_REVIEW bug full
+task_file "$Q/docs/tasks/T-51.md" T-51 NEEDS_REVIEW bug full
+echo "ALTER TABLE t DROP COLUMN c;" > "$Q/db/migrations/0002_drop.sql"
+git -C "$Q" add -A && git -C "$Q" commit -qm "feat(db): T-50 drop a column"
+echo "x" > "$Q/notes.txt"; git -C "$Q" add -A && git -C "$Q" commit -qm "feat(core): T-51 plain"
+qrev() {  # qrev ID VERDICT : the reviewer writes round 1 in project Q
+  CLAUDE_PROJECT_DIR="$Q" run Write "$S" "file_path=$Q/docs/tasks/$1.reviews/1.md" "content=$(review_text "$1" "$2")" "${REV[@]}"
+}
+expect_deny "a migration without a Rollback section: APPROVE refused" "$(qrev T-50 APPROVE)" "## Rollback"
+expect_allow "an ordinary change: APPROVE needs no Rollback" "$(qrev T-51 APPROVE)"
+expect_allow "REQUEST_CHANGES on the risky task is fine" "$(qrev T-50 REQUEST_CHANGES)"
+printf '\n## Rollback\n<how to back out>\n' >> "$Q/docs/tasks/T-50.md"
+expect_deny "a placeholder Rollback does not count" "$(qrev T-50 APPROVE)" "Compatible: yes | no"
+printf '\n## Rollback\nRevert the release; the column stays until 0003.\nCompatible: yes - the old code never reads c\n' > "$TMP/rb.md"
+python3 - "$Q/docs/tasks/T-50.md" "$TMP/rb.md" <<'PY'
+import re, sys
+p, rb = sys.argv[1], open(sys.argv[2]).read()
+s = re.sub(r"\n## Rollback\n.*?(?=\n## |\Z)", "", open(p).read(), flags=re.S)
+open(p, "w").write(s.rstrip("\n") + "\n" + rb)
+PY
+expect_allow "a filled Rollback, compatible: APPROVE passes" "$(qrev T-50 APPROVE)"
+sed -i.bak 's/^Compatible: yes.*/Compatible: no - the running version reads c/' "$Q/docs/tasks/T-50.md"
+expect_deny "not backward compatible: APPROVE refused, the owner decides" "$(qrev T-50 APPROVE)" "ESCALATE"
+expect_allow "not backward compatible: ESCALATE passes" "$(qrev T-50 ESCALATE)"
+printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\n' > "$Q/.teamwright/config.yml"
+out="$(qrev T-50 APPROVE)"
+case "$out" in *'"permissionDecision"'*) bad "gate-first: the Rollback rule only warns" "$out";; *ESCALATE*) ok "gate-first: the Rollback rule only warns";; *) bad "gate-first: the Rollback rule only warns" "$out";; esac
+
 finish

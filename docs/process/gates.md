@@ -311,6 +311,18 @@ rca_task: T-050             # required with REJECT_RECURRENCE
    reads the reviewer spawns from the journal: the session's stage is only declared at
    its end (`Stage:`), so the reviewer spawn is the one fact available while the review
    runs.
+8. **An `APPROVE` of a risky change without a way back.** `scripts/tw-gate --risky <ID>`
+   lists the task's changed files (the same diff as `--for-task`) that are migrations, API
+   contracts or production config: `risky_paths` in the config (`migration`, `api`,
+   `config`, each a list of path patterns replacing that kind's default; `[]` turns a kind
+   off; `config` has no default). For such a task `APPROVE` needs a `## Rollback` section
+   in the task record — how to back out, behind which flag, whether data the new version
+   writes survives a rollback — and `Compatible: yes | no`. `Compatible: no` refuses
+   `APPROVE`: a breaking change is the owner's decision, so the reviewer writes `ESCALATE`.
+   The tests run one version at a time, so a dropped column the running version still
+   reads, or a renamed API field, passes them all. A machine check of breaking changes
+   (`oasdiff breaking`, `buf breaking`) is the project's gate command, not the kit's. No
+   `scripts/tw-gate`, a failure or a timeout: nothing is checked (fail open).
 
 **Human review.** A person reviewing outside Claude Code writes the record with
 `reviewer: human:<name>` and commits it. The gate accepts that record only when no agent

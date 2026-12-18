@@ -2,6 +2,16 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.26.0] - 2026-12-16
+
+### Added
+- **A way back for risky changes** (#60). `scripts/tw-gate --risky <ID>` lists the task's changed files that are migrations, API contracts or production config (`risky_paths` in the config; defaults: migrations directories, OpenAPI/Swagger, proto and GraphQL files; `config` only where the project names it). For such a task the review gate refuses `APPROVE` without a `## Rollback` section — how to back out, behind which flag, whether data survives — and a `Compatible: yes | no` line; `Compatible: no` refuses `APPROVE`, and the reviewer writes `ESCALATE`: a breaking change is the owner's decision. The developer writes the section (role step 7), the reviewer checks it (*Way back*: expand → migrate → contract), the task template has it. gates.md, Review gate check 8; threat model TM-36.
+- `risky_paths` is validated by the installer.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- Production config paths: `risky_paths: {config: [<paths>]}` in `.teamwright/config.yml`. A machine check of breaking API changes (`oasdiff breaking`, `buf breaking`) belongs in the area's gate command.
+
 ## [0.25.0] - 2026-12-16
 
 ### Added
