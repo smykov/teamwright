@@ -412,6 +412,69 @@ def follow_up_window(items, a, b, tasks_done):
             "per_done_task": round(len(opened) / tasks_done, 2) if tasks_done else None}
 
 
+def llm_provider_changes(repo, rev):
+    """Dates of commits that changed which model provider runs the stages (`llm:` provider or
+    stages in the config, #78)."""
+    out = git(repo, "log", "--reverse", "-G", r"^[[:space:]]*(provider|review|analyze|red-tests|implement|verify):[[:space:]]",
+              "--format=%H%x1f%aI", rev, "--", ".teamwright/config.yml") or ""
+    res, last = [], None
+    for line in out.splitlines():
+        sha, _, date = line.partition("\x1f")
+        sel = llm_selection(git(repo, "show", "%s:.teamwright/config.yml" % sha) or "")
+        if sel != last:
+            if last is not None:
+                res.append(dt.datetime.fromisoformat(date.strip()).astimezone(UTC))
+            last = sel
+    return res
+
+
+def llm_selection(text):
+    """The `llm:` provider and per-stage providers of a config text, as one comparable string
+    (a tiny reader: the block's `provider:` and `stages:` lines)."""
+    sel, block, sub = [], False, None
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        ind = len(line) - len(line.lstrip())
+        if ind == 0:
+            block = line.split(":")[0].strip() == "llm"
+            sub = None
+            continue
+        if not block:
+            continue
+        k, _, v = line.strip().partition(":")
+        if ind == 2:
+            sub = k
+            if k == "provider":
+                sel.append("provider=" + v.strip().strip("'\""))
+        elif ind == 4 and sub == "stages":
+            sel.append("%s=%s" % (k, v.strip().strip("'\"")))
+    return ";".join(sel) or "claude"
+
+
+def llm_prices(repo):
+    """Prices of the model providers' models (`llm.providers.<p>.prices` in the config), as
+    entries of the price table: a model without one stays unpriced, never priced as Claude."""
+    path = os.path.join(repo, ".teamwright", "config.yml")
+    hooks = os.path.join(repo, "scripts", "hooks", "_config.py")
+    if not (os.path.isfile(path) and os.path.isfile(hooks)):
+        return {}
+    try:
+        spec = importlib.util.spec_from_file_location("tw_metrics_config", hooks)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cfg = mod.parse_yaml(open(path, encoding="utf-8").read())
+    except Exception:
+        return {}
+    out = {}
+    llm = cfg.get("llm") if isinstance(cfg.get("llm"), dict) else {}
+    for p in (llm.get("providers") or {}).values() if isinstance(llm.get("providers"), dict) else []:
+        for model, pr in ((p or {}).get("prices") or {}).items() if isinstance(p, dict) else []:
+            if isinstance(pr, dict):
+                out["^%s$" % re.escape(str(model))] = pr
+    return out
+
+
 def acceptance_rule_changes(repo, rev):
     """Dates of commits that changed process.verify.acceptance_rounds in the config."""
     out = git(repo, "log", "--reverse", "-G", r"acceptance_rounds:", "--format=%aI", rev, "--",
@@ -973,6 +1036,10 @@ def main(argv=None):
     MIN_SAMPLE = int(cfg.get("min_sample", 5))
     merge_days = int(cfg.get("event_merge_days", 3))
     prices_cfg = cfg.get("prices", DEFAULT_PRICES)
+    extra = llm_prices(top)
+    if extra and isinstance(prices_cfg, dict) and isinstance(prices_cfg.get("models"), dict):
+        # a model provider's own prices come first: its model names must not match a Claude entry
+        prices_cfg = dict(prices_cfg, models=dict(extra, **prices_cfg["models"]))
     prices = compile_prices(prices_cfg)
     tests = cfg.get("tests", DEFAULT_TESTS)
     for t in tests:
@@ -1175,6 +1242,9 @@ def main(argv=None):
         # the acceptance rule changes what "returned by acceptance" means (#56)
         for d in acceptance_rule_changes(top, ns.rev):
             found.append(("acceptance-rule", d, "auto"))
+        # another model runs the stages: rework, escalations and cost before and after (#78)
+        for d in llm_provider_changes(top, ns.rev):
+            found.append(("model-provider", d, "auto"))
         # kit versions released days apart get one row: their windows are nearly the same
         groups = []
         for d, ver in kit_versions(top, ns.rev)[-10:]:

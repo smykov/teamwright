@@ -426,6 +426,35 @@ expect_rc "headless prompt for one stage per job, without ids (the session picks
   "$(j | python3 -c 'import json,sys; h=json.load(sys.stdin)["headless"]; print(h["run"], h["prompt"], h["model"])')"
 j | grep -q 'claude -p \\"/teamwright:review\\" --model sonnet' && ok "headless note has the command line" || bad "headless note has the command line"
 expect_rc "selection mode agent is reported" agent "$(field '["select"]')"
+# ---- model provider of the job (llm:, #78) ----
+hl() { j | python3 -c 'import json,sys; h=json.load(sys.stdin)["headless"]; print(eval(sys.argv[1]))' "$1"; }
+expect_rc "no llm block: claude, nothing in the env" "claude {}" "$(hl 'h["provider"], h["env"]' | tr -d "(),'")"
+cp .teamwright/config.yml "$TMP/next-llm.keep"
+cat >> .teamwright/config.yml <<'YML'
+llm:
+  provider: glm
+  providers:
+    glm:
+      models:
+        sonnet: glm-5.4
+        haiku: glm-5.3-flash
+      timeout_ms: 3000000
+YML
+expect_rc "a provider: its name and the alias mapping, nothing else" \
+  "glm ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-5.3-flash ANTHROPIC_DEFAULT_SONNET_MODEL=glm-5.4 API_TIMEOUT_MS=3000000 TEAMWRIGHT_MODEL_PROVIDER=glm" \
+  "$(hl 'h["provider"] + " " + " ".join("%s=%s" % kv for kv in sorted(h["env"].items()))')"
+j | grep -q "model provider glm (the workflow wires its endpoint and key)" && ok "the note names the provider" || bad "the note names the provider"
+printf '  stages:\n    review: claude\n' >> .teamwright/config.yml
+python3 - .teamwright/config.yml <<'PY'
+import sys; p=sys.argv[1]; s=open(p).read()
+s=s.replace("  stages:\n    review: claude\n","").replace("llm:\n  provider: glm\n","llm:\n  provider: glm\n  stages:\n    review: claude\n")
+open(p,"w").write(s)
+PY
+expect_rc "a per-stage override routes only that stage (review back on claude)" "claude {}" "$(hl 'h["provider"], h["env"]' | tr -d "(),'")"
+cp "$TMP/next-llm.keep" .teamwright/config.yml
+printf 'llm:\n  provider: glm\n  providers:\n    glm:\n      models:\n        sonnet: "x y"\n' >> .teamwright/config.yml
+expect_rc "an invalid llm block: no job (never the wrong provider)" "False None" "$(hl 'h["run"], h["provider"]' | tr -d "(),'")"
+cp "$TMP/next-llm.keep" .teamwright/config.yml
 out="$(python3 "$NEXT" --project .)"
 printf '%s' "$out" | grep -q "stage: review | batch: - | model: sonnet | run: /teamwright:review$" && ok "human summary: stage line (select: agent - no batch)" \
   || bad "human summary: stage line" "$out"

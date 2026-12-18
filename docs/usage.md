@@ -115,7 +115,7 @@ jobs:
         if: steps.route.outputs.run == 'true'
         uses: anthropics/claude-code-action@925afb53776cf1a2b738c6bdbed37b4d4000ef13 # v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic_api_key: ${{ env.ANTHROPIC_AUTH_TOKEN || secrets.ANTHROPIC_API_KEY }}   # a model provider's key when one is wired (Model provider below)
           prompt: ${{ steps.route.outputs.prompt }}
           claude_args: --model ${{ steps.route.outputs.model }} --plugin-dir ${{ env.TEAMWRIGHT_KIT }}
           allowed_bots: "github-actions[bot]"   # the next stage is dispatched by the chain itself
@@ -136,6 +136,55 @@ jobs:
 ```
 
 Three additions for a real contour. Install the dependency audit tool of `tools.sca` (OSV-Scanner by default) on the runner and run `scripts/tw-sec --for-diff <the push base>` in CI: without the tool it exits 3, which is not a pass. Install gitleaks on the runner: without it `scripts/tw-scan` exits 3, because the fallback scanner is weaker than a scan of your own after the stage. A branch pushed with the default `GITHUB_TOKEN` starts no CI, so end the chain with `gh workflow run <your-ci>.yml --ref "task/<ID>"`, with `workflow_dispatch` in that workflow. This step is an example and has not been tried on a live contour: check that the run shows on the pull request. A pull request the chain opens with the job's token comes from `github-actions`, so its own `pull_request` run waits in `action_required`: the check that counts is the run the chain dispatched on `task/<ID>`. `allowed_bots` is there because every stage after the first is started by the chain (a bot); without it `claude-code-action` refuses the run.
+
+#### Model provider
+
+The stages run on Claude unless `.teamwright/config.yml` selects another provider with an Anthropic-compatible endpoint:
+
+```yaml
+llm:
+  provider: glm                  # claude (built in) | a key of llm.providers
+  stages:
+    review: claude               # optional: this stage stays on Claude
+  providers:
+    glm:
+      models:                    # what the opus / sonnet / haiku aliases mean on this provider
+        opus: glm-5.4
+        sonnet: glm-5.4
+        haiku: glm-5.3-flash
+      timeout_ms: 3000000        # optional
+      prices:                    # optional, USD per million tokens, for /teamwright:metrics
+        glm-5.4:
+          input: 0.6
+          output: 2.2
+```
+
+The config only **selects**. The endpoint and the key of each provider are written in the workflow, where a change is reviewed: a config that could name a secret and a URL would let one commit send any repository secret anywhere. The router's `headless` carries the provider's name and the alias mapping (`ANTHROPIC_DEFAULT_*_MODEL`, `API_TIMEOUT_MS`, `TEAMWRIGHT_MODEL_PROVIDER`), nothing else. Add this step after *Ask the router*, one branch per provider you use:
+
+```yaml
+      - name: Model provider
+        if: steps.route.outputs.run == 'true'
+        env:
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+        run: |
+          python3 -c 'import json; [print("%s=%s" % kv) for kv in json.load(open("route.json"))["headless"]["env"].items()]' >> "$GITHUB_ENV"
+          P="$(python3 -c 'import json; print(json.load(open("route.json"))["headless"]["provider"] or "claude")')"
+          case "$P" in
+            claude) ;;
+            glm)
+              echo "ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic" >> "$GITHUB_ENV"
+              echo "ANTHROPIC_AUTH_TOKEN=$ZAI_API_KEY" >> "$GITHUB_ENV" ;;
+            *) echo "model provider $P is not wired in this workflow" >&2; exit 1 ;;
+          esac
+```
+
+`ANTHROPIC_AUTH_TOKEN` (sent as a Bearer token) takes precedence over `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`, and the aliases of `--model` and of a role's `model:` resolve through `ANTHROPIC_DEFAULT_*_MODEL`. `claude-code-action` reads `ANTHROPIC_BASE_URL` from the job's environment but not `ANTHROPIC_AUTH_TOKEN`, and still asks for `anthropic_api_key` at launch: the sketch passes the provider's key there when one is set. With plain `claude -p` the step's environment is enough.
+
+- **No fallback.** A provider that is down or out of quota fails the stage and the chain stops; it never falls back to Claude, which would change the bill and where the code goes. A provider the workflow does not wire fails the step the same way.
+- **Only aliases.** A stage on another provider takes `opus`, `sonnet` or `haiku` in `process.models` (the installer refuses a `claude-…` id there).
+- **The owner's decision.** The stages send the project's code to that provider: name it in `docs/ai-policy.md` (Providers and where they run). Some subscription plans allow their quota only inside supported coding tools; the kit runs the Claude Code CLI, never the raw API — check the plan's terms.
+- **Local sessions** keep the person's own Claude Code settings: `llm:` changes only the contour.
+- The doctor (`--scope contour`) reports a selected provider the workflow does not wire (`llm-wiring`) and one `docs/ai-policy.md` does not name (`llm-policy`); the key itself is checked by `model-secret`. `/teamwright:metrics` prices the provider's tokens from `prices` (a model without one stays unpriced) and shows a change of `llm.provider` or `llm.stages` as a before/after event.
 
 Before the first run, and after each update, `python3 "$TEAMWRIGHT_KIT/scripts/tw-install.py" doctor --scope contour` (or `/teamwright:status`) lists what the contour still lacks, one check per requirement with who fixes it and how: the workflow and its steps (kit path, git hooks, `allowed_bots`, the CI dispatch, an env scrub that breaks docker areas), the model key secret, the labels, branch protection, an online runner with the workflow's labels and a runner shared with other workflows. On the runner host, `--scope runner` checks `TEAMWRIGHT_KIT`, gitleaks and the docker images of the areas.
 

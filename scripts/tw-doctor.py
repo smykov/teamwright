@@ -346,6 +346,7 @@ def workflow_checks(project, cfg, flows):
          "a branch pushed with the job's token starts no CI, and a pull request the chain opens waits in "
          "action_required: the chain's code reaches the owner unchecked",
          'end the chain with `gh workflow run <your-ci>.yml --ref "task/<ID>"` (workflow_dispatch in that workflow)')
+    out += llm_checks(project, cfg, text, names)
     if "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" in text:
         docker = has_docker_area(cfg)
         out.append(check("workflow-scrub", "contour", "missing" if docker else "ok",
@@ -353,6 +354,35 @@ def workflow_checks(project, cfg, flows):
                          "the docker socket: every scripts/tw-run stage of a docker area fails"
                          if docker else "no docker area: the sandbox does not block a runner",
                          "agent", "remove CLAUDE_CODE_SUBPROCESS_ENV_SCRUB from the workflow" if docker else "", names))
+    return out
+
+
+def llm_checks(project, cfg, text, names):
+    """A model provider other than claude (`llm:` in the config, #78): the contour workflow
+    must wire it - a `<name>)` branch that sets its endpoint and key, keyed on the router's
+    TEAMWRIGHT_MODEL_PROVIDER - and docs/ai-policy.md must name it (the code goes to them)."""
+    kc = kit_config()
+    sel = kc.llm_selected(cfg) if cfg and hasattr(kc, "llm_selected") else []
+    if not sel:
+        return []
+    keyed = "ANTHROPIC_BASE_URL" in text and re.search(r"\[\"provider\"\]|TEAMWRIGHT_MODEL_PROVIDER", text)
+    unwired = [p for p in sel if not (keyed and re.search(r"(^|[\s|(\"'])%s\)" % re.escape(p), text, re.M))]
+    out = [check("llm-wiring", "contour", "missing" if unwired else "ok",
+                 "the config selects model provider(s) %s, but a stage runs on whatever the workflow sets: "
+                 "without a branch for it the stage silently runs on Claude" % ", ".join(sel), "owner-decision",
+                 "add the provider branch from docs/usage.md (Model provider) to the contour workflow: "
+                 "`%s) ANTHROPIC_BASE_URL=...; ANTHROPIC_AUTH_TOKEN=${{ secrets.<KEY> }}`" % (unwired or sel)[0],
+                 "not wired: %s" % ", ".join(unwired) if unwired else names)]
+    policy = read(os.path.join(project, "docs", "ai-policy.md")) or ""
+    m = re.search(r"^## Providers and where they run\s*$(.*?)(?=^## |\Z)", policy, re.M | re.S)
+    body = m.group(1) if m else ""
+    unnamed = [p for p in sel if not re.search(r"(?i)(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(p), body)]
+    out.append(check("llm-policy", "contour", "missing" if unnamed else "ok",
+                     "the stages send the project's code and context to %s: that is the owner's decision, "
+                     "recorded in docs/ai-policy.md (Providers and where they run)" % ", ".join(sel),
+                     "owner-decision", "name %s, its region and what may reach it in docs/ai-policy.md, "
+                     "Providers and where they run" % ", ".join(unnamed or sel),
+                     "not named: %s" % ", ".join(unnamed) if unnamed else "docs/ai-policy.md"))
     return out
 
 

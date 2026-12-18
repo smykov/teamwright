@@ -223,6 +223,9 @@ def load_config(path):
                     re.compile(x)
                 except re.error as e:
                     errors.append("test_runner_patterns: %r is not a valid regular expression: %s" % (x, e))
+    if hasattr(_config, "llm_problems"):
+        proc_models = (cfg.get("process") or {}).get("models") if isinstance(cfg.get("process"), dict) else None
+        errors.extend(_config.llm_problems(cfg, proc_models if isinstance(proc_models, dict) else {}))
     sec = cfg.get("security")
     if sec is not None:
         if not isinstance(sec, dict) or any(k not in ("threshold", "sca_command", "sca_format") for k in sec):

@@ -552,6 +552,126 @@ def sca_settings(cfg):
             "threshold": th if th in SEVERITIES else "high"}
 
 
+# Model provider of the contour's stage sessions (`llm:` in the config; issue #78). The
+# config only SELECTS a provider: its endpoint and its secret are written in the contour
+# workflow (docs/usage.md), so no commit can route a repository secret to a host of its
+# choosing. What reaches the job's environment from here: the alias -> model mapping, the
+# request timeout and the provider's name, each value checked (it is written to $GITHUB_ENV).
+LLM_BUILTIN = "claude"
+LLM_ALIASES = ("opus", "sonnet", "haiku")      # the aliases Claude Code lets an env var remap
+LLM_NAME_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+LLM_MODEL_RE = re.compile(r"[A-Za-z0-9._:/-]{1,100}")
+
+
+def _llm_block(cfg):
+    v = cfg.get("llm") if isinstance(cfg, dict) else None
+    return v if isinstance(v, dict) else {}
+
+
+def llm_problems(cfg, models=None):
+    """Errors of the `llm:` block; `models` = process.models (a stage on another provider
+    needs an alias the provider maps, not a full Claude id)."""
+    if not isinstance(cfg, dict) or "llm" not in cfg:
+        return []
+    llm = cfg.get("llm")
+    if not isinstance(llm, dict):
+        return ["llm must be a mapping (provider, stages, providers)"]
+    errs = []
+    for k in llm:
+        if k not in ("provider", "stages", "providers"):
+            errs.append("llm.%s: unknown key (known: provider, stages, providers)" % k)
+    provs = llm.get("providers") if isinstance(llm.get("providers"), dict) else {}
+    if "providers" in llm and not isinstance(llm.get("providers"), dict):
+        errs.append("llm.providers must map provider names to {models, timeout_ms, prices}")
+    for name, p in provs.items():
+        if name == LLM_BUILTIN or not LLM_NAME_RE.fullmatch(str(name)):
+            errs.append("llm.providers.%s: a name of lower-case letters, digits, - or _ (not %s)" % (name, LLM_BUILTIN))
+            continue
+        if not isinstance(p, dict):
+            errs.append("llm.providers.%s must be a mapping" % name)
+            continue
+        for k in p:
+            if k not in ("models", "timeout_ms", "prices"):
+                errs.append("llm.providers.%s.%s: unknown key (models, timeout_ms, prices; the endpoint "
+                            "and the key belong in the workflow)" % (name, k))
+        m = p.get("models")
+        if not isinstance(m, dict) or not m:
+            errs.append("llm.providers.%s.models must map %s to model names" % (name, ", ".join(LLM_ALIASES)))
+        else:
+            for al, v in m.items():
+                if al not in LLM_ALIASES:
+                    errs.append("llm.providers.%s.models.%s: only %s can be remapped" % (name, al, ", ".join(LLM_ALIASES)))
+                elif not LLM_MODEL_RE.fullmatch(str(v)):
+                    errs.append("llm.providers.%s.models.%s: %r is not a model name (letters, digits, . _ : / -)"
+                                % (name, al, str(v)[:40]))
+        if "timeout_ms" in p and not _in_range(p["timeout_ms"], 1000, 86400000):
+            errs.append("llm.providers.%s.timeout_ms must be a number of milliseconds (1000-86400000)" % name)
+        pr = p.get("prices")
+        if pr is not None and not (isinstance(pr, dict) and all(
+                LLM_MODEL_RE.fullmatch(str(k)) and isinstance(v, dict) and v and all(
+                    kk in ("input", "output", "cache_read", "cache_write") and isinstance(vv, (int, float))
+                    for kk, vv in v.items()) for k, v in pr.items())):
+            errs.append("llm.providers.%s.prices must map model names to {input, output, cache_read, "
+                        "cache_write} in USD per million tokens" % name)
+    known = {LLM_BUILTIN} | set(provs)
+    sel = [("llm.provider", llm.get("provider"), None)] if "provider" in llm else []
+    stages = llm.get("stages")
+    if stages is not None and not isinstance(stages, dict):
+        errs.append("llm.stages must map stages to providers")
+        stages = {}
+    for st, v in (stages or {}).items():
+        if st not in STAGES:
+            errs.append("llm.stages.%s: unknown stage (%s)" % (st, ", ".join(STAGES)))
+        else:
+            sel.append(("llm.stages.%s" % st, v, st))
+    for where, v, _ in sel:
+        if str(v) not in known:
+            errs.append("%s: %r is not a provider (%s)" % (where, v, " | ".join(sorted(known))))
+    models = models or {}
+    for st in STAGES:
+        prov = llm_provider_of(cfg, st)
+        if prov == LLM_BUILTIN or prov not in provs:
+            continue
+        mv = str(models.get(st) or "").strip()
+        if mv and mv not in LLM_ALIASES:
+            errs.append("process.models.%s is %r, but the stage runs on llm provider %s: only an alias "
+                        "it remaps (%s) reaches another endpoint correctly" % (st, mv, prov, ", ".join(LLM_ALIASES)))
+        elif mv and mv not in (provs[prov].get("models") or {}):
+            errs.append("process.models.%s is %s, which llm.providers.%s.models does not map" % (st, mv, prov))
+    return errs
+
+
+def llm_provider_of(cfg, stage=None):
+    """The provider of a stage's session (claude when nothing is set)."""
+    llm = _llm_block(cfg)
+    stages = llm.get("stages") if isinstance(llm.get("stages"), dict) else {}
+    v = stages.get(stage) if stage else None
+    return str(v or llm.get("provider") or LLM_BUILTIN).strip()
+
+
+def llm_env(cfg, stage=None):
+    """{"provider", "env"} for a stage's job: the env holds only checked values; {} for claude.
+    A config the installer would refuse yields provider None (the job must not start)."""
+    prov = llm_provider_of(cfg, stage)
+    if prov == LLM_BUILTIN:
+        return {"provider": LLM_BUILTIN, "env": {}}
+    if llm_problems(cfg):
+        return {"provider": None, "env": {}, "error": "the llm block is invalid: tw-install.py plan names the problem"}
+    p = (_llm_block(cfg).get("providers") or {}).get(prov) or {}
+    env = {"TEAMWRIGHT_MODEL_PROVIDER": prov}
+    for al, v in (p.get("models") or {}).items():
+        env["ANTHROPIC_DEFAULT_%s_MODEL" % al.upper()] = str(v)
+    if "timeout_ms" in p:
+        env["API_TIMEOUT_MS"] = str(int(p["timeout_ms"]))
+    return {"provider": prov, "env": env}
+
+
+def llm_selected(cfg):
+    """Every provider other than claude that the config selects (default and per stage)."""
+    out = {llm_provider_of(cfg)} | {llm_provider_of(cfg, st) for st in STAGES}
+    return sorted(x for x in out if x and x != LLM_BUILTIN)
+
+
 def acceptance_rule(proc):
     """The sentence the installer renders into task-validator.md ({{ACCEPTANCE_RULE}})."""
     n = proc["verify"]["acceptance_rounds"]
