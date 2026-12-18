@@ -22,6 +22,12 @@ areas:
     runner: docker
   - name: odd
     runner: vm
+  - name: mobile
+    runner: docker
+    image: "example.invalid/android-sdk:35"
+    workdir: app
+    e2e_ui_command: "echo maestro test flows"
+    e2e_ui_runner: host
 YML
 cd "$P" || exit 1
 run() { bash scripts/tw-run "$@" 2>&1; }
@@ -67,6 +73,21 @@ expect_rc "docker missing: exit 127 (not runnable)" 127 "$rc"
 printf '%s' "$out" | grep -q "not runnable" && ok "docker missing: says not runnable" || bad "docker missing: says not runnable" "$out"
 out="$(TW_RUN_PRINT=1 TW_DOCKER=no-such-docker-xyz run img -- 'a && b')"
 case "$out" in *"example.invalid/toolchain:1.0 sh -c"*) ok "TW_RUN_PRINT prints the command" ;; *) bad "TW_RUN_PRINT prints the command" "$out" ;; esac
+
+# ---- e2e_ui_runner: the UI runner command alone on the host (#75) ---------------------
+rm -f "$FAKE_DOCKER_LOG"
+out="$(TW_DOCKER="$TMP/fake-docker" run mobile -- 'echo maestro test flows')"
+[ ! -f "$FAKE_DOCKER_LOG" ] && ok "e2e_ui_command of a docker area runs on the host" || bad "e2e_ui_command on the host" "$(cat "$FAKE_DOCKER_LOG")"
+printf '%s' "$out" | grep -q "^maestro test flows$" && ok "it ran, in the area's workdir on the host" || bad "it ran on the host" "$out"
+printf '%s' "$out" | grep -q "runs on host (e2e_ui_runner)" && ok "the override is said" || bad "the override is said" "$out"
+expect_rc "with extra arguments (one flow) still the UI command" "maestro test flows flows/login.yaml" \
+  "$(TW_DOCKER="$TMP/fake-docker" bash scripts/tw-run mobile -- 'echo maestro test flows' flows/login.yaml 2>/dev/null)"
+rm -f "$FAKE_DOCKER_LOG"
+TW_DOCKER="$TMP/fake-docker" run mobile -- 'echo maestro test other' >/dev/null
+[ -f "$FAKE_DOCKER_LOG" ] && ok "any other command of the area stays in the container" || bad "other commands stay in docker"
+rm -f "$FAKE_DOCKER_LOG"
+TW_DOCKER="$TMP/fake-docker" run mobile -- './gradlew assembleDebug' >/dev/null
+[ -f "$FAKE_DOCKER_LOG" ] && ok "the build stays in the container" || bad "the build stays in docker"
 
 # ---- TW_CACHE_ROOT: a cache root outside the checkout (#42) ---------------------------
 H="$TMP/hostcache"

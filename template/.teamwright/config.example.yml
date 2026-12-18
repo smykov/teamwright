@@ -29,6 +29,7 @@ areas:                         # one or more code areas; developer/test-writer r
     # copy_env:                             # optional: environment in throwaway copies; {cache} = .teamwright/cache/<area>/copy
     #   CARGO_TARGET_DIR: "{cache}/target"
     e2e_ui_command: "patrol test"
+    # e2e_ui_runner: host       # a docker area whose UI runner and device are on the host: this command alone runs there
     # ci_workflow: "windows.yml"            # optional: tests of this area that run only in CI; confirmed via a wip/<ID> push
     # ci_gate: "ci.yml"                    # optional: a CI workflow that runs this area's full gate; its green run at HEAD
     #                                        #   stands in for scripts/tw-gate (clean tree, .github/workflows as on main)

@@ -2,6 +2,17 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.28.4] - 2026-12-18
+
+### Added
+- **`areas[].e2e_ui_runner: host | docker`** (#75): the runner of the area's `e2e_ui_command` alone. A docker area whose UI runner and device live on the host (Maestro against an emulator) no longer needs a second host area — with its extra role files and unresolved placeholders — for that one command.
+  - `scripts/tw-run` switches the runner only for the configured `e2e_ui_command`, matched by its text (extra arguments, such as one flow, allowed), and says so on stderr. Every other command of the area — build, lint, tests — stays in the container.
+  - `check-commands` runs and reports that command on its own runner; the installer refuses a value other than `host` or `docker`, and `e2e_ui_runner: docker` without an `image`.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- A project that added a host area only for UI flows can fold it back: move `e2e_ui_command` into the docker area with `e2e_ui_runner: host`.
+
 ## [0.28.3] - 2026-12-18
 
 ### Fixed
