@@ -20,13 +20,15 @@ python3 "${CLAUDE_PLUGIN_ROOT}/template/scripts/metrics/tw-metrics" $ARGUMENTS
 
 A run from the plugin's copy outside a teamwright project works too: git and transcripts need no kit.
 
+Add `--ci` yourself when the owner did not pass it and `gh auth status` succeeds and the repository has a GitHub remote: CI failure share and run times need it. Otherwise say in the report that CI numbers are `no data` and that `--ci` with a logged-in `gh` gives them.
+
 Without `--format`, the output is Markdown. For your own reading of the numbers, run it once more with `--format json` (same data, every week, every task).
 
 ## 2. Report — in the owner's language (`language` in `.teamwright/config.yml`)
 
 1. **Sources** — one line: which of git, hook journal, transcripts and CI were read. A source that is `no` makes its numbers `no data`; say that, never `0`.
 2. **Summary** — the script's table as it is; add at most one sentence per row that needs it.
-3. **Trend** — the last weeks from the weekly table: what moved (cycle time, rework, tests, cost) and over how many tasks (`n`). Under 10 tasks a median is an anecdote: say so.
+3. **Trend** — the last weeks from the weekly table: what moved (cycle time, rework, tests, cost) and over how many tasks (`n`). Under 10 tasks a median is an anecdote: say so. A cell `n=…, too few` has no median on purpose (`min_sample`); never compute one by hand.
 4. **Events** — each before/after row with the script's wording: **correlation, not causation**. Never write "X made us N % faster".
 5. **Limitations** — every warning, in the script's order. The agent-share warnings (`trailer-break`, `trailer-off`, `trailer-missing`) go first when present: the agent share is then a broken measurement, not less agent work.
 

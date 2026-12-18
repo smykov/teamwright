@@ -192,6 +192,8 @@ c 2026-02-03T09:00:20 "chore(task): T-6 IN_PROGRESS→NEEDS_REVIEW"
 c 2026-02-03T09:00:30 "chore(task): T-6 NEEDS_REVIEW→CODE_COMPLETE"
 c 2026-02-03T09:00:40 "chore(task): T-6 CODE_COMPLETE→DONE"
 mkdir -p .teamwright/logs
+printf '{"@kit": {"version": "0.12.0"}}\n' > .teamwright/installed.json; git add .teamwright/installed.json; c 2026-02-02T08:00:00 "chore: kit 0.12.0"
+printf '{"@kit": {"version": "0.13.0"}}\n' > .teamwright/installed.json; git add .teamwright/installed.json; c 2026-02-03T08:00:00 "chore: kit 0.13.0"
 { for i in 1 2 3; do printf '{"ts":"2026-02-02T1%d:30:00Z","event":"Stop","session_id":"loop","outcome":"escalate","batch":["T-5"]}\n' "$i"; done
   for i in 1 2; do printf '{"ts":"2026-02-03T1%d:30:00Z","event":"Stop","outcome":"escalate"}\n' "$i"; done
 } > .teamwright/logs/outcomes.jsonl
@@ -206,7 +208,23 @@ has "markdown: rework label names both sources" "$TMP/md" "sent back after revie
 has "markdown: rework returned by acceptance" "$TMP/md" "returned by acceptance or verify"
 has "markdown: batched count beside the cycle time" "$TMP/md" "1 batched left out"
 has "markdown: unattributed escalations shown apart" "$TMP/md" "+2 with no session or task"
+expect_rc "first-pass acceptance: approved in round 1, never sent back" "1/2" "$(q "'%d/%d' % (d['summary']['first_pass']['num'], d['summary']['first_pass']['n'])")"
+expect_rc "kit versions a day apart: one event row" "kit-0.12.0–0.13.0" "$(q "' '.join(e['name'] for e in d['events'] if e['name'].startswith('kit-'))")"
+expect_rc "merged events warned" True "$(q "any(w['code']=='events-merged' for w in d['warnings'])")"
+expect_rc "no release tag: releases per week is no data" None "$(q "d['summary']['releases_per_week']")"
+has "markdown: first-pass acceptance" "$TMP/md" "First-pass acceptance"
+has "markdown: a median over one task is too few" "$TMP/md" "n=1, too few"
+has "markdown: release lead time says why it is no data" "$TMP/md" "fewer than 2 tags match release_tag_regex"
+has "markdown: releases per week says why it is no data" "$TMP/md" "no tag matches release_tag_regex"
 cd "$R" || exit 1
+python3 "$M" --format json > "$J"
+expect_rc "releases per week from tags" 0.67 "$(q "d['summary']['releases_per_week']")"
+expect_rc "token coverage of done tasks" "2/2" "$(q "'%d/%d' % (d['summary']['task_token_coverage']['num'], d['summary']['task_token_coverage']['n'])")"
+python3 "$M" > "$TMP/md" 2>&1
+has "markdown: cost per task names its coverage" "$TMP/md" "2 of 2 done tasks have token data"
+printf '{"min_sample": 2}\n' > .teamwright/tw-metrics.json
+python3 "$M" > "$TMP/md" 2>&1
+has "min_sample lowers the threshold" "$TMP/md" "(n=2)"
 
 # config errors are loud
 printf '{"windw_days": 3}\n' > .teamwright/tw-metrics.json

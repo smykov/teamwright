@@ -236,18 +236,20 @@ current branch; without `gh` or its login the CI columns are left out with a war
 | Flow | throughput | work commits per week (ledger commits left out), tasks `DONE` per week |
 | | cycle time | first `ANALYSIS`/`IN_PROGRESS` → last `DONE`, hours: median, p75, n; also start → first `CODE_COMPLETE`. A duration under a minute is two transitions committed together (a batched ledger), not a stage that ran: it is left out of the medians and counted as `batched` |
 | | time in status | hours between a task's consecutive transitions, per status (median, p75, n over done tasks) |
-| | release lead time | work commit → the first release tag that contains it (`release_tag_regex`); the first tag, which carries the prehistory, is left out |
+| | release lead time | DORA *lead time for changes*: work commit → the first release tag that contains it (`release_tag_regex`); the first tag, which carries the prehistory, is left out. Fewer than two matching tags: `no data` with that reason |
+| | releases per week | DORA *deployment frequency*: matching release tags per week. A project that deploys without tags reads `no data`; change failure rate and time to restore are not computed yet |
 | Quality | review rounds | entries into `NEEDS_REVIEW` per task that reached review |
+| | first-pass acceptance | share of reviewed tasks approved in round 1 and never sent back, by review or by acceptance |
 | | rework rate | share of reviewed tasks sent back to `IN_PROGRESS`/`ANALYSIS`, in total and split by source: returned by review (from `NEEDS_REVIEW`) and returned by acceptance or verify (from `CODE_COMPLETE` and later). A change to the acceptance rule moves the second without the code changing |
 | | fix share, reverts | as in §1, over work commits |
 | | CI (`--ci`) | share of completed runs that failed, run duration |
 | Tests | test functions | `git grep -c` of per-language patterns on the last first-parent commit before each week's end; patterns are configurable |
 | Agents | agent share | work commits with an agent trailer or an agent author; `unreliable` inside a trailer-coverage break |
 | | roles | spawns per `subagent_type`; share of checking roles (review, validate, verify, audit) |
-| Cost | tokens, ≈ $ | transcript usage, once per message id, × the price table; per task through the session's git branch (`task/T-7`, `tw/T-7`) |
+| Cost | tokens, ≈ $ | transcript usage, once per message id, × the price table; per task through the session's git branch (`task/T-7`, `tw/T-7`). Cost per task prints how many done tasks have token data: sessions on CI runners and sessions over several tasks have none |
 | | active time | gaps between transcript events of at most `active_gap_minutes` (15) |
 | | interventions | interrupts by a person, escalations (journal: once per session and task, not per `Stop` turn; records with no session and no task are reported apart, not counted), tool errors per 100 calls |
-| Process | events | `--event NAME=DATE`, plus the first commit adding `CLAUDE.md`/`AGENTS.md`, `.claude/`, `scripts/hooks/`, `.teamwright/` and each kit version recorded in `.teamwright/installed.json`; windows of `--window-days` (28) on each side |
+| Process | events | `--event NAME=DATE`, plus the first commit adding `CLAUDE.md`/`AGENTS.md`, `.claude/`, `scripts/hooks/`, `.teamwright/` and each kit version recorded in `.teamwright/installed.json`; windows of `--window-days` (28) on each side. Kit versions installed less than `event_merge_days` (3) apart get one row (`kit-0.12.0–0.13.1`) |
 
 **Authors** are classes: `agent` (author matches `agent_author_regex`), `bot`
 (`bot_regex`, e.g. `[bot]` accounts), else `human`. Names and e-mails are never printed.
@@ -270,7 +272,8 @@ Models without a price are named and left out. A table older than 180 days is wa
 
 **Options** live in `.teamwright/tw-metrics.json` (format:
 `scripts/metrics/tw-metrics.example.json`; unknown keys are an error): `window_days`,
-`active_gap_minutes`, `min_weeks`, `min_tasks`, `tests` (`[{name, regex, paths}]`, POSIX
+`active_gap_minutes`, `min_weeks`, `min_tasks`, `min_sample` (5: a median over fewer tasks is
+printed `n=4, too few`), `event_merge_days` (3), `tests` (`[{name, regex, paths}]`, POSIX
 extended regex and git glob pathspecs; replaces the defaults for Python, JS/TS, Go, Dart, PHP,
 JVM, Rust, .NET, Ruby and Swift), `prices`, `events` (`{name: [paths]}`),
 `agent_author_regex`, `bot_regex`, `release_tag_regex`, `transcripts`.

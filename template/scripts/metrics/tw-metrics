@@ -27,7 +27,8 @@ Definitions are shared with teamwright-metrics (same file, same .teamwright/metr
 ledger, fix and revert regexes, agent trailer patterns, the task-transition parser and the
 trailer-coverage break detector. Options of this tool live in .teamwright/tw-metrics.json
 (see tw-metrics.example.json): window_days, active_gap_minutes, tests, prices, events,
-agent_author_regex, bot_regex, release_tag_regex, transcripts.
+agent_author_regex, bot_regex, release_tag_regex, transcripts, min_sample,
+event_merge_days.
 
 Privacy: task ids are hashed (salted with the repository's root commit) unless --raw-ids;
 no e-mail, author name, commit subject, prompt text or path outside the repository is
@@ -115,7 +116,8 @@ DEFAULT_RELEASE_TAG_RE = r"^v?\d+(\.\d+)+$"
 
 CONFIG_KEYS = {"window_days", "active_gap_minutes", "tests", "prices", "events",
                "agent_author_regex", "bot_regex", "release_tag_regex", "transcripts",
-               "min_weeks", "min_tasks"}
+               "min_weeks", "min_tasks", "min_sample", "event_merge_days"}
+MIN_SAMPLE = 5      # a median over fewer tasks is printed as too few (min_sample)
 
 
 # ---------------------------------------------------------------- helpers
@@ -332,7 +334,7 @@ def release_lead_times(repo, rev, tag_rx, commit_dates):
             cd = commit_dates.get(s)
             if cd and cd <= d:
                 leads.append((d, (d - cd).total_seconds() / 86400.0))
-    return leads, len(tags)
+    return leads, [d for _, d in tags]
 
 
 def first_added(repo, rev, paths):
@@ -651,6 +653,9 @@ def summarize(commits, tasks, cls, breaks, in_breaks):
         "rework_acceptance_rate": share(sum(1 for t in reviewed if t["returned_acceptance"]),
                                         len(reviewed)),
         "batched": sum(1 for t in tasks if t["batched"]),
+        # approved by the reviewer in round 1 and never sent back, by review or acceptance
+        "first_pass": share(sum(1 for t in reviewed if t["rounds"] <= 1 and not t["returned"]),
+                            len(reviewed)),
     }
 
 
@@ -703,6 +708,8 @@ def fmt_share(s):
 def fmt_dist(d):
     if not d or not d.get("n"):
         return NO_DATA
+    if d["n"] < MIN_SAMPLE:
+        return "n=%d, too few" % d["n"]
     return "%s / %s (n=%d)" % (d["median"], d["p75"], d["n"])
 
 
@@ -739,17 +746,24 @@ def render_md(rep, max_weeks):
             " (%d batched left out)" % s["batched"] if s["batched"] else "")),
         ("Start → CODE_COMPLETE", fmt_dist(s["start_to_code_complete_h"])),
         ("Review rounds per reviewed task", "%s (n=%d)" % (fmt(s["review_rounds"]["mean"]), s["review_rounds"]["n"])),
+        ("First-pass acceptance (approved in round 1, never sent back)", fmt_share(s["first_pass"])),
         ("Rework rate (sent back after review or acceptance)", fmt_share(s["rework_rate"])),
         ("  returned by review", fmt_share(s["rework_review_rate"])),
         ("  returned by acceptance or verify", fmt_share(s["rework_acceptance_rate"])),
-        ("Release lead time, days", fmt_dist(s.get("release_lead_days"))),
+        ("Release lead time, days (DORA lead time for changes)",
+         fmt_dist(s.get("release_lead_days")) if s.get("release_lead_days") is not None
+         else NO_DATA + " (fewer than 2 tags match release_tag_regex)"),
+        ("Releases per week (DORA deployment frequency, from tags)",
+         fmt(s.get("releases_per_week"), NO_DATA + " (no tag matches release_tag_regex)")),
         ("Test functions, first → last week", "%s → %s" % (fmt(s["tests_first"]), fmt(s["tests_last"]))),
     ]
     if s.get("tokens") is not None:
         rows += [("Tokens", "{:,}".format(s["tokens"])),
                  ("≈ cost, list prices of %s (subscription: notional)" % rep["params"]["prices_as_of"],
                   "$%.2f" % s["cost_usd_est"]),
-                 ("Cost per done task with tokens", fmt_dist(s.get("task_cost_usd"))),
+                 ("Cost per done task with tokens", "%s; %d of %d done tasks have token data" % (
+                     fmt_dist(s.get("task_cost_usd")), (s.get("task_cost_usd") or {}).get("n", 0),
+                     s["tasks_done"])),
                  ("Active hours (gaps ≤ %d min)" % rep["params"]["active_gap_minutes"], s["active_h"]),
                  ("Interrupts / escalations (once per session and task)", "%d / %d%s" % (
                      s["interrupts"], s["escalations"],
@@ -774,12 +788,13 @@ def render_md(rep, max_weeks):
         L.append("Last %d of %d weeks; all weeks are in the JSON (`--format json`)." % (max_weeks, len(wk)))
         L.append("")
         wk = wk[-max_weeks:]
-    L.append("| Week | Work commits | Agent | Fix | Done | Cycle h | Rounds | Rework | Rework review / acceptance | Tests | Tokens | ≈$ |")
-    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    L.append("| Week | Work commits | Agent | Fix | Done | Cycle h | Rounds | First pass | Rework | Rework review / acceptance | Tests | Tokens | ≈$ |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for w in wk:
-        L.append("| %s | %d | %s | %s | %d | %s | %s | %s | %s | %s | %s | %s |" % (
+        L.append("| %s | %d | %s | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             w["week"], w["work_commits"], fmt_share(w["agent_share"]), fmt_share(w["fix_share"]),
             w["tasks_done"], fmt_dist(w["cycle_h"]), fmt(w["review_rounds"]["mean"], "-"),
+            fmt_share(w["first_pass"]) if w["first_pass"]["n"] else "-",
             fmt_share(w["rework_rate"]) if w["rework_rate"]["n"] else "-",
             fmt_split(w["rework_review_rate"], w["rework_acceptance_rate"]), fmt(w["tests"]),
             fmt(w["tokens"]), fmt(w["cost_usd_est"])))
@@ -790,16 +805,17 @@ def render_md(rep, max_weeks):
         L.append("Windows of %d days on each side. **Correlation, not causation**: the project "
                  "phase, the models and the team change in the same weeks." % rep["params"]["window_days"])
         L.append("")
-        L.append("| Event | Date | Commits/wk | Agent | Fix | Done/wk | Cycle h | Rework | Rework review / acceptance | Tests |")
-        L.append("|---|---|---|---|---|---|---|---|---|---|")
+        L.append("| Event | Date | Commits/wk | Agent | Fix | Done/wk | Cycle h | First pass | Rework | Rework review / acceptance | Tests |")
+        L.append("|---|---|---|---|---|---|---|---|---|---|---|")
         for e in rep["events"]:
             b, a = e["before"], e["after"]
-            L.append("| %s (%s) | %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s |" % (
+            L.append("| %s (%s) | %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s | %s → %s |" % (
                 e["name"], e["source"], e["date"], b["work_commits_per_week"], a["work_commits_per_week"],
                 fmt_share(b["agent_share"]), fmt_share(a["agent_share"]),
                 fmt_share(b["fix_share"]), fmt_share(a["fix_share"]),
                 b["tasks_done_per_week"], a["tasks_done_per_week"],
                 fmt_dist(b["cycle_h"]), fmt_dist(a["cycle_h"]),
+                fmt_share(b["first_pass"]), fmt_share(a["first_pass"]),
                 fmt_share(b["rework_rate"]), fmt_share(a["rework_rate"]),
                 fmt_split(b["rework_review_rate"], b["rework_acceptance_rate"]),
                 fmt_split(a["rework_review_rate"], a["rework_acceptance_rate"]),
@@ -854,6 +870,9 @@ def main(argv=None):
     gap_min = int(cfg.get("active_gap_minutes", 15))
     min_weeks = int(cfg.get("min_weeks", 8))
     min_tasks = int(cfg.get("min_tasks", 10))
+    global MIN_SAMPLE
+    MIN_SAMPLE = int(cfg.get("min_sample", 5))
+    merge_days = int(cfg.get("event_merge_days", 3))
     prices_cfg = cfg.get("prices", DEFAULT_PRICES)
     prices = compile_prices(prices_cfg)
     tests = cfg.get("tests", DEFAULT_TESTS)
@@ -1015,8 +1034,11 @@ def main(argv=None):
     summary["tests_first"] = weekly[0]["tests"] if weekly else None
     summary["tests_last"] = weekly[-1]["tests"] if weekly else None
     summary["tests_by_pattern"] = counter.at(p1)[1]
-    leads, n_tags = release_lead_times(top, ns.rev, tag_rx, {c["sha"]: c["date"] for c in commits if not c["ledger"]})
-    summary["release_lead_days"] = dist(round(d, 2) for when, d in leads if p0 <= when < p1) if n_tags > 1 else None
+    leads, tag_dates = release_lead_times(top, ns.rev, tag_rx, {c["sha"]: c["date"] for c in commits if not c["ledger"]})
+    summary["release_lead_days"] = dist(round(d, 2) for when, d in leads if p0 <= when < p1) \
+        if len(tag_dates) > 1 else None
+    summary["releases_per_week"] = round(sum(1 for d in tag_dates if p0 <= d < p1) / (len(weekly) or 1), 2) \
+        if tag_dates else None
     st = defaultdict(list)
     for t in done:
         for k, v in t["status_h"].items():
@@ -1032,6 +1054,7 @@ def main(argv=None):
         summary["check_role_share"] = share(sum(v for k, v in fs["roles"].items() if CHECK_ROLES_RE.search(k)), spawns)
         summary["task_cost_usd"] = dist(t["cost_usd_est"] for t in done if t["cost_usd_est"] is not None)
         summary["task_tokens"] = dist(t["tokens"] for t in done if t["tokens"] is not None)
+        summary["task_token_coverage"] = share(sum(1 for t in done if t["tokens"] is not None), len(done))
     else:
         summary.update({"tokens": None, "cost_usd_est": None, "roles": {}})
     if ci is not None:
@@ -1041,13 +1064,24 @@ def main(argv=None):
 
     # events
     found = [(n, d, "manual") for n, d in manual]
+    merged_events = []
     if not ns.no_auto_events:
         for name, paths in (cfg.get("events") or DEFAULT_EVENTS).items():
             d = first_added(top, ns.rev, paths)
             if d:
                 found.append((name, d, "auto"))
+        # kit versions released days apart get one row: their windows are nearly the same
+        groups = []
         for d, ver in kit_versions(top, ns.rev)[-10:]:
-            found.append(("kit-" + ver, d, "auto"))
+            if groups and (d - groups[-1][0][0]).days < merge_days:
+                groups[-1].append((d, ver))
+            else:
+                groups.append([(d, ver)])
+        for g in groups:
+            name = "kit-" + g[0][1] if len(g) == 1 else "kit-%s–%s" % (g[0][1], g[-1][1])
+            found.append((name, g[0][0], "auto"))
+            if len(g) > 1:
+                merged_events.append((name, [v for _, v in g]))
     ev_out = []
     for name, d, source in sorted(found, key=lambda x: x[1]):
         a, b = d - dt.timedelta(days=window), d + dt.timedelta(days=window)
@@ -1063,12 +1097,16 @@ def main(argv=None):
                 "cycle_h": s["cycle_h"], "rework_rate": s["rework_rate"],
                 "rework_review_rate": s["rework_review_rate"],
                 "rework_acceptance_rate": s["rework_acceptance_rate"],
+                "first_pass": s["first_pass"],
                 "review_rounds": s["review_rounds"],
                 "tests_at_start": counter.at(x)[0], "tests_at_end": counter.at(y)[0],
                 "partial": x < dates[0] or y > dates[-1],
             }
         ev_out.append({"name": name, "date": d.strftime("%Y-%m-%d"), "source": source,
                        "before": side["before"], "after": side["after"]})
+    for name, vers in merged_events:
+        warn("events-merged", "%s: kit versions %s were installed less than %d days apart; one "
+             "before/after row stands for all of them." % (name, ", ".join(vers), merge_days))
     if ev_out:
         warn("correlation", "Before/after windows show correlation, not causation: phase, models "
              "and team change in the same weeks.")
