@@ -45,7 +45,7 @@ import subprocess
 import sys
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CAPABILITIES = ["spec", "context", "docs", "ui_verify", "api_verify"]
+CAPABILITIES = ["spec", "context", "docs", "ui_verify", "api_verify", "sca"]
 MARK_BEGIN = "<!-- teamwright:tools:begin -->"
 MARK_END = "<!-- teamwright:tools:end -->"
 PER_AREA = ("developer.md", "test-writer.md")
@@ -223,6 +223,17 @@ def load_config(path):
                     re.compile(x)
                 except re.error as e:
                     errors.append("test_runner_patterns: %r is not a valid regular expression: %s" % (x, e))
+    sec = cfg.get("security")
+    if sec is not None:
+        if not isinstance(sec, dict) or any(k not in ("threshold", "sca_command", "sca_format") for k in sec):
+            errors.append("security: known keys are threshold, sca_command, sca_format")
+        else:
+            if "threshold" in sec and str(sec["threshold"]).lower() not in _config.SEVERITIES:
+                errors.append("security.threshold must be one of %s" % " | ".join(_config.SEVERITIES))
+            if "sca_format" in sec and sec["sca_format"] not in _config.SCA_FORMATS:
+                errors.append("security.sca_format must be one of %s" % " | ".join(_config.SCA_FORMATS))
+            if "sca_command" in sec and "{dir}" not in str(sec["sca_command"]):
+                errors.append("security.sca_command needs {dir}: the directory holding the lockfiles")
     rp = cfg.get("risky_paths")
     if rp is not None:
         if not isinstance(rp, dict) or any(k not in _config.RISKY_KINDS for k in rp) or \

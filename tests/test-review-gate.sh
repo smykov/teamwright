@@ -461,4 +461,26 @@ printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\n' > "$Q/.teamwrigh
 out="$(qrev T-50 APPROVE)"
 case "$out" in *'"permissionDecision"'*) bad "gate-first: the Rollback rule only warns" "$out";; *ESCALATE*) ok "gate-first: the Rollback rule only warns";; *) bad "gate-first: the Rollback rule only warns" "$out";; esac
 
+# ---- APPROVE needs the dependency audit of the task (#57) ----
+R="$TMP/sec"; mkdir -p "$R/docs/tasks" "$R/scripts" "$R/.teamwright" "$R/web" "$TMP/secbin"
+cp -R "$HOOKS" "$R/scripts/hooks"; cp "$KIT/template/scripts/tw-sec" "$R/scripts/"
+git -C "$R" init -q -b main .
+printf 'version: 1\nmode: enforce\ntools:\n  sca: custom\nsecurity:\n  sca_command: "cat {dir}/web/package-lock.json; true"\n  sca_format: lines\n' > "$R/.teamwright/config.yml"
+printf '{"dependencies": {"a": "1"}}\n' > "$R/web/package.json"; : > "$R/web/package-lock.json"
+git -C "$R" add -A && git -C "$R" commit -qm "chore: init"
+task_file "$R/docs/tasks/T-60.md" T-60 NEEDS_REVIEW bug full
+printf '{"dependencies": {"a": "1", "b": "1"}}\n' > "$R/web/package.json"; printf 'GHSA-1\t9.1\tnpm:b\n' > "$R/web/package-lock.json"
+git -C "$R" add -A && git -C "$R" commit -qm "feat(web): T-60 add b"
+rrev() { CLAUDE_PROJECT_DIR="$R" run Write "$S" "file_path=$R/docs/tasks/$1.reviews/1.md" "content=$(review_text "$1" "$2")" "${REV[@]}"; }
+expect_deny "a new critical dependency finding: APPROVE refused" "$(rrev T-60 APPROVE)" "GHSA-1"
+expect_allow "REQUEST_CHANGES is fine" "$(rrev T-60 REQUEST_CHANGES)"
+echo "b 2.0" > "$R/web/package-lock.json"; git -C "$R" commit -qam "fix(web): T-60 newer b"
+expect_allow "audit clean: APPROVE passes" "$(rrev T-60 APPROVE)"
+sed -i.bak 's/sca_command: .*/sca_command: "no-such-audit-tool {dir}"/' "$R/.teamwright/config.yml"
+expect_deny "the audit tool missing: APPROVE refused (not a pass)" "$(rrev T-60 APPROVE)" "did not run"
+expect_allow "the audit tool missing: ESCALATE passes" "$(rrev T-60 ESCALATE)"
+printf 'version: 1\nmode: enforce\ntools:\n  sca: none\n' > "$R/.teamwright/config.yml"
+printf '{"dependencies": {"a": "1", "b": "1", "c": "1"}}\n' > "$R/web/package.json"
+expect_deny "tools.sca: none still keeps the lockfile rule" "$(rrev T-60 APPROVE)" "without web/package-lock.json"
+
 finish

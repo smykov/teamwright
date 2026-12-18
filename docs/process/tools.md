@@ -22,6 +22,7 @@ No hook depends on a tool. Gates read task files, review and verify records and 
 | `docs` | Package API lookup for the pinned version before use | [Context7](https://github.com/upstash/context7) (MCP) | `none` — the package's own docs for that version |
 | `ui_verify` | End-to-end UI test runs for `kind: ui` verify records | [Playwright](https://playwright.dev/) (web; + Playwright MCP for exploration) | [Patrol](https://github.com/leancodepl/patrol), [Flutter `integration_test`](https://docs.flutter.dev/testing/integration-tests), [Maestro](https://github.com/mobile-dev-inc/maestro), Espresso / XCUITest (`espresso-xcuitest`), `none` |
 | `api_verify` | API test runs for `kind: api` verify records | `project-runner` — the project's own suite (Jest + supertest, pytest + httpx, …) | — |
+| `sca` | Dependency audit of a task (`scripts/tw-sec`, the review gate): new known-vulnerable or malicious packages | [OSV-Scanner](https://github.com/google/osv-scanner) | any tool through `security.sca_command`; `none` — the lockfile rule only |
 
 ## How a tool reaches the agents
 

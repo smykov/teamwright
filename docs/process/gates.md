@@ -323,6 +323,13 @@ rca_task: T-050             # required with REJECT_RECURRENCE
    reads, or a renamed API field, passes them all. A machine check of breaking changes
    (`oasdiff breaking`, `buf breaking`) is the project's gate command, not the kit's. No
    `scripts/tw-gate`, a failure or a timeout: nothing is checked (fail open).
+9. **An `APPROVE` the dependency audit refuses.** The gate runs `scripts/tw-sec --for-task
+   <ID>` ([Dependency audit](#dependency-audit-tw-sec)): exit 1 (a new finding at or above
+   `security.threshold`, or a manifest whose dependencies changed without its lockfile)
+   refuses `APPROVE` with the findings; exit 3 (the configured tool is not installed)
+   refuses it too — an audit that did not run is not a pass, the reviewer writes
+   `ESCALATE`. A task that changes no manifest or lockfile is not audited. No
+   `scripts/tw-sec`, exit 2 or a timeout (`TW_SEC_GATE_TIMEOUT`, 45 s): not checked.
 
 **Human review.** A person reviewing outside Claude Code writes the record with
 `reviewer: human:<name>` and commits it. The gate accepts that record only when no agent
@@ -623,6 +630,39 @@ checked (*Gate stamps*).
 The kit installs no CI workflow. `--no-verify` skips the hook, so a project that wants a
 backstop adds the scan to its own CI, for example a `make scan` target that runs
 `gitleaks git --config .gitleaks.toml --redact .` over the full history.
+
+## Dependency audit (tw-sec)
+
+`scripts/tw-sec`, `scripts/hooks/_deps.py`, the pre-commit hook, the review gate · T3
+
+**Incident it prevents.** Agents add packages freely: a hallucinated or misspelled name
+installs whatever is published under it, and a version with a known vulnerability goes in
+unseen. A report-only audit in CI (`|| true`) never blocks anything, and an audit nobody
+has to run is not run: only a gate is.
+
+**Lockfile rule** (pre-commit and `tw-sec`). A manifest (`package.json`, `composer.json`,
+`pyproject.toml`, `Pipfile`, `Cargo.toml`, `go.mod`, `Gemfile`, `pubspec.yaml`, `mix.exs`)
+whose dependencies changed, while none of the lockfiles kept next to it changed, is
+refused. A manifest edit that leaves the dependencies alone (a script, the version) passes;
+a directory that keeps no lockfile is not checked.
+
+**Audit.** `tools.sca` names the provider (`osv-scanner`; `none` or unset: the lockfile rule
+only). `scripts/tw-sec --for-task <ID>` copies the manifests and lockfiles as they were
+before the task's first commit and as they are now into throwaway directories, runs the
+tool on both, and counts only the findings that are new: old debt does not block a task.
+No manifest or lockfile changed: nothing new, the tool does not run. Without `--for-task`
+or `--for-diff BASE` every finding counts (a whole-tree audit for CI or the owner). A finding
+at or above `security.threshold` (default `high`) blocks; a known malicious package (`MAL-`)
+is critical; a finding without a severity counts as high. Another tool:
+`security.sca_command` with `{dir}`, and `security.sca_format: lines`.
+
+**Exits:** 0 clean or nothing to audit · 1 a finding · 2 could not run (unknown base, the
+tool failed) · 3 the configured tool is not installed — not a pass. The report:
+`.teamwright/logs/sec/`.
+
+**Limits.** An exception is made today by the owner changing `security.threshold` or
+`tools.sca` in the config; a per-finding exceptions file under the state guard, static
+analysis of the code (SAST) and dependency metrics come next (#57).
 
 ## CLAUDE.md budget
 

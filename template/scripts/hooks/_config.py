@@ -525,6 +525,33 @@ def risky_kind(cfg, path):
     return None
 
 
+# Dependency audit (scripts/tw-sec). `tools.sca` names the provider; `security.sca_command`
+# (with `{dir}`, the directory holding the lockfiles) and `security.sca_format` (osv: the
+# OSV-Scanner JSON; lines: `<id><TAB><severity><TAB><package>` per finding) run any other.
+SCA_PROVIDERS = {
+    "osv-scanner": {"command": "osv-scanner scan source --format json --recursive {dir}", "format": "osv"},
+}
+SEVERITIES = ("low", "medium", "high", "critical")
+SCA_FORMATS = ("osv", "lines")
+
+
+def sca_settings(cfg):
+    """{"provider", "command", "format", "threshold"} or None when the audit is off."""
+    tools = cfg.get("tools") if isinstance(cfg, dict) and isinstance(cfg.get("tools"), dict) else {}
+    sec = cfg.get("security") if isinstance(cfg, dict) and isinstance(cfg.get("security"), dict) else {}
+    name = str(tools.get("sca") or "none").strip()
+    if name == "none":
+        return None
+    base = SCA_PROVIDERS.get(name, {})
+    command = str(sec.get("sca_command") or base.get("command") or "").strip()
+    if not command:
+        return None
+    fmt = str(sec.get("sca_format") or base.get("format") or "lines").strip()
+    th = str(sec.get("threshold") or "high").strip().lower()
+    return {"provider": name, "command": command, "format": fmt if fmt in SCA_FORMATS else "lines",
+            "threshold": th if th in SEVERITIES else "high"}
+
+
 def acceptance_rule(proc):
     """The sentence the installer renders into task-validator.md ({{ACCEPTANCE_RULE}})."""
     n = proc["verify"]["acceptance_rounds"]

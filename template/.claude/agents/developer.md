@@ -105,6 +105,7 @@ Configured by teamwright from `.teamwright/config.yml` (spec=spec-kit, context=s
    - no secrets or user content in logs, errors, fixtures?
    - is this the same class of bug fixed before? → say so; the reviewer will decide on an rca task.
 7. **A migration, an API contract or production config in the change** (`scripts/tw-gate --risky <ID>` lists them): write the task's `## Rollback` section — how to back out, behind which flag, whether data the new version writes survives a rollback — and one line `Compatible: yes | no — <why>`: does the version still running keep working against the change (expand → migrate → contract; no removed or renamed field or column in the release whose code stops using it). The review gate refuses `APPROVE` without it; `Compatible: no` goes to the owner.
+8. **A dependency added, removed or updated:** through the package manager, so the lockfile resolves it; then `scripts/tw-sec --for-task <ID>` — exit 1 (a new known-vulnerable or malicious package, or a manifest without its lockfile) is yours to fix before handing over; exit 3 (the audit tool is missing) goes into your report. The review gate refuses `APPROVE` in both cases.
 
 ## Tests
 

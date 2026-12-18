@@ -228,6 +228,23 @@ def risky_changes(tid):
         return []
     return [tuple(l.split("\t", 1)) for l in p.stdout.splitlines() if "\t" in l]
 
+def sec_audit(tid):
+    """(exit, output) of `scripts/tw-sec --for-task <ID>`; None without the script, on a
+    failure to run (exit 2) or a timeout (fail open, as every hook)."""
+    import subprocess
+    tool = os.path.join(root, "scripts", "tw-sec")
+    if not os.path.isfile(tool):
+        return None
+    try:
+        p = subprocess.run([sys.executable or "python3", tool, "--for-task", tid], cwd=root,
+                           capture_output=True, text=True,
+                           timeout=int(os.environ.get("TW_SEC_GATE_TIMEOUT", "45")))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if p.returncode not in (1, 3):
+        return None if p.returncode != 0 else (0, "")
+    return (p.returncode, (p.stdout + p.stderr).strip()[-1500:])
+
 def changes_in_a_row(recs):
     """REQUEST_CHANGES rounds since the last APPROVE / ESCALATE / REJECT_RECURRENCE:
     the send-backs of the current review run."""
@@ -300,7 +317,7 @@ if m and rel.startswith("docs/tasks/"):
                     "send-back - write APPROVE and keep them in the table. A finding that must "
                     "return the task needs its real severity." % th, "review-gate")
     if verdict == "APPROVE" and hasattr(task, "rollback"):
-        # 7. a task that changes a migration, an API contract or production config: its
+        # 8. a task that changes a migration, an API contract or production config: its
         # failure outlives a revert of the code, so the record says how to back out
         risky = risky_changes(tid)
         if risky:
@@ -319,6 +336,19 @@ if m and rel.startswith("docs/tasks/"):
                         "Rollback section) and changes %s. A breaking change is the owner's "
                         "decision: write verdict ESCALATE with what breaks and for whom." % (tid, what),
                         "review-gate")
+    if verdict == "APPROVE":
+        # 9. the dependency audit of the task: the lockfile rule, and no new finding at or
+        # above security.threshold (scripts/tw-sec; `tools.sca: none` audits nothing)
+        sec = sec_audit(tid)
+        if sec and sec[0] == 1:
+            io.deny("REVIEW GATE: scripts/tw-sec --for-task %s found what blocks the task:\n%s\n"
+                    "Write REQUEST_CHANGES: the developer updates or replaces the package, or "
+                    "commits the lockfile. An exception is the owner's decision." % (tid, sec[1]),
+                    "review-gate")
+        if sec and sec[0] == 3:
+            io.deny("REVIEW GATE: the dependency audit of %s did not run:\n%s\nAn audit that "
+                    "did not run is not a pass. Ask the owner (ESCALATE): install the tool, or "
+                    "set `tools.sca: none`." % (tid, sec[1]), "review-gate")
     prior_rc = changes_in_a_row([rec for r, rec in task.review_rounds(root, tid) if r < n])
     if verdict not in ("ESCALATE", "REJECT_RECURRENCE") and prior_rc >= ESCALATE_AFTER:
         io.deny("REVIEW GATE: %s already has %d review round(s) with REQUEST_CHANGES in a "

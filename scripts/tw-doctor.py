@@ -182,6 +182,16 @@ def tool_checks(project, cfg, scope):
                      "scripts/tw-scan exits 3 in a contour job", "owner-action",
                      "install gitleaks on this machine (https://github.com/gitleaks/gitleaks)",
                      gl or "not on PATH"))
+    kcfg = kit_config()
+    sca = kcfg.sca_settings(cfg) if cfg and hasattr(kcfg, "sca_settings") else None
+    if sca:
+        tool = (sca["command"].split() or [""])[0]
+        found = shutil.which(tool) if tool else None
+        out.append(check("sca-tool", scope, "ok" if found else "missing",
+                         "without %s scripts/tw-sec exits 3 and the review gate refuses APPROVE of a "
+                         "task that changes dependencies (tools.sca: %s)" % (tool, sca["provider"]),
+                         "owner-action", "install %s on this machine, or set `tools.sca: none` in "
+                         ".teamwright/config.yml" % tool, found or "not on PATH"))
     images = sorted({str(a.get("image")) for a in areas_of(cfg) if a.get("runner") == "docker" and a.get("image")})
     if images:
         docker = os.environ.get("TW_DOCKER", "docker")
