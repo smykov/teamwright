@@ -22,7 +22,8 @@
 #    (local-dev defaults: localhost, example, changeme, compose files, *.example) are
 #    reported as notes and do not block. A known token format (private key, cloud or
 #    platform token) is always high unless the line marks it as an example/fake.
-# False positive: put `teamwright:allow-secret` (or `gitleaks:allow`) on the line.
+# False positive: put `gitleaks:allow` on the line - gitleaks and this fallback both honour it.
+# `teamwright:allow-secret` (older lines) works with the fallback and the template's own rules only.
 # Deliberate bypass (human, rare): git commit --no-verify — and say why in review.
 # Before the commit: scripts/tw-scan runs this hook over the working tree.
 # Tests: TEAMWRIGHT_NO_GITLEAKS=1 forces the fallback scanner; --scan-stdin scans
@@ -139,7 +140,7 @@ for f, n, name, cls in high:
     print("pre-commit: possible secret [%s] at %s:%d" % (name, f, n), file=sys.stderr)
 if high:
     print("  Remove it (use env vars / a secret store). False positive: add "
-          "'teamwright:allow-secret' on that line.", file=sys.stderr)
+          "'gitleaks:allow' on that line (gitleaks honours it too).", file=sys.stderr)
     sys.exit(1)
 PY
   python3 -c "$_tw_py"
@@ -169,10 +170,15 @@ done < <(git diff --cached --name-only --diff-filter=ACMR)
 if [ -z "${TEAMWRIGHT_NO_GITLEAKS:-}" ] && command -v gitleaks >/dev/null 2>&1; then
   cfg=()
   [ -f .gitleaks.toml ] && cfg=(--config .gitleaks.toml)
+  gl_rc=0
   if gitleaks help git >/dev/null 2>&1; then
-    gitleaks git --pre-commit --staged --redact --no-banner ${cfg[@]+"${cfg[@]}"} >&2 || fail=1
+    gitleaks git --pre-commit --staged --redact --no-banner ${cfg[@]+"${cfg[@]}"} >&2 || gl_rc=1
   else
-    gitleaks protect --staged --redact --no-banner ${cfg[@]+"${cfg[@]}"} >&2 || fail=1
+    gitleaks protect --staged --redact --no-banner ${cfg[@]+"${cfg[@]}"} >&2 || gl_rc=1
+  fi
+  if [ "$gl_rc" = 1 ]; then
+    fail=1
+    echo "pre-commit: gitleaks found a possible secret (above). Remove it (env vars / a secret store); a false positive: add 'gitleaks:allow' on that line ('teamwright:allow-secret' is not seen by gitleaks' own rules)." >&2
   fi
 elif command -v python3 >/dev/null 2>&1; then
   git diff --cached --unified=0 --no-color --no-ext-diff --diff-filter=ACMR | scan_diff || fail=1

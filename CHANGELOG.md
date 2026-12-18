@@ -2,6 +2,19 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.28.1] - 2026-12-18
+
+### Fixed
+- **The kit's own files failed the kit's pre-commit with gitleaks** (#74). `generic-secret-assignment` in `.gitleaks.toml` took a call for a value (`"tokens": token_total(tok)` in `scripts/metrics/tw-metrics`); a value that is a call is no longer a finding of that rule.
+- **One marker for both engines.** `gitleaks:allow` is the documented marker: gitleaks honours it for every rule and version, and so does the built-in scanner. `teamwright:allow-secret` keeps working with the built-in scanner and the template's two own rules, but gitleaks' built-in rules never saw it — the docs, the adopt skill and the refusal messages said otherwise. A gitleaks refusal now names the marker.
+- **`tw-install.py scan` agrees with the hook.** With gitleaks installed it runs gitleaks too, with the project's `.gitleaks.toml` (else the kit's); before, it used the built-in rules only and could say clean while the first commit was refused. `TEAMWRIGHT_NO_GITLEAKS=1`: the built-in rules only.
+- `tests/test-gitleaks-config.sh` runs the whole template and the reported adoption commit through a real gitleaks; the kit's CI runs it in the job that installs gitleaks (`make test` runs it only where gitleaks is installed).
+- The kit's CI pins gitleaks 8.30.1 (was 8.21.2, which did not reproduce #74 and which two gitleaks checks of `tests/test-pre-commit.sh` were not written for); that job now runs those checks too. The kit's own `.gitleaks.toml` allowlists one historic commit (0.3.1: a variable name in a comment of the pre-commit hook).
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- Lines marked `teamwright:allow-secret` that gitleaks still refuses: change the marker to `gitleaks:allow`.
+
 ## [0.28.0] - 2026-12-18
 
 ### Added

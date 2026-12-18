@@ -48,8 +48,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      GITLEAKS_VERSION: "8.21.2"
-      GITLEAKS_SHA256: "5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba"
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -62,6 +62,8 @@ jobs:
           tar -xzf gitleaks.tgz gitleaks && sudo mv gitleaks /usr/local/bin/ && rm gitleaks.tgz
       - name: Scan the kit repository
         run: make scan
+      - name: The shipped gitleaks config against the kit's own files (#74), and the hook's gitleaks checks
+        run: bash tests/test-gitleaks-config.sh && bash tests/test-pre-commit.sh
       # The kit is public; the projects it is tried on are not. PRIVATE_NAMES_RE (a repository
       # secret, so the list itself stays private) must not appear in the tree or in the recent
       # commit messages - a squash merge copies the branch's commit bodies into main.

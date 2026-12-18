@@ -11,3 +11,8 @@ description = "Synthetic secrets in the kit's regression tests and scanner rules
 paths = [
   '''^tests/''',
 ]
+# 0.3.1 documented a plain variable name (`password = new_password`) in a comment of
+# template/scripts/hooks/pre-commit; the line carries `gitleaks:allow` since. History only.
+commits = [
+  "cf0c32d498bc1252153ef2c6b6ceff382ac47dd2",
+]
