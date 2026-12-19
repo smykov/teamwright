@@ -94,6 +94,8 @@ Ask once: **start these N tasks?** — "yes" / "only the Issues, no label" / "ch
 
 ## 4. Start, on the owner's "yes"
 
+**Sprint budget** — `settings.sprints.max` (`tw-next.py --json`; 0 = none, 2 with `profile: fast`): when `docs/sprints/` already holds that many sprint files and the first release is not out, do not form another on a plain "yes". Say so, list what the next sprint would hold, and propose which tasks move after the release instead; one more sprint is the owner's explicit decision, recorded in its decision row.
+
 Warnings about unpushed commits are settled first: the queue works from the remote's default branch. Push only on the owner's "yes".
 
 ```

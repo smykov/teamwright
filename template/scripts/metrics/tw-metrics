@@ -482,6 +482,37 @@ def acceptance_rule_changes(repo, rev):
     return [dt.datetime.fromisoformat(x.strip()).astimezone(UTC) for x in out.split() if x.strip()]
 
 
+def profile_changes(repo, rev):
+    """Dates of commits that changed process.profile in the config (standard <-> fast): the
+    first one that sets a profile counts too, from the implicit standard."""
+    out = git(repo, "log", "--reverse", "-G", r"^[[:space:]]*profile:", "--format=%H%x1f%aI", rev, "--",
+              ".teamwright/config.yml") or ""
+    res, last = [], "standard"
+    for line in out.splitlines():
+        sha, _, date = line.partition("\x1f")
+        prof = profile_of(git(repo, "show", "%s:.teamwright/config.yml" % sha) or "")
+        if prof != last:
+            res.append((dt.datetime.fromisoformat(date.strip()).astimezone(UTC), prof))
+            last = prof
+    return res
+
+
+def profile_of(text):
+    """`process.profile` of a config text (a tiny reader: `profile:` two spaces under `process:`)."""
+    block = False
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        ind = len(line) - len(line.lstrip())
+        if ind == 0:
+            block = line.split(":")[0].strip() == "process"
+            continue
+        k, _, v = line.strip().partition(":")
+        if block and ind == 2 and k == "profile":
+            return v.split("#")[0].strip().strip("'\"") or "standard"
+    return "standard"
+
+
 def first_added(repo, rev, paths):
     out = git(repo, "log", "--diff-filter=A", "--format=%aI", rev, "--", *paths) or ""
     ds = [dt.datetime.fromisoformat(x.strip()).astimezone(UTC) for x in out.split() if x.strip()]
@@ -1245,6 +1276,9 @@ def main(argv=None):
         # another model runs the stages: rework, escalations and cost before and after (#78)
         for d in llm_provider_changes(top, ns.rev):
             found.append(("model-provider", d, "auto"))
+        # a process profile sets several defaults at once (review threshold, rounds, budgets)
+        for d, prof in profile_changes(top, ns.rev):
+            found.append(("profile-" + prof, d, "auto"))
         # kit versions released days apart get one row: their windows are nearly the same
         groups = []
         for d, ver in kit_versions(top, ns.rev)[-10:]:

@@ -905,6 +905,25 @@ grep -q "{{REVIEW_BLOCKING}}\|{{BATCH_" "$PS/AGENTS.md" "$PS/.claude/agents/code
   && bad "no settings placeholder left unresolved" || ok "no settings placeholder left unresolved"
 grep -q "^process:" "$PS/.teamwright/config.yml" && ok "settings written to config.yml" || bad "settings written to config.yml"
 has "AGENTS.md renders the parallel setting" "$PS/AGENTS.md" "tasks in parallel worktrees: **1**"
+cp "$TMP/ps.yml" "$TMP/ps-fast.yml"
+printf 'process:\n  profile: fast\n' >> "$TMP/ps-fast.yml"
+tw apply --project "$PS" --config "$TMP/ps-fast.yml" > "$TMP/out" 2>&1
+expect_rc "process.profile fast applies" 0 "$?"
+has "profile fast: the reviewer blocks from high" "$PS/.claude/agents/code-reviewer.md" "Blocking threshold: high"
+cp "$TMP/ps.yml" "$TMP/ps-fast2.yml"
+printf 'process:\n  profile: fast\n  review:\n    blocking: medium\n' >> "$TMP/ps-fast2.yml"
+tw apply --project "$PS" --config "$TMP/ps-fast2.yml" > "$TMP/out" 2>&1
+has "a key set in the config wins over the profile" "$PS/.claude/agents/code-reviewer.md" "Blocking threshold: medium"
+cp "$TMP/ps.yml" "$TMP/ps-prof-bad.yml"
+printf 'process:\n  profile: quick\n  requirements:\n    max_rounds: 0\n    max_fr: 999\n  sprints:\n    max: x\n  gate:\n    budget_seconds: 99999\n' >> "$TMP/ps-prof-bad.yml"
+tw plan --project "$PS" --config "$TMP/ps-prof-bad.yml" > "$TMP/out" 2>&1
+expect_rc "a bad profile and bad budgets: plan fails" 1 "$?"
+has "profile values named" "$TMP/out" "process.profile must be one of standard, fast"
+has "max_rounds range named" "$TMP/out" "process.requirements.max_rounds must be 1..5"
+has "max_fr range named" "$TMP/out" "process.requirements.max_fr must be 0..200"
+has "sprints.max range named" "$TMP/out" "process.sprints.max must be 0..50"
+has "budget range named" "$TMP/out" "process.gate.budget_seconds must be 0..7200"
+tw apply --project "$PS" --config "$TMP/ps-next.yml" > "$TMP/out" 2>&1
 [ -x "$PS/scripts/tw-req" ] && ok "scripts/tw-req installed executable" || bad "scripts/tw-req installed executable"
 awk '{print} /^  - name: backend$/{print "    ci_workflow: \"\""}' "$TMP/ps.yml" > "$TMP/ps-ci.yml"
 tw plan --project "$PS" --config "$TMP/ps-ci.yml" > "$TMP/out" 2>&1

@@ -253,6 +253,10 @@ expect_rc "P2-only pass goes to max_tasks 3" "start" \
   "$(jp --pass T-2,T-9 | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["action"] if d["task"]=="T-3" else "x"+str(d["task"]))')" 
 expect_rc "settings are reported" "medium?low 3" \
   "$(field '["settings"]' | python3 -c 'import ast,sys; d=ast.literal_eval(sys.stdin.read()); print("medium?"+d["review"]["blocking"], d["batch"]["max_tasks"])')"
+printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\nprocess:\n  profile: fast\n' > .teamwright/config.yml
+expect_rc "profile fast reaches the settings: threshold, rounds, FR, sprints, budget, what it set" \
+  "fast high 1 8 2 300 review.blocking" \
+  "$(j | python3 -c 'import json,sys; d=json.load(sys.stdin)["settings"]; print(d["profile"], d["review"]["blocking"], d["requirements"]["max_rounds"], d["requirements"]["max_fr"], d["sprints"]["max"], d["gate"]["budget_seconds"], d["from_profile"][0])')"
 
 expect_rc "recommended settings carry a model per stage" "opus sonnet opus opus opus" \
   "$(j | python3 -c 'import json,sys; m=json.load(sys.stdin)["recommended"]["models"]; print(*[m[s] for s in ("analyze","red-tests","implement","review","verify")])')"

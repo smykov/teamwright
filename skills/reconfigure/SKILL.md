@@ -8,7 +8,7 @@ allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-install.py" invent
 
 # /teamwright:reconfigure — swap a tool, keep the process
 
-Arguments: `$ARGUMENTS` (e.g. `ui_verify patrol`; empty → ask).
+Arguments: `$ARGUMENTS` (e.g. `ui_verify patrol`; empty → ask). The process profile and the other `process:` keys are not tools: `/teamwright:settings profile fast`.
 
 Installer: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-install.py" <inventory|plan|apply> [--config FILE] [--dry-run] [--json]`. Adapters: `${CLAUDE_PLUGIN_ROOT}/providers/<capability>/<provider>.md`.
 

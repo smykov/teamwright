@@ -158,8 +158,9 @@ def _flat(d, prefix=""):
 def settings_checks(cfg, kc):
     """Keys left at their default whose recommended value differs: one owner decision each."""
     proc = kc.process_of(cfg)
-    explicit = set(proc.get("explicit") or ())
-    eff = dict(_flat({k: v for k, v in proc.items() if k != "explicit"}))
+    # a key the profile set counts as chosen: the profile is the owner's choice
+    explicit = set(proc.get("explicit") or ()) | set(proc.get("from_profile") or ())
+    eff = dict(_flat({k: v for k, v in proc.items() if k not in ("explicit", "from_profile")}))
     out = []
     for key, rec in _flat(getattr(kc, "PROCESS_RECOMMENDED", {})):
         if key.startswith("stages."):
@@ -221,6 +222,48 @@ def tool_checks(project, cfg, scope):
     return out
 
 
+GATE_RUNS_KEPT = 5   # the last real (not cached) runs per area the median is taken over
+
+
+def gate_budget_check(project, cfg, kc):
+    """process.gate.budget_seconds against the gate runs scripts/tw-gate logged
+    (<logs>/gate/runs.jsonl): the median of each area's last real runs; None when off."""
+    proc = kc.process_of(cfg) if kc is not None and hasattr(kc, "process_of") else {}
+    budget = int(((proc.get("gate") or {}).get("budget_seconds")) or 0)
+    if budget <= 0:
+        return None
+    logs = os.environ.get("TEAMWRIGHT_LOG_DIR") or os.path.join(project, ".teamwright", "logs")
+    runs = {}
+    try:
+        with open(os.path.join(logs, "gate", "runs.jsonl"), encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and not r.get("cached") and isinstance(r.get("duration_s"), int):
+                    runs.setdefault(str(r.get("area") or "?"), []).append(r)
+    except OSError:
+        pass
+    why = ("a gate over budget_seconds (%ds) is the wait every handover pays; the full run stays in CI" % budget)
+    if not runs:
+        return check("gate-budget", "repo", "unknown", why, "owner-decision",
+                     "run scripts/tw-gate once per area, then check again", "no gate run logged yet")
+    med = {}
+    for area, rs in runs.items():
+        d = sorted(r["duration_s"] for r in rs[-GATE_RUNS_KEPT:])
+        med[area] = (d[len(d) // 2], rs[-1].get("command") or "")
+    over = sorted(((v[0], a, v[1]) for a, v in med.items() if v[0] > budget), reverse=True)
+    summary = ", ".join("%s %ds" % (a, v[0]) for a, v in sorted(med.items()))
+    if not over:
+        return check("gate-budget", "repo", "ok", why, "owner-decision", "", summary)
+    secs, area, cmd = over[0]
+    return check("gate-budget", "repo", "warn", why, "owner-decision",
+                 "make the slowest gate faster (`%s`, area %s, median %ds of its last runs): split it, run "
+                 "only what the change touches, move the slow suites to CI; or raise process.gate.budget_seconds"
+                 % (cmd, area, secs), summary)
+
+
 def repo_checks(project, cfg, kc, since, cfg_ok=True):
     out = []
     outside = kc.mcp_outside_allow(project, cfg) if kc is not None and hasattr(kc, "mcp_outside_allow") else None
@@ -252,6 +295,9 @@ def repo_checks(project, cfg, kc, since, cfg_ok=True):
                      "agent", "bash scripts/install-hooks.sh", "core.hooksPath=%s" % (hooks or "unset")))
     if cfg_ok:
         out += settings_checks(cfg, kc)
+        gb = gate_budget_check(project, cfg, kc)
+        if gb:
+            out.append(gb)
     out += tool_checks(project, cfg, "repo")
     seen = {}
     for ver, item in (manual_steps(since, kit) if since else []):

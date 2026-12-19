@@ -70,6 +70,8 @@ language: en                   # language of generated project docs
 # sensitive_paths: [.env, .env.*, "*.pem", "*.key", "dumps/**", "secrets/**"]  # agents may not read these (default list; [] = off; docs/ai-policy.md)
 # mcp_allow: [serena]          # MCP servers allowed in .mcp.json; others are reported at session start and by the doctor
 process:                       # parameters of the fixed pipeline; absent keys = defaults (/teamwright:settings)
+  # profile: fast              # standard | fast: a set of defaults for the keys below (fast: review high, 1 roast
+                               #   round, 8 FR, 2 sprints, 300 s gate budget); a key set here still wins
   review:
     blocking: medium           # low | medium | high: from which severity a finding returns the task
   batch:
@@ -101,3 +103,10 @@ process:                       # parameters of the fixed pipeline; absent keys =
   verify:                      # acceptance (task-validator); absent = no limits
     acceptance_rounds: 0       # 0 = no limit | 1..5: a FAIL needs a behaviour defect; after N FAILs only PASS or NEEDS_OWNER
     mutant_catalog_max: 0      # 0 = no limit | 1..500: entries in a task's mutant catalog (tw-mutants warns above)
+  requirements:
+    max_rounds: 2              # roast rounds of /teamwright:requirements without a Blocker (1..5)
+    max_fr: 0                  # 0 = no limit | 1..200: functional requirements of the first release
+  sprints:
+    max: 0                     # 0 = no limit | 1..50: sprints before the first release
+  gate:
+    budget_seconds: 0          # 0 = off | 1..7200: an area's gate time the doctor's gate-budget check allows

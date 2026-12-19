@@ -41,6 +41,19 @@ expect_rc "git hooks on" "ok" "$(st git-hooks)"
 expect_rc "a setting left below its recommended value is an owner decision" "warn owner-decision" \
   "$(st setting:models.implement) $(field setting:models.implement class)"
 expect_rc "a recommended value the config sets is not listed" "" "$(st setting:models.analyze)"
+expect_rc "standard profile: no gate-budget check" "" "$(st gate-budget)"
+cp .teamwright/config.yml "$TMP/doctor-prof.keep"
+python3 -c "import sys; p='.teamwright/config.yml'; t=open(p).read(); t=t.replace('process:\n', 'process:\n  profile: fast\n', 1) if 'process:\n' in t else t + 'process:\n  profile: fast\n'; open(p, 'w').write(t)"
+expect_rc "profile fast: review.blocking it set is not an open recommendation" "" "$(st setting:review.blocking)"
+expect_rc "profile fast, no gate run logged: unknown" "unknown" "$(st gate-budget)"
+mkdir -p .teamwright/logs/gate
+for d in 40 50 60; do printf '{"area": "app", "duration_s": %d, "cached": false, "command": "make check"}\n' $d; done > .teamwright/logs/gate/runs.jsonl
+printf '{"area": "app", "duration_s": 900, "cached": true, "command": "make check"}\n' >> .teamwright/logs/gate/runs.jsonl
+expect_rc "gate within budget (cached answers not counted): ok" "ok" "$(st gate-budget)"
+for d in 400 500 600; do printf '{"area": "web", "duration_s": %d, "cached": false, "command": "npm run gate"}\n' $d; done >> .teamwright/logs/gate/runs.jsonl
+expect_rc "an area over the 300 s budget: warn" "warn" "$(st gate-budget)"
+case "$(field gate-budget fix)" in *"npm run gate"*"area web, median 500s"*) ok "the fix names the slowest gate and its median";; *) bad "fix names the slowest gate" "$(field gate-budget fix)";; esac
+rm -rf .teamwright/logs/gate; cp "$TMP/doctor-prof.keep" .teamwright/config.yml
 expect_rc "the manual steps after the project's kit, not those of its own version" "True False" \
   "$(python3 "$D" --project . --json | python3 -c "import json,sys; ids=[c['id'] for c in json.load(sys.stdin)['checks']]; print(any(i.startswith('manual:0.17.0:') for i in ids), any(i.startswith('manual:0.16.2:') for i in ids))")"
 expect_rc "--since moves the start" "False" \

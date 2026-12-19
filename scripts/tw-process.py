@@ -74,10 +74,10 @@ def settings_history(project):
             proc = _config.process_of(_config.parse_yaml(text))
         except ValueError:
             continue
-        key = json.dumps({k: v for k, v in proc.items() if k != "explicit"}, sort_keys=True)
+        eff = {k: v for k, v in proc.items() if k not in ("explicit", "from_profile")}
+        key = json.dumps(eff, sort_keys=True)
         if key != last:
-            out.append({"date": date, "commit": sha[:8],
-                        "settings": {k: v for k, v in proc.items() if k != "explicit"},
+            out.append({"date": date, "commit": sha[:8], "settings": eff,
                         "explicit": proc["explicit"]})
             last = key
     return out
