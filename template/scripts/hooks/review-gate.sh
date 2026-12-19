@@ -296,7 +296,9 @@ if m and rel.startswith("docs/tasks/"):
                 "(rca_task: %r does not point to an existing docs/tasks/<ID>.md with "
                 "`type: rca`). %s" % (rv.get("rca_task", ""), RCA_MSG), "review-gate")
     proc = _config.read_process(os.path.join(root, _config.CONFIG)) if _config and hasattr(_config, "read_process") else None
-    if proc and "review.blocking" in proc["explicit"] and verdict in ("APPROVE", "REQUEST_CHANGES"):
+    # the threshold counts when the owner chose it: in the config, or through a profile
+    chosen = set(proc["explicit"]) | set(proc.get("from_profile") or ()) if proc else set()
+    if proc and "review.blocking" in chosen and verdict in ("APPROVE", "REQUEST_CHANGES"):
         # 6. the verdict must match the findings table under the owner's threshold
         th = proc["review"]["blocking"]
         rows = task.findings(after) if hasattr(task, "findings") else []

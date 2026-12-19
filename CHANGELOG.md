@@ -12,6 +12,7 @@ All notable changes to teamwright, in the [Keep a Changelog](https://keepachange
   - `process.gate.budget_seconds` (0 = off): the doctor's new `gate-budget` check compares the median of each area's last real `scripts/tw-gate` runs with it and names the slowest gate.
 - `/teamwright:metrics`: a change of `process.profile` is an event (`profile-fast`, `profile-standard`), so the snapshot compares before and after.
 - `/teamwright:settings` shows and changes the profile; keys the profile set are no longer listed as open recommendations by the doctor.
+- The review gate checks the verdict against the threshold when the profile sets it too, not only when `review.blocking` is written in the config.
 
 ### What to do by hand
 - `/teamwright:update`, then restart Claude Code.
