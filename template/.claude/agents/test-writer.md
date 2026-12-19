@@ -86,6 +86,7 @@ Configured by teamwright from `.teamwright/config.yml` (spec=spec-kit, context=s
 
 ## Rules
 
+- {{PROFILE_RULE_TESTS}}
 - **One red test per guarantee.** Map DoD item → test name; nothing unmapped.
 - **Bug / rca:** the test reproduces the defect exactly (the input that broke) and fails before the fix.
 - **Test the invariant, not the known cases.** Prefer a property ("no log field contains the canary") over enumerating known bad forms.

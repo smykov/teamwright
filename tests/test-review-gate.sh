@@ -23,7 +23,8 @@ review_text() {  # review_text ID VERDICT [RCA] [REVIEWER]
 write_review() {
   local id="$1" n="$2" verdict="$3"; shift 3
   local content out
-  content="$(review_text "$id" "$verdict")"
+  content="$(review_text "$id" "$verdict")${RV_EXTRA:+
+$RV_EXTRA}"
   out="$(run Write "$S" "file_path=$(rd "$id")/$n.md" "content=$content" "$@")"
   if [ -z "$out" ]; then mkdir -p "$(rd "$id")"; printf '%s\n' "$content" > "$(rd "$id")/$n.md"; landed "$(rd "$id")/$n.md" "$@"; fi
   printf '%s' "$out"
@@ -123,7 +124,9 @@ out="$(to_cc T-2)"; expect_deny "after 2 rounds of changes the message demands e
 out="$(write_review T-2 3 REQUEST_CHANGES "${REV[@]}")"
 expect_deny "third REQUEST_CHANGES is denied (escalate instead)" "$out" "ESCALATE"
 out="$(write_review T-2 3 ESCALATE "${REV[@]}")"
-expect_allow "ESCALATE after two rounds is allowed" "$out"
+expect_deny "ESCALATE after two rounds without the owner's choice line is denied" "$out" "Owner choice"
+out="$(RV_EXTRA='**Owner choice**: fix | cut scope | ship as is — cut scope: the export is not in release 1' write_review T-2 3 ESCALATE "${REV[@]}")"
+expect_allow "ESCALATE after two rounds with the owner's choice is allowed" "$out"
 out="$(to_cc T-2)"; expect_deny "ESCALATE is not an approval" "$out" "not APPROVE"
 expect_deny "after ESCALATE the message names the owner decision" "$out" "owner decides"
 
@@ -217,6 +220,16 @@ expect_deny "profile fast: its high threshold is enforced (APPROVE with a High d
 out="$(wr T-40 1 REQUEST_CHANGES "Medium|docs-drift")"
 expect_deny "profile fast: a Medium alone is a follow-up, not a send-back" "$out" "follow-ups"
 printf 'version: 1\nprocess:\n  review:\n    blocking: high\n' > "$P/.teamwright/config.yml"
+# ship as is: a finding the owner accepted after an escalation (decisions.md row for the task)
+mkdir -p "$P/docs"; printf '| # | Date | Task | Question | Was | Decided | Why | Proposed by | Decided by |\n|---|---|---|---|---|---|---|---|---|\n| 4 | 2026-12-19 | T-40 | export | fix / cut / ship | **ship as is** | release first | agent | owner |\n| 5 | 2026-12-19 | T-99 | other | - | **ship** | - | agent | owner |\n' > "$P/docs/decisions.md"
+rv_acc() { printf -- '---\ntask: T-40\nround: 1\nreviewer: code-reviewer\nverdict: APPROVE\n---\n\n## Findings\n\n| # | Severity | Category | Where | Finding | Required change |\n|---|---|---|---|---|---|\n| 1 | %s | %s | a.py:1 | x | %s |\n' "$1" "$2" "$3"; }
+wacc() { run Write "$S" "file_path=$(rd T-40)/1.md" "content=$(rv_acc "$@")" "${REV[@]}"; }
+expect_allow "a High the owner accepted for this task (decisions.md #4) does not block" "$(wacc High correctness 'accepted: decisions.md #4')"
+expect_deny "a decision row of another task does not accept it" "$(wacc High correctness 'accepted: decisions.md #5')" "blocking finding"
+expect_deny "a missing decision row does not accept it" "$(wacc High correctness 'accepted: decisions.md #9')" "blocking finding"
+expect_deny "an always-blocking category cannot be shipped as is" "$(wacc High security 'accepted: decisions.md #4')" "blocking finding"
+expect_deny "a Critical cannot be shipped as is" "$(wacc Critical correctness 'accepted: decisions.md #4')" "blocking finding"
+rm -f "$P/docs/decisions.md"
 out="$(wr T-40 1 APPROVE "Minor|correctness")"
 expect_deny "an unknown severity is refused" "$out" "Severity Critical"
 # the findings table is read wherever the reviewer put it, not only under `## Findings`

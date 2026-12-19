@@ -342,6 +342,9 @@ _FU_OPEN = re.compile(r"^- \[ \]\s+(.+?)\s*$")
 _FU_LINK = re.compile(r"\s*(?:\u2192|->)\s*[A-Za-z][\w.-]*-\d+\s*$")
 _FU_MUTANT = re.compile(r"^\S+\s+v\d+\s+mutant\b|\bmutant\b", re.I)
 _FU_SEVERITY = re.compile(r"\b(critical|high|medium|low)\b", re.I)
+# `[post-release]` at the end of a line: the item waits for after the first release
+# (scripts/tw-post-release lists them); adding or dropping the mark is the same line
+_FU_POST = re.compile(r"\s*\[post-release\]\s*$", re.I)
 
 
 def follow_up_items(repo, rev):
@@ -361,7 +364,10 @@ def follow_up_items(repo, rev):
             it = live.pop(k, None)
             if it:
                 it["closed"] = date
-        for k, text in added.items():
+        for k, (text, post) in added.items():
+            if k in live and k in removed:
+                live[k]["post_release"] = post   # the same line, marked or unmarked
+                continue
             if k in live or k in removed:
                 continue
             head = text.split(":", 1)[0]
@@ -369,7 +375,7 @@ def follow_up_items(repo, rev):
             sev = None if mut else _FU_SEVERITY.search(head)
             it = {"opened": date, "closed": None,
                   "origin": "mutant" if mut else ("review" if sev else "other"),
-                  "severity": sev.group(1).capitalize() if sev else None}
+                  "severity": sev.group(1).capitalize() if sev else None, "post_release": post}
             live[k] = it
             items.append(it)
 
@@ -386,10 +392,11 @@ def follow_up_items(repo, rev):
         elif line and line[0] in "+-" and not line.startswith(("+++", "---")):
             m = _FU_OPEN.match(line[1:].strip())
             if m and fname:
-                text = _FU_LINK.sub("", m.group(1))
+                raw = _FU_LINK.sub("", m.group(1))
+                text = _FU_POST.sub("", _FU_LINK.sub("", _FU_POST.sub("", raw)))
                 key = (fname, text)
                 if line[0] == "+":
-                    added[key] = text
+                    added[key] = (text, bool(_FU_POST.search(m.group(1)) or _FU_POST.search(raw)))
                 else:
                     removed.add(key)
     if date:
@@ -407,6 +414,7 @@ def follow_up_window(items, a, b, tasks_done):
     still = [i for i in items if i["opened"] < b and not (i["closed"] and i["closed"] < b)]
     return {"opened": len(opened), "closed": len(closed), "open_end": len(still),
             "open_medium_plus_end": sum(1 for i in still if i["severity"] in ("Medium", "High", "Critical")),
+            "open_post_release_end": sum(1 for i in still if i.get("post_release")),
             "open_age_days": dist(round((b - i["opened"]).total_seconds() / 86400.0, 1) for i in still),
             "by_origin": {k: sum(1 for i in opened if i["origin"] == k) for k in ("mutant", "review", "other")},
             "per_done_task": round(len(opened) / tasks_done, 2) if tasks_done else None}
@@ -944,7 +952,8 @@ def render_md(rep, max_weeks):
         rows += [("Follow-ups opened / closed", "%d / %d (mutant %d, review %d, other %d)" % (
                      fu["opened"], fu["closed"], fu["by_origin"]["mutant"], fu["by_origin"]["review"],
                      fu["by_origin"]["other"])),
-                 ("Follow-ups open at the end (Medium and above)", "%d (%d)" % (fu["open_end"], fu["open_medium_plus_end"])),
+                 ("Follow-ups open at the end (Medium and above; marked post-release)", "%d (%d; %d)" % (
+                     fu["open_end"], fu["open_medium_plus_end"], fu.get("open_post_release_end", 0))),
                  ("Age of open follow-ups, days", fmt_dist(fu["open_age_days"])),
                  ("Follow-ups opened per done task", fmt(fu["per_done_task"]))]
     if s.get("tokens") is not None:

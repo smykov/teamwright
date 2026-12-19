@@ -894,6 +894,7 @@ has "unknown process key named" "$TMP/out" "process.speed: unknown key"
 has "bad threshold named" "$TMP/out" "process.review.blocking must be one of"
 tw apply --project "$PS" --config "$TMP/ps.yml" > "$TMP/out" 2>&1
 has "no settings: AGENTS.md renders the defaults" "$PS/AGENTS.md" "review blocks from **low** findings up"
+has "no profile: the roles say standard" "$PS/.claude/agents/developer.md" "**Process profile: standard**"
 cp "$TMP/ps.yml" "$TMP/ps-next.yml"
 printf 'process:\n  review:\n    blocking: medium\n  batch:\n    max_tasks: 3\n    by_priority:\n      P1: 2\n  autonomy:\n    start: auto\n    continue: true\n' >> "$TMP/ps-next.yml"
 tw apply --project "$PS" --config "$TMP/ps-next.yml" > "$TMP/out" 2>&1
@@ -914,6 +915,11 @@ cp "$TMP/ps.yml" "$TMP/ps-fast2.yml"
 printf 'process:\n  profile: fast\n  review:\n    blocking: medium\n' >> "$TMP/ps-fast2.yml"
 tw apply --project "$PS" --config "$TMP/ps-fast2.yml" > "$TMP/out" 2>&1
 has "a key set in the config wins over the profile" "$PS/.claude/agents/code-reviewer.md" "Blocking threshold: medium"
+has "profile fast: the developer implements only what the analysis lists" "$PS/.claude/agents/developer.md" "Implement only what the analysis lists"
+has "profile fast: the investigator's analysis is cut at 60 lines" "$PS/.claude/agents/problem-investigator.md" "Over 60 lines the orchestrator sends it back"
+has "profile fast: the test-writer keeps the bite check" "$PS/.claude/agents/test-writer.md" "The bite check stays"
+has "profile fast: the reviewer sends findings below the threshold to post-release" "$PS/.claude/agents/code-reviewer.md" "marked \`[post-release]\`"
+grep -rq "{{PROFILE_RULE" "$PS/.claude/agents" && bad "no profile placeholder left unresolved" || ok "no profile placeholder left unresolved"
 cp "$TMP/ps.yml" "$TMP/ps-prof-bad.yml"
 printf 'process:\n  profile: quick\n  requirements:\n    max_rounds: 0\n    max_fr: 999\n  sprints:\n    max: x\n  gate:\n    budget_seconds: 99999\n' >> "$TMP/ps-prof-bad.yml"
 tw plan --project "$PS" --config "$TMP/ps-prof-bad.yml" > "$TMP/out" 2>&1
@@ -925,6 +931,7 @@ has "sprints.max range named" "$TMP/out" "process.sprints.max must be 0..50"
 has "budget range named" "$TMP/out" "process.gate.budget_seconds must be 0..7200"
 tw apply --project "$PS" --config "$TMP/ps-next.yml" > "$TMP/out" 2>&1
 [ -x "$PS/scripts/tw-req" ] && ok "scripts/tw-req installed executable" || bad "scripts/tw-req installed executable"
+[ -x "$PS/scripts/tw-post-release" ] && ok "scripts/tw-post-release installed executable" || bad "scripts/tw-post-release installed executable"
 awk '{print} /^  - name: backend$/{print "    ci_workflow: \"\""}' "$TMP/ps.yml" > "$TMP/ps-ci.yml"
 tw plan --project "$PS" --config "$TMP/ps-ci.yml" > "$TMP/out" 2>&1
 has "empty ci_workflow is refused" "$TMP/out" "ci_workflow must name the CI workflow"

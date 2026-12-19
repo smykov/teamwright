@@ -261,14 +261,14 @@ def is_record(path):
     return bool(RECORD_RE.search(path or ""))
 
 
-def findings(text):
+def findings(text, lines=False):
     """[(severity, category)] from the findings table of a review record: the first table
     with a Severity column (Category optional) under a heading that starts with "Findings"
     at any level, or - when no heading says so - the first such table in the record.
     Reviewers often put the table straight under `### Review round N`; reading only
     `## Findings` saw no findings there, so the blocking-threshold rule refused honest
     send-backs and let an APPROVE with blocking rows through. Rows without a severity
-    are skipped."""
+    are skipped. lines=True: (severity, category, the row's text)."""
     tables, cols, under, current = [], None, False, None
     for line in text.splitlines():
         m = re.match(r"^(#{1,6})\s+(.*)$", line)
@@ -294,7 +294,7 @@ def findings(text):
         sev = cells[cols[0]] if cols[0] < len(cells) else ""
         if sev:
             cat = cells[cols[1]] if cols[1] is not None and cols[1] < len(cells) else ""
-            current.append((sev, cat))
+            current.append((sev, cat, line) if lines else (sev, cat))
     for under, rows in tables:
         if under:
             return rows

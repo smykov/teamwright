@@ -72,6 +72,7 @@ Check each item of `PRINCIPLES.md` tiered T1 or higher against the diff. Always 
 Each finding: severity, category, `file:line`, what is wrong, impact, what to do.
 
 - **Severity:** Critical (violated invariant, security hole, data loss) · High (principle violation, untested failure branch, weakened test, contract mismatch) · Medium (maintainability, missing edge-case test, docs drift) · Low (style).
+- {{PROFILE_RULE_REVIEW}}
 - **Blocking threshold: {{REVIEW_BLOCKING}}** (`process.review.blocking`, set by the owner). A finding **blocks** when its severity is at or above the threshold, when it is Critical, or when its category is `secret-leak`, `security`, `weakened-test`, `done-not-working` or `recurrence` — whatever the threshold. A finding below it does **not** return the task: it stays in the table and is a follow-up (the orchestrator collects follow-ups into one task per sprint). Rate severity honestly: the review gate checks that the verdict matches the table, so a downgraded severity is a visible claim, not a shortcut.
 - **Category** (use these names so findings can be counted): `recurrence` · `allowlist-trap` · `second-path` · `ssot-violation` · `contract-overclaim` · `done-not-working` · `toothless-test` · `weakened-test` · `silent-degradation` · `secret-leak` · `docs-drift` · `scope-creep` · `correctness` · `security` · `maintainability`.
 
@@ -85,6 +86,8 @@ Each finding: severity, category, `file:line`, what is wrong, impact, what to do
 | `ESCALATE` | this is the 3rd round after two `REQUEST_CHANGES` in a row, or the fix needs a decision above the task | `BLOCKED` with `blocked_on: owner decision — <question>` |
 
 No third patch: when the two previous records are `REQUEST_CHANGES`, the only verdicts left are `ESCALATE` and `REJECT_RECURRENCE` — not another send-back, and not `APPROVE` of the third attempt (the review gate refuses both). Use these four verdict strings exactly — the review gate rejects anything else.
+
+**An `ESCALATE` record ends with the owner's choice in one line**, the option you recommend first and why in a clause: `**Owner choice**: fix | cut scope | ship as is — <recommended>: <why>`. *fix*: one more round with the finding as the brief (the owner's decision starts a new count); *cut scope*: what fails leaves the task — the Acceptance line moves to a new task or to a `[post-release]` follow-up, and the rest is reviewed again; *ship as is*: the owner accepts the finding as a recorded risk (`docs/decisions.md`), it stays as a follow-up, and the next review keeps its row with `accepted: decisions.md #<n>` in the Required change cell — the review gate does not count such a row when decision n is the owner's for this task, and always counts a Critical one or one of an always-blocking category.
 
 ## Report — append to the task file before returning
 

@@ -2,6 +2,23 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.31.0] - 2026-12-19
+
+### Added
+- **The fast profile reaches the roles.** One rendered line per role (`{{PROFILE_RULE_*}}`; `standard` keeps a one-line note):
+  - problem-investigator: goal, change, tests, risks; the requirements linked, not restated; over 60 lines `/teamwright:analyze` sends it back once with `cut`.
+  - test-writer: the task's behaviour and its boundaries, no exhaustive sweeps; the bite check stays.
+  - code-reviewer: only blocking findings in detail; the rest go to follow-ups marked `[post-release]`.
+  - developer: only what the analysis lists; anything more is a `[post-release]` line in `docs/tasks/<ID>.follow-ups/dev.md`.
+
+  A role file that still carries the other profile shows up in `tw-process.py` → `render_drift`, as for the other settings.
+- **`scripts/tw-post-release`** builds `docs/post-release.md` from the open follow-up lines marked `[post-release]`, highest severity first; `--check` exits 1 when it is stale. The lines stay the record: `/teamwright:metrics` counts them as before, plus `open_post_release_end`, and marking a line keeps it the same item. `/teamwright:sprint` does not offer marked lines as tasks before the release unless the owner asks.
+- **The owner's choice at an escalation.** The `ESCALATE` record after two send-backs ends with `**Owner choice**: fix | cut scope | ship as is — <recommended>: <why>`; the review gate refuses it without. `/teamwright:review` and `/teamwright:blockers` ask exactly that and say what each answer does.
+- **Ship as is** is checkable: a finding row with `accepted: decisions.md #<n>` is not counted by the review gate when decision n names the task and the owner decided it. A Critical finding, or one of an always-blocking category, is counted anyway. `docs/decisions.md` is not guarded, so an agent could forge such a row: threat model TM-39 (partial).
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.30.0] - 2026-12-19
 
 ### Added

@@ -274,6 +274,8 @@ def load_config(path):
     cfg["autonomy_continue"] = "true" if proc["autonomy"]["continue"] else "false"
     cfg["acceptance_rule"] = _config.acceptance_rule(proc)
     cfg["mutant_catalog_rule"] = _config.mutant_catalog_rule(proc)
+    for role in getattr(_config, "PROFILE_ROLES", ()):
+        cfg["profile_rule_" + role] = _config.profile_rule(proc, role)
     explicit = cfg.get("mode") in MODES
     cfg["mode"] = _config.mode_of(cfg)          # missing -> enforce, as the gates read it
     if not explicit:

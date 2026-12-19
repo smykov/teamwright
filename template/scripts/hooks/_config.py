@@ -807,6 +807,33 @@ def acceptance_rule(proc):
             "gate accepts only `PASS` or `NEEDS_OWNER`." % (n, n))
 
 
+PROFILE_ROLES = ("analyze", "tests", "review", "develop")
+POST_RELEASE = "[post-release]"
+
+
+def profile_rule(proc, role):
+    """The sentence the installer renders into a role file for the process profile
+    ({{PROFILE_RULE_ANALYZE}}, _TESTS, _REVIEW, _DEVELOP). Standard: one line, no change."""
+    prof = proc.get("profile") or "standard"
+    if prof != "fast":
+        return "**Process profile: %s** (`process.profile`)." % prof
+    return "**Process profile: fast** (`process.profile`, set by the owner). " + {
+        "analyze": ("The analysis holds four things: the goal, the change (files and functions), the tests "
+                    "(one per guarantee, the failure branch first) and the risks. Do not restate the "
+                    "requirements or the task: link them. Over 60 lines the orchestrator sends it back with "
+                    "`cut`; a task that needs more is two tasks - say so instead."),
+        "tests": ("Tests cover the task's behaviour and its boundaries, one per guarantee; no exhaustive "
+                  "sweeps over inputs the Acceptance does not name. The bite check stays (`scripts/tw-mutants`): "
+                  "it is what catches a toothless test, and a test that does not bite is still a finding."),
+        "review": ("The record details only blocking findings (at or above the threshold, Critical, or an "
+                   "always-blocking category). A finding below the threshold gets one row and goes to the "
+                   "follow-ups marked `" + POST_RELEASE + "`: it waits for after the first release."),
+        "develop": ("Implement only what the analysis lists. Anything more - a refactor, an extra case, a "
+                    "nicer message - is a line in `docs/tasks/<ID>.follow-ups/dev.md` marked `" + POST_RELEASE +
+                    "` (`- [ ] <ID> dev#<n> Low <category>: <what> (<where>) " + POST_RELEASE + "`), not a commit."),
+    }[role]
+
+
 def mutant_catalog_rule(proc):
     """The sentence rendered into task-validator.md and test-writer.md ({{MUTANT_CATALOG_RULE}})."""
     n = proc["verify"]["mutant_catalog_max"]

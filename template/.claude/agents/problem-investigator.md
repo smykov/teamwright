@@ -102,6 +102,8 @@ Name the level where the class actually lives — one exit, with the evidence fo
 
 ## Output — the analysis block in the task file
 
+{{PROFILE_RULE_ANALYZE}}
+
 Fill `analysis:` in the front matter of `docs/tasks/<id>.md` (keep it short; details go to `## Investigation` in the same file):
 
 ```yaml
