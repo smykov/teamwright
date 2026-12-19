@@ -236,7 +236,14 @@ PROCESS_DEFAULTS = {
     "sprints": {"max": 0},
     # doctor `gate-budget`: the measured gate time an area may take, in seconds; 0 = off
     "gate": {"budget_seconds": 0},
+    # the first release. prep: red-tests and implement wait until every item of docs/day0.md
+    # is done or n/a (release-prep, "day 0"); deadline_days: calendar days from `start` (default:
+    # the first commit) to the first release, shown by status/progress, never a gate; both end
+    # with the tag release/first on the released commit
+    "release": {"prep": False, "deadline_days": 0, "start": None},
 }
+RELEASE_TAG = "release/first"
+MAX_DEADLINE_DAYS = 365
 # Profiles: defaults for a kind of project, never a different pipeline. `fast` is for a first
 # release in days (an MVP): blocking findings only, one roast round, few requirements and
 # sprints, a gate that fits in a few minutes. A product with exact calculations (money,
@@ -244,7 +251,8 @@ PROCESS_DEFAULTS = {
 PROFILES = {
     "standard": {},
     "fast": {"review": {"blocking": "high"}, "requirements": {"max_rounds": 1, "max_fr": 8},
-             "sprints": {"max": 2}, "gate": {"budget_seconds": 300}},
+             "sprints": {"max": 2}, "gate": {"budget_seconds": 300},
+             "release": {"prep": True, "deadline_days": 10}},
 }
 MAX_ROUNDS = 5
 MAX_FR = 200
@@ -327,7 +335,8 @@ def process_errors(cfg):
                "stages": STAGES, "models": STAGES, "router": ("select",),
                "questions": ("closed_patterns",), "flow": ("max_tasks_per_session",),
                "verify": ("acceptance_rounds", "mutant_catalog_max"), "profile": None,
-               "requirements": ("max_rounds", "max_fr"), "sprints": ("max",), "gate": ("budget_seconds",)}
+               "requirements": ("max_rounds", "max_fr"), "sprints": ("max",), "gate": ("budget_seconds",),
+               "release": ("prep", "deadline_days", "start")}
     for k, v in p.items():
         if k not in allowed:
             errs.append("process.%s: unknown key (known: %s)" % (k, ", ".join(allowed)))
@@ -402,6 +411,13 @@ def process_errors(cfg):
         d = p.get(blk) if isinstance(p.get(blk), dict) else {}
         if key in d and not _in_range(d[key], lo, hi):
             errs.append("process.%s.%s must be %d..%d%s" % (blk, key, lo, hi, what))
+    rl = p.get("release") if isinstance(p.get("release"), dict) else {}
+    if "prep" in rl and str(rl["prep"]).strip().lower() not in ("true", "false", "yes", "no"):
+        errs.append("process.release.prep must be true or false")
+    if "deadline_days" in rl and not _in_range(rl["deadline_days"], 0, MAX_DEADLINE_DAYS):
+        errs.append("process.release.deadline_days must be 0..%d (0 = no deadline)" % MAX_DEADLINE_DAYS)
+    if "start" in rl and not re.match(r"^\d{4}-\d{2}-\d{2}$", str(rl["start"]).strip()):
+        errs.append("process.release.start must be a date, YYYY-MM-DD")
     qs = p.get("questions") if isinstance(p.get("questions"), dict) else {}
     if "closed_patterns" in qs and _patterns(qs["closed_patterns"]) is None:
         errs.append("process.questions.closed_patterns must be a list of regular expressions")
@@ -512,6 +528,16 @@ def process_of(cfg):
         if key in d and _in_range(d[key], lo, hi):
             out[blk][key] = int(d[key])
             explicit.append("%s.%s" % (blk, key))
+    rl = p.get("release") if isinstance(p.get("release"), dict) else {}
+    if "prep" in rl and str(rl["prep"]).strip().lower() in ("true", "false", "yes", "no"):
+        out["release"]["prep"] = _bool(rl["prep"])
+        explicit.append("release.prep")
+    if "deadline_days" in rl and _in_range(rl["deadline_days"], 0, MAX_DEADLINE_DAYS):
+        out["release"]["deadline_days"] = int(rl["deadline_days"])
+        explicit.append("release.deadline_days")
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", str(rl.get("start") or "").strip()):
+        out["release"]["start"] = str(rl["start"]).strip()
+        explicit.append("release.start")
     out["explicit"] = explicit
     # keys the profile set and the config did not override
     out["from_profile"] = [k for k in from_profile if k not in explicit]

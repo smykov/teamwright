@@ -931,6 +931,7 @@ has "sprints.max range named" "$TMP/out" "process.sprints.max must be 0..50"
 has "budget range named" "$TMP/out" "process.gate.budget_seconds must be 0..7200"
 tw apply --project "$PS" --config "$TMP/ps-next.yml" > "$TMP/out" 2>&1
 [ -x "$PS/scripts/tw-req" ] && ok "scripts/tw-req installed executable" || bad "scripts/tw-req installed executable"
+[ -f "$PS/docs/day0.md" ] && ok "docs/day0.md seeded" || bad "docs/day0.md seeded"
 [ -x "$PS/scripts/tw-post-release" ] && ok "scripts/tw-post-release installed executable" || bad "scripts/tw-post-release installed executable"
 awk '{print} /^  - name: backend$/{print "    ci_workflow: \"\""}' "$TMP/ps.yml" > "$TMP/ps-ci.yml"
 tw plan --project "$PS" --config "$TMP/ps-ci.yml" > "$TMP/out" 2>&1

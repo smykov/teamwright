@@ -305,7 +305,7 @@ def missing_sections(disk, template):
 # existing one (filled by /teamwright:requirements before install, or the project's own)
 # is kept as is, not reported as a conflict.
 PROJECT_DOCS = ("docs/requirements.md", "docs/open-questions.md", "docs/plan.md",
-                "docs/architecture.md", "docs/decisions.md", "docs/ai-policy.md")
+                "docs/architecture.md", "docs/decisions.md", "docs/ai-policy.md", "docs/day0.md")
 
 
 def owner_override():

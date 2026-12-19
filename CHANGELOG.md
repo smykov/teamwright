@@ -2,6 +2,17 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.32.0] - 2026-12-19
+
+### Added
+- **Day 0 before the first release** (`process.release.prep`; on with `profile: fast`). Until the tag `release/first` exists, the router holds red-tests and implement behind one owner decision (`decide`, `release_prep: true`) while any item of `docs/day0.md` is open; analysis goes on. `- [ ]` open, `- [x]` done, `- [-] … n/a: <why>`. The kit seeds a generic checklist (name and id, accounts and keys, listing and privacy, the release path; store items are examples) and keeps the project's own copy on update. `/teamwright:flow` walks the owner through the open items. Design decision: "Day 0 is a step before code, not a new stage".
+- **First-release tracker** (`process.release.deadline_days`, 10 with `profile: fast`; `release.start` for older history). The router's new `release` block — day N of the deadline, FR done of section 4 of `docs/requirements.md` (without its `After release` list; done = named only by `DONE` tasks), open tasks, the checklist — is shown by `/teamwright:status` and `/teamwright:progress`. Past 60 % of the time with under 60 % of the FR done, a warning makes `/teamwright:flow` propose a scope cut and wait for the owner. Never a gate.
+- **The tag `release/first`** on the commit that went out, set by the owner or on their word, ends both; `/teamwright:metrics` counts the days to it from 0.33.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- A project already on `profile: fast` past its first release: `git tag release/first <the released commit>`, or set `process.release.prep: false`; otherwise code waits for `docs/day0.md`.
+
 ## [0.31.0] - 2026-12-19
 
 ### Added

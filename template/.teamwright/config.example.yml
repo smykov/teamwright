@@ -71,7 +71,7 @@ language: en                   # language of generated project docs
 # mcp_allow: [serena]          # MCP servers allowed in .mcp.json; others are reported at session start and by the doctor
 process:                       # parameters of the fixed pipeline; absent keys = defaults (/teamwright:settings)
   # profile: fast              # standard | fast: a set of defaults for the keys below (fast: review high, 1 roast
-                               #   round, 8 FR, 2 sprints, 300 s gate budget); a key set here still wins
+                               #   round, 8 FR, 2 sprints, 300 s gate budget, day 0, 10 days); a key set here still wins
   review:
     blocking: medium           # low | medium | high: from which severity a finding returns the task
   batch:
@@ -110,3 +110,7 @@ process:                       # parameters of the fixed pipeline; absent keys =
     max: 0                     # 0 = no limit | 1..50: sprints before the first release
   gate:
     budget_seconds: 0          # 0 = off | 1..7200: an area's gate time the doctor's gate-budget check allows
+  release:                     # the first release; the tag release/first on the released commit ends both
+    prep: false                # true: red-tests and implement wait for every docs/day0.md item (done or n/a)
+    deadline_days: 0           # 0 = none | 1..365: days to the first release, shown by status/progress
+    # start: 2026-01-05        # count from this date instead of the first commit
