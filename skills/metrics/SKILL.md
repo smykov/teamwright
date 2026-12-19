@@ -1,7 +1,7 @@
 ---
 name: metrics
 description: Weekly snapshot of agentic development metrics from git, the hook journal and Claude Code transcripts — throughput, cycle time (median, p75, n), review rounds, rework, fix and revert share, test functions per week, agent share with a broken-trailer warning, tokens and notional cost per task, and before/after windows around process events. Read-only; --write saves docs/metrics/metrics-<date>.md|json. Use when the owner asks how the agentic process performs, wants a baseline before a change, or a weekly snapshot.
-argument-hint: "[--since YYYY-MM-DD] [--until YYYY-MM-DD] [--window-days N] [--event NAME=YYYY-MM-DD ...] [--format md|json] [--write] [--ci]"
+argument-hint: "[--since YYYY-MM-DD] [--until YYYY-MM-DD] [--window-days N] [--event NAME=YYYY-MM-DD ...] [--format md|json] [--write] [--ci] [--compare snapshot.json]"
 allowed-tools: Bash(python3 scripts/metrics/tw-metrics *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/template/scripts/metrics/tw-metrics" *) Bash(git status *) Bash(git log *) Bash(test -f *)
 ---
 
@@ -30,7 +30,8 @@ Without `--format`, the output is Markdown. For your own reading of the numbers,
 2. **Summary** — the script's table as it is; add at most one sentence per row that needs it.
 3. **Trend** — the last weeks from the weekly table: what moved (cycle time, rework, tests, cost) and over how many tasks (`n`). Under 10 tasks a median is an anecdote: say so. A cell `n=…, too few` has no median on purpose (`min_sample`); never compute one by hand.
 4. **Events** — each before/after row with the script's wording: **correlation, not causation**. Never write "X made us N % faster".
-5. **Limitations** — every warning, in the script's order. The agent-share warnings (`trailer-break`, `trailer-off`, `trailer-missing`) go first when present: the agent share is then a broken measurement, not less agent work.
+5. **First release** — the script's section: days to the tag `release/first` (or "not released"), day 0, the bookkeeping share against its target with `profile: fast`, the slowest gate area, FR own / after release / inherited. With `--compare`: the side-by-side table as it is, labelled baseline / this; name the baseline only as the owner named it.
+6. **Limitations** — every warning, in the script's order. The agent-share warnings (`trailer-break`, `trailer-off`, `trailer-missing`) go first when present: the agent share is then a broken measurement, not less agent work.
 
 Task ids are hashed in the output; keep them that way in the report. Use `--raw-ids` only when the owner asks, and only for a local reading.
 

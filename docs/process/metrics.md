@@ -292,12 +292,27 @@ rework_acceptance_rate, batched, tests, tokens, cost_usd_est, active_h,
 interrupts, escalations, tool_errors_per_100, roles, ci_failed_share?}], tasks: [{id,
 id_hashed, status, done, cycle_h, to_code_complete_h, rounds, returned, status_h, tokens,
 cost_usd_est, active_h}], events: [{name, date, source, before, after}], warnings: [{code,
-message}]}`. Markdown: the summary, the last `--max-weeks` (12) weeks, the events and a
+message}], first_release: {profile, tag, start, released, days_to_release, day0_closed,
+day0_days, bookkeeping_share, gate, requirements, follow_ups_open_at_release},
+compare?: [{metric, baseline, this}]}`. Markdown: the summary, the last `--max-weeks` (12) weeks, the events and a
 **Limitations** section built from the warnings: short history, few tasks, no task transitions,
 a trailer-coverage break, the trailer switched off in Claude Code settings
 (`includeCoAuthoredBy: false` or an empty `attribution.commit`), weeks with agent sessions but
 no agent-signed commit, missing transcripts or journal, transcript retention, notional and
 unpriced cost, no test pattern matched, a skipped CI.
+
+**First release** (`first_release` in the JSON, its own Markdown section; for any profile):
+
+| Field | From |
+|---|---|
+| `days_to_release` | calendar days from `process.release.start` (else the first commit) to the commit the tag `release/first` points at; `null` before the tag |
+| `day0_days` | the same start to the first commit after which `docs/day0.md` has items and none open |
+| `bookkeeping_share` | commits of the period that touch only process records (`docs/tasks/`, `docs/sprints/`, `docs/metrics/`, `docs/requirements.reviews/`, `.teamwright/`, `docs/decisions.md`, `docs/open-questions.md`, `docs/post-release.md`, `docs/day0.md`) of all commits that touch files; `target` 0.3 with `profile: fast` — a reference line, not a gate. Bookkeeping commits are never merged away: the number shows their weight |
+| `gate` | per area, the real (not cached) runs of `scripts/tw-gate` in `<logs>/gate/runs.jsonl`: `median`, `p75`, `n`, `max`, `total_s`; `slowest` names the area. `null` without runs |
+| `requirements` | `fr_own` (section 4 of `docs/requirements.md`), `fr_after_release` (its `After release` list), `nfr_own` (section 5), `fr_inherited` / `nfr_inherited` (`docs/requirements.inherited.md`, a block a template brought in; `null` without the file) |
+| `follow_ups_open_at_release` | follow-up items open on the day of the tag |
+
+**`--compare <snapshot.json>`** reads another `tw-metrics --format json` output — an earlier run, or another project's — and puts its numbers next to this run's (`compare` in the JSON, "Compared with a baseline snapshot" in Markdown): days to release, day 0, bookkeeping share, slowest gate, follow-ups at the release, own FR and NFR, tasks done, review rounds, first-pass, rework, cycle time. Only numbers are read from it — no name, subject, path or id — so a snapshot of a project that must not be named can be compared. A file that is not a snapshot exits 2.
 
 **A baseline first.** Without a "before", later numbers cannot be read. The git history gives
 the retrospective weeks for a project that adopts the kit late; tokens cannot be recovered
@@ -312,8 +327,7 @@ reaches past the history is marked `partial`.
 **Next** (not in this version): recurrences across tasks (a fix to a file fixed in the last 14
 days for another task); defects after a release (a fix to a file changed in the last 30 days that
 already shipped in a tag); review findings by severity from review records; declared vs
-journaled review in the weekly view (it is in `teamwright-metrics`, §3); time of gates and test
-runs from the journal; tasks from all refs (`--all`), not only `--rev`; CI through `glab`;
+journaled review in the weekly view (it is in `teamwright-metrics`, §3); test runs from the journal; tasks from all refs (`--all`), not only `--rev`; CI through `glab`;
 a scheduled snapshot written by the kit itself.
 
 ## Before / after: `--split-date`

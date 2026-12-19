@@ -2,6 +2,15 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.33.0] - 2026-12-19
+
+### Added
+- **First-release metrics** in `tw-metrics` (`/teamwright:metrics`): `first_release` in the JSON and a Markdown section — calendar days from `process.release.start` (or the first commit) to the tag `release/first`, day-0 days (to the commit that closed `docs/day0.md`), the share of commits that touch only process records (target 30 % with `profile: fast`, a reference, not a gate; bookkeeping commits stay as they are), gate time per area from the real runs of `scripts/tw-gate`, FR own / after release / inherited (`docs/requirements.inherited.md`) and NFR, follow-ups open when the release went out. From git and logs only.
+- **`--compare <snapshot.json>`**: another run's or another project's `--format json` output side by side with this one (baseline / this). Only numbers are read from it, never a name, subject, path or id.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.32.0] - 2026-12-19
 
 ### Added
