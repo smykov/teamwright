@@ -245,6 +245,27 @@ def sec_audit(tid):
         return None if p.returncode != 0 else (0, "")
     return (p.returncode, (p.stdout + p.stderr).strip()[-1500:])
 
+ACCEPTED_RE = re.compile(r"accepted:?\s*(?:docs/)?decisions\.md\s*#\s*(\d+)", re.I)
+
+
+def owner_accepted(line, sev, cat, tid):
+    m = ACCEPTED_RE.search(line or "")
+    if not m or str(sev).strip().lower() == "critical" or str(cat).strip().lower() in _config.ALWAYS_BLOCKING:
+        return False
+    try:
+        text = open(os.path.join(root, "docs", "decisions.md"), encoding="utf-8").read()
+    except OSError:
+        return False
+    for row in text.splitlines():
+        cells = [c.strip() for c in row.strip().strip("|").split("|")]
+        if len(cells) >= 9 and cells[0] == m.group(1):
+            return cells[2] == tid and cells[8].strip("* ").lower() == "owner"
+    return False
+
+
+OWNER_CHOICE = re.compile(r"(?im)^\W*owner choice\W*:?\W*.*\b(fix|cut scope|ship as is)\b")
+
+
 def changes_in_a_row(recs):
     """REQUEST_CHANGES rounds since the last APPROVE / ESCALATE / REJECT_RECURRENCE:
     the send-backs of the current review run."""
@@ -301,7 +322,14 @@ if m and rel.startswith("docs/tasks/"):
     if proc and "review.blocking" in chosen and verdict in ("APPROVE", "REQUEST_CHANGES"):
         # 6. the verdict must match the findings table under the owner's threshold
         th = proc["review"]["blocking"]
-        rows = task.findings(after) if hasattr(task, "findings") else []
+        try:
+            full = task.findings(after, lines=True)
+        except TypeError:   # an older _task.py
+            full = [(sv, c, "") for sv, c in task.findings(after)]
+        # a finding the owner shipped as is after an escalation: `accepted: decisions.md #N`
+        # in its row, and row N of docs/decisions.md is the owner's for this task. Never a
+        # Critical one, never an always-blocking category.
+        rows = [(sv, c) for sv, c, ln in full if not owner_accepted(ln, sv, c, tid)]
         bad_sev = sorted({sv for sv, _ in rows if sv.lower() not in ("critical", "high", "medium", "low")})
         if bad_sev:
             io.deny("REVIEW GATE: findings need Severity Critical | High | Medium | Low (got %s)."
@@ -359,6 +387,12 @@ if m and rel.startswith("docs/tasks/"):
                 "row (counted from docs/tasks/%s.reviews/), so round %d is the third "
                 "attempt: write verdict ESCALATE (the owner decides) or REJECT_RECURRENCE, "
                 "not %s." % (tid, prior_rc, tid, n, verdict), "review-gate")
+    if verdict == "ESCALATE" and prior_rc >= ESCALATE_AFTER and not OWNER_CHOICE.search(after or ""):
+        # 10. the escalation after two send-backs hands the owner a decision, not a story
+        io.deny("REVIEW GATE: %s escalates after %d send-backs: end the record with the owner's "
+                "choice in one line, the recommended option first - `**Owner choice**: fix | cut "
+                "scope | ship as is \u2014 <recommended>: <why>` (code-reviewer.md, Verdicts)."
+                % (tid, prior_rc), "review-gate")
     io.state_dir(data, "sessions")
     line = dict(who, ts=io.now(), round=n, verdict=verdict)
     if hasattr(io, "stage_record"):

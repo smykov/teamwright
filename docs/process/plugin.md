@@ -145,6 +145,10 @@ and the same command again attaches to it. Exit code is the gate's; 75 still run
 usage or config error.
 What it records and when it reruns: [gates.md](gates.md#gate-runs-tw-gate).
 
+## tw-post-release: what waits for after the first release
+
+`template/scripts/tw-post-release` is installed as `scripts/tw-post-release`. It reads the open follow-up lines marked `[post-release]` in `docs/tasks/<ID>.follow-ups/*.md` and writes `docs/post-release.md`: one section per severity, highest first, each line with its task and file. The lines stay the record — `/teamwright:metrics` counts them, marked or not (`open_post_release_end`); the file is generated, never edited. `--stdout` prints without writing; `--check` exits 1 when the file is missing or stale (a CI step). With `process.profile: fast` the review stage marks every follow-up it writes, and the developer writes its scope additions as marked lines in `docs/tasks/<ID>.follow-ups/dev.md`.
+
 ## tw-mutants: a task's mutant catalog, in one runner start
 
 `template/scripts/tw-mutants` is installed into every project as `scripts/tw-mutants`:

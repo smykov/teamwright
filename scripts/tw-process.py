@@ -84,7 +84,8 @@ def settings_history(project):
 
 
 SETTING_KEYS = ("REVIEW_BLOCKING", "BATCH_MAX_TASKS", "BATCH_PARALLEL", "BATCH_BY_PRIORITY",
-                "AUTONOMY_START", "AUTONOMY_CONTINUE", "ACCEPTANCE_RULE", "MUTANT_CATALOG_RULE")
+                "AUTONOMY_START", "AUTONOMY_CONTINUE", "ACCEPTANCE_RULE", "MUTANT_CATALOG_RULE",
+                "PROFILE_RULE_ANALYZE", "PROFILE_RULE_TESTS", "PROFILE_RULE_REVIEW", "PROFILE_RULE_DEVELOP")
 _PH = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
 
 
@@ -97,7 +98,8 @@ def setting_values(proc):
             "AUTONOMY_START": proc["autonomy"]["start"],
             "AUTONOMY_CONTINUE": "true" if proc["autonomy"]["continue"] else "false",
             "ACCEPTANCE_RULE": _config.acceptance_rule(proc),
-            "MUTANT_CATALOG_RULE": _config.mutant_catalog_rule(proc)}
+            "MUTANT_CATALOG_RULE": _config.mutant_catalog_rule(proc),
+            **{"PROFILE_RULE_" + r.upper(): _config.profile_rule(proc, r) for r in getattr(_config, "PROFILE_ROLES", ())}}
 
 
 def render_drift(project, kit=KIT):

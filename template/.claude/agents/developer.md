@@ -113,6 +113,7 @@ Never edit a test to make it pass. If a test contradicts the contract, stop and 
 
 ## Limits
 
+- {{PROFILE_RULE_DEVELOP}}
 - Commit locally only if the orchestrator asks (`Co-Authored-By:` trailer); never push.
 - Do not edit `PRINCIPLES.md`, decisions or failures logs; docs drift → report it for `technical-writer`.
 - Do not spawn other agents.

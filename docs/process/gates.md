@@ -271,7 +271,9 @@ rca_task: T-050             # required with REJECT_RECURRENCE
    attempt. Rounds are counted from the `.reviews/<n>.md` files (never from a field in
    the task). An `APPROVE` or `ESCALATE` ends a run: a task that comes back after
    `VERIFY_FAIL`, or after the owner's decision on an escalation, starts a new count.
-   Deny messages quote the counted rounds.
+   Deny messages quote the counted rounds. That third `ESCALATE` record must end with
+   the owner's choice in one line, `**Owner choice**: fix | cut scope | ship as is —
+   <recommended>: <why>`: the owner gets a decision, not a story (`/teamwright:blockers`).
 5. Shell commands that write review records or the `.teamwright/` ledgers and journal,
    and any shell write that targets a review, verify or validation record directory or a
    stamp (`docs/tasks/<ID>.reviews|verify|validation/`, `*.gate.json`): redirects, `tee`,
@@ -283,7 +285,7 @@ rca_task: T-050             # required with REJECT_RECURRENCE
    or `pushd` too. Reading, `ls`, `git add` and `git commit` are fine. Best effort: a path
    built at run time or a script file is not seen (*Known limitations*).
 6. With `process.review.blocking` set in `.teamwright/config.yml` (the owner's threshold,
-   `low` | `medium` | `high`): an `APPROVE` whose findings table holds a blocking
+   `low` | `medium` | `high`), or set by `process.profile`: an `APPROVE` whose findings table holds a blocking
    row, or a `REQUEST_CHANGES` with none. The findings table is the first table with a
    Severity column under a heading starting with "Findings" (any level), or the first
    such table in the record when no heading says so. A row blocks when its Severity is at or above
@@ -291,7 +293,7 @@ rca_task: T-050             # required with REJECT_RECURRENCE
    `security`, `weakened-test`, `done-not-working` or `recurrence` — at any threshold.
    Severities other than Critical | High | Medium | Low are refused. Rows below the
    threshold are follow-ups: the task is approved and the flow writes them to the task's
-   own `docs/tasks/<ID>.follow-ups/`; Medium or higher waits for the owner's decision (`/teamwright:sprint`, `/teamwright:blockers`). Without the key nothing here is checked (every
+   own `docs/tasks/<ID>.follow-ups/`; Medium or higher waits for the owner's decision (`/teamwright:sprint`, `/teamwright:blockers`). A row with `accepted: decisions.md #<n>` is not counted when row n of `docs/decisions.md` names this task and the owner decided it (*ship as is* after an escalation); a Critical row or one of an always-blocking category is counted anyway. Without the key nothing here is checked (every
    finding may send the task back, as before settings existed).
 7. **A review that spawns more than two tasks** (`lifecycle.md` §6: one reviewed task
    spawns at most two new tasks; more goes into one umbrella task). Creating a new

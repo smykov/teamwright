@@ -199,6 +199,8 @@ printf -- '- [ ] Medium: empty header path has no log line\n- [ ] T-5 v1 mutant 
 git add docs/tasks; c 2026-02-02T15:30:00 "docs(task): T-5 follow-ups"
 printf -- '- [x] Medium: empty header path has no log line - closed: logged\n- [ ] T-5 v1 mutant 03-log-text survived -> T-9\n' > docs/tasks/T-5.follow-ups/1.md
 git add docs/tasks; c 2026-02-03T12:00:00 "docs(task): T-5 follow-up closed"
+printf -- '- [x] Medium: empty header path has no log line - closed: logged\n- [ ] T-5 v1 mutant 03-log-text survived -> T-9 [post-release]\n' > docs/tasks/T-5.follow-ups/1.md
+git add docs/tasks; c 2026-02-03T12:30:00 "docs(task): T-5 follow-up waits for the release"
 printf 'version: 1\nprocess:\n  verify:\n    acceptance_rounds: 1\n' > .teamwright/config.yml
 git add .teamwright/config.yml; c 2026-02-03T13:00:00 "chore: one acceptance round"
 { for i in 1 2 3; do printf '{"ts":"2026-02-02T1%d:30:00Z","event":"Stop","session_id":"loop","outcome":"escalate","batch":["T-5"]}\n' "$i"; done
@@ -216,6 +218,7 @@ has "markdown: rework returned by acceptance" "$TMP/md" "returned by acceptance 
 has "markdown: batched count beside the cycle time" "$TMP/md" "1 batched left out"
 has "markdown: unattributed escalations shown apart" "$TMP/md" "+2 with no session or task"
 expect_rc "follow-ups: opened, closed, open at the end, Medium+ open" "2 1 1 0" "$(q "' '.join(str(d['summary']['follow_ups'][k]) for k in ('opened','closed','open_end','open_medium_plus_end'))")"
+expect_rc "marking a line [post-release] keeps it the same line, counted as marked" "1" "$(q "d['summary']['follow_ups']['open_post_release_end']")"
 expect_rc "follow-ups by origin; a link appended later is the same line" "1 1 0" "$(q "' '.join(str(d['summary']['follow_ups']['by_origin'][k]) for k in ('mutant','review','other'))")"
 expect_rc "follow-ups per done task" 1.0 "$(q "d['summary']['follow_ups']['per_done_task']")"
 expect_rc "a change of acceptance_rounds is an event" True "$(q "any(e['name']=='acceptance-rule' for e in d['events'])")"
