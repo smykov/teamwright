@@ -482,5 +482,19 @@ expect_allow "the audit tool missing: ESCALATE passes" "$(rrev T-60 ESCALATE)"
 printf 'version: 1\nmode: enforce\ntools:\n  sca: none\n' > "$R/.teamwright/config.yml"
 printf '{"dependencies": {"a": "1", "b": "1", "c": "1"}}\n' > "$R/web/package.json"
 expect_deny "tools.sca: none still keeps the lockfile rule" "$(rrev T-60 APPROVE)" "without web/package-lock.json"
+git -C "$R" checkout -q -- web/package.json
+cat > "$R/.teamwright/config.yml" <<'YML'
+version: 1
+mode: enforce
+tools:
+  sast: custom
+security:
+  sast_command: "grep -rq DANGER {dir} && printf 'R-9\\tERROR\\tsrc/a.py:1\\n'; true"
+  sast_format: lines
+YML
+mkdir -p "$R/src"; echo "x = DANGER" > "$R/src/a.py"
+expect_deny "a new static-analysis finding: APPROVE refused" "$(rrev T-60 APPROVE)" "R-9"
+printf 'exceptions:\n  - id: R-9\n    reason: test input\n    expires: 2999-01-01\n' > "$R/.teamwright/sec-exceptions.yml"
+expect_allow "the owner's exception: APPROVE passes" "$(rrev T-60 APPROVE)"
 
 finish

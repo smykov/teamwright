@@ -974,6 +974,13 @@ tw plan --project "$PS" --config "$TMP/ps-sec.yml" > "$TMP/out" 2>&1
 expect_rc "security with a bad threshold and a command without {dir}: plan fails" 1 "$?"
 has "security.threshold values named" "$TMP/out" "security.threshold must be one of low | medium | high | critical"
 has "sca_command needs {dir}" "$TMP/out" "security.sca_command needs {dir}"
+cp "$TMP/ps.yml" "$TMP/ps-sast.yml"
+printf 'security:\n  sast_format: sarif\n  sast_command: "scan ."\nprocess:\n  review:\n    blocking: critical\n' >> "$TMP/ps-sast.yml"
+tw plan --project "$PS" --config "$TMP/ps-sast.yml" > "$TMP/out" 2>&1
+expect_rc "security.sast_* bad, review blocking critical: plan fails" 1 "$?"
+has "sast_format values named" "$TMP/out" "security.sast_format must be one of semgrep | lines"
+has "sast_command needs {dir}" "$TMP/out" "security.sast_command needs {dir}"
+has "review blocking stops at high (not the audit's scale)" "$TMP/out" "process.review.blocking must be one of low, medium, high"
 cp "$TMP/ps.yml" "$TMP/ps-llm.yml"
 printf 'llm:\n  provider: glm\n  stages:\n    review: nope\n  providers:\n    glm:\n      base_url: "https://x.example"\n      models:\n        opus: "glm 5"\n' >> "$TMP/ps-llm.yml"
 tw plan --project "$PS" --config "$TMP/ps-llm.yml" > "$TMP/out" 2>&1

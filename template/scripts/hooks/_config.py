@@ -531,7 +531,7 @@ def risky_kind(cfg, path):
 SCA_PROVIDERS = {
     "osv-scanner": {"command": "osv-scanner scan source --format json --recursive {dir}", "format": "osv"},
 }
-SEVERITIES = ("low", "medium", "high", "critical")
+SEC_SEVERITIES = ("low", "medium", "high", "critical")   # not SEVERITIES: review findings stop at high
 SCA_FORMATS = ("osv", "lines")
 
 
@@ -549,7 +549,77 @@ def sca_settings(cfg):
     fmt = str(sec.get("sca_format") or base.get("format") or "lines").strip()
     th = str(sec.get("threshold") or "high").strip().lower()
     return {"provider": name, "command": command, "format": fmt if fmt in SCA_FORMATS else "lines",
-            "threshold": th if th in SEVERITIES else "high"}
+            "threshold": th if th in SEC_SEVERITIES else "high"}
+
+
+# Static analysis of the changed code (scripts/tw-sec). `tools.sast` names the provider;
+# `security.sast_command` (with `{dir}`, a directory holding copies of the changed files) and
+# `security.sast_format` (semgrep: Semgrep's JSON; lines: `<rule><TAB><severity><TAB><path>:<line>`)
+# run any other. The rule pack is the provider's command: a project pins its own with
+# `security.sast_command` (a local rules file keeps the audit offline).
+SAST_PROVIDERS = {
+    "semgrep": {"command": "semgrep scan --json --quiet --metrics=off --disable-version-check "
+                           "--config p/default {dir}", "format": "semgrep"},
+}
+SAST_FORMATS = ("semgrep", "lines")
+SECURITY_KEYS = ("threshold", "sca_command", "sca_format", "sast_command", "sast_format")
+
+
+def sast_settings(cfg):
+    """{"provider", "command", "format", "threshold"} or None when static analysis is off."""
+    tools = cfg.get("tools") if isinstance(cfg, dict) and isinstance(cfg.get("tools"), dict) else {}
+    sec = cfg.get("security") if isinstance(cfg, dict) and isinstance(cfg.get("security"), dict) else {}
+    name = str(tools.get("sast") or "none").strip()
+    if name == "none":
+        return None
+    base = SAST_PROVIDERS.get(name, {})
+    command = str(sec.get("sast_command") or base.get("command") or "").strip()
+    if not command:
+        return None
+    fmt = str(sec.get("sast_format") or base.get("format") or "lines").strip()
+    th = str(sec.get("threshold") or "high").strip().lower()
+    return {"provider": name, "command": command, "format": fmt if fmt in SAST_FORMATS else "lines",
+            "threshold": th if th in SEC_SEVERITIES else "high"}
+
+
+def sec_exceptions(text, today):
+    """The owner's accepted findings (.teamwright/sec-exceptions.yml): (valid, problems).
+    An entry needs `id` (an advisory id or a rule id), `reason` and `expires` (YYYY-MM-DD);
+    `path` (a glob of the file, SAST) and `package` (the package name, SCA) narrow it.
+    An expired or incomplete entry is not applied: it is reported as a problem."""
+    import datetime
+    try:
+        data = parse_yaml(text) if text and text.strip() else {}
+    except ValueError as e:
+        return [], ["sec-exceptions.yml cannot be read: %s" % e]
+    items = data.get("exceptions") if isinstance(data, dict) else None
+    if items is None:
+        return [], ([] if not data else ["sec-exceptions.yml: expected `exceptions:`, a list"])
+    if not isinstance(items, list):
+        return [], ["sec-exceptions.yml: `exceptions` must be a list"]
+    valid, problems = [], []
+    for n, e in enumerate(items, 1):
+        if not isinstance(e, dict):
+            problems.append("exception %d is not a mapping" % n)
+            continue
+        unknown = [k for k in e if k not in ("id", "path", "package", "reason", "expires")]
+        missing = [k for k in ("id", "reason", "expires") if not str(e.get(k) or "").strip()]
+        label = str(e.get("id") or "#%d" % n)
+        if unknown or missing:
+            problems.append("exception %s not applied: %s" % (label, "; ".join(
+                (["missing " + ", ".join(missing)] if missing else []) +
+                (["unknown " + ", ".join(unknown)] if unknown else []))))
+            continue
+        try:
+            exp = datetime.date.fromisoformat(str(e["expires"]).strip())
+        except ValueError:
+            problems.append("exception %s not applied: expires is not YYYY-MM-DD" % label)
+            continue
+        if exp < today:
+            problems.append("exception %s expired on %s: not applied" % (label, exp.isoformat()))
+            continue
+        valid.append({k: str(v).strip() for k, v in e.items()})
+    return valid, problems
 
 
 # Model provider of the contour's stage sessions (`llm:` in the config; issue #78). The

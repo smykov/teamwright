@@ -44,6 +44,7 @@ tools:                         # one provider per capability; "none" = no tool
   ui_verify: patrol            # playwright | patrol | flutter-integration-test | maestro | espresso-xcuitest | none
   api_verify: project-runner   # project-runner
   sca: osv-scanner             # osv-scanner | none: dependency audit by scripts/tw-sec (none: the lockfile rule only)
+  sast: none                   # semgrep | none: static analysis of the changed code by scripts/tw-sec
 # llm:                         # model provider of the contour's stages (docs/usage.md, Model provider); absent = claude
 #   provider: glm              # claude | a key of providers; the workflow wires its endpoint and key
 #   stages:
@@ -59,6 +60,9 @@ tools:                         # one provider per capability; "none" = no tool
 #   threshold: high            # low | medium | high | critical: a new finding at or above it blocks the task
 #   sca_command: "my-audit {dir}"   # any other tool; {dir} holds the manifests and lockfiles
 #   sca_format: lines          # osv (OSV-Scanner JSON) | lines (<id><TAB><severity><TAB><package>)
+#   sast_command: "semgrep scan --json --quiet --metrics=off --config .semgrep.yml {dir}"  # own rules, offline
+#   sast_format: semgrep       # semgrep (Semgrep JSON) | lines (<rule><TAB><severity><TAB><path>:<line>)
+# Accepted findings: .teamwright/sec-exceptions.yml (id, reason, expires), written by the owner.
 # ui_verify_deferred: "decisions.md #6"  # owner decided: no UI verification yet (check-commands notes it)
 # no_mcp: [ui_verify]          # capabilities whose tool is used without its MCP server (not added to .mcp.json)
 # test_runner_patterns: ["^bin/run-specs( |$)"]   # optional: more commands the test guard treats as test runs
