@@ -521,6 +521,168 @@ def profile_of(text):
     return "standard"
 
 
+# Process records: a commit that touches only these is bookkeeping (status moves, review and
+# verify records, sprint files, decisions), not work on the product.
+RECORD_PATHS = re.compile(r"^(docs/tasks/|docs/sprints/|docs/metrics/|docs/requirements\.reviews/|\.teamwright/|"
+                          r"docs/(decisions|open-questions|post-release|day0)\.md$)")
+RELEASE_TAG = "release/first"
+_FR_ID = re.compile(r"\bFR-\d+\b")
+_NFR_ID = re.compile(r"\bNFR-\d+\b")
+_DAY0_ITEM = re.compile(r"^\s*[-*]\s*\[( |x|X|-)\]")
+
+
+def bookkeeping(repo, rev, a, b):
+    """Commits of [a, b) that touch only process records, of all commits that touch files."""
+    out = git(repo, "log", "--no-merges", "--format=@@%x1f%aI", "--name-only", rev) or ""
+    total = book = 0
+    date, files = None, []
+
+    def flush():
+        nonlocal total, book
+        if date is not None and files and a <= date < b:
+            total += 1
+            book += all(RECORD_PATHS.search(f) for f in files)
+
+    for line in out.splitlines():
+        if line.startswith("@@\x1f"):
+            flush()
+            date, files = dt.datetime.fromisoformat(line[3:].strip()).astimezone(UTC), []
+        elif line.strip():
+            files.append(line.strip())
+    flush()
+    return share(book, total)
+
+
+def gate_times(log_dirs):
+    """Per area, the real (not cached) scripts/tw-gate runs in <logs>/gate/runs.jsonl."""
+    runs = {}
+    for d in log_dirs:
+        path = os.path.join(d, "gate", "runs.jsonl")
+        try:
+            with open(path, encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(r, dict) and not r.get("cached") and isinstance(r.get("duration_s"), (int, float)):
+                        runs.setdefault(str(r.get("area") or "?"), []).append(r["duration_s"])
+        except OSError:
+            continue
+    if not runs:
+        return None
+    areas = {a: dict(dist(v), max=max(v), total_s=sum(v)) for a, v in sorted(runs.items())}
+    slow = max(areas.items(), key=lambda kv: kv[1]["median"] or 0)
+    return {"areas": areas, "slowest": {"area": slow[0], "median_s": slow[1]["median"]}}
+
+
+def requirement_counts(top):
+    """FR of section 4 (its `After release` list apart), NFR of section 5, and the same in
+    docs/requirements.inherited.md (a template's block the project took over)."""
+    def read(rel):
+        try:
+            with open(os.path.join(top, rel), encoding="utf-8", errors="replace") as fh:
+                return re.sub(r"<!--.*?-->", "", fh.read(), flags=re.S)
+        except OSError:
+            return None
+
+    def section(text, n):
+        m = re.search(r"^## *%d\b.*?$(.*?)(?=^## |\Z)" % n, text, re.M | re.S)
+        return m.group(1) if m else ""
+
+    own = read("docs/requirements.md")
+    inh = read("docs/requirements.inherited.md")
+    if own is None and inh is None:
+        return None
+    out = {}
+    if own is not None:
+        s4 = re.split(r"(?im)^\W*after release\b", section(own, 4), maxsplit=1)
+        out["fr_own"] = len(set(_FR_ID.findall(s4[0])))
+        out["fr_after_release"] = len(set(_FR_ID.findall(s4[1]))) if len(s4) > 1 else 0
+        out["nfr_own"] = len(set(_NFR_ID.findall(section(own, 5))))
+    out["fr_inherited"] = len(set(_FR_ID.findall(inh))) if inh is not None else None
+    out["nfr_inherited"] = len(set(_NFR_ID.findall(inh))) if inh is not None else None
+    return out
+
+
+def release_start(top, rev):
+    """process.release.start of the config, else the date of the first commit."""
+    try:
+        with open(os.path.join(top, ".teamwright", "config.yml"), encoding="utf-8") as fh:
+            m = re.search(r"(?ms)^process:.*?^  release:\s*\n((?:    .*\n?)*)", fh.read())
+        if m:
+            d = re.search(r"^    start:\s*['\"]?(\d{4}-\d{2}-\d{2})", m.group(1), re.M)
+            if d:
+                return dt.datetime.strptime(d.group(1), "%Y-%m-%d").replace(tzinfo=UTC)
+    except OSError:
+        pass
+    out = (git(top, "log", "--reverse", "--format=%aI", rev) or "").split()
+    return dt.datetime.fromisoformat(out[0]).astimezone(UTC) if out else None
+
+
+def day0_closed(top, rev):
+    """When docs/day0.md first had items and none open (from its history), or None."""
+    out = git(top, "log", "--reverse", "--format=%H%x1f%aI", rev, "--", "docs/day0.md") or ""
+    for line in out.splitlines():
+        sha, _, date = line.partition("\x1f")
+        text = re.sub(r"<!--.*?-->", "", git(top, "show", "%s:docs/day0.md" % sha) or "", flags=re.S)
+        marks = [m.group(1) for m in (_DAY0_ITEM.match(x) for x in text.splitlines()) if m]
+        if marks and " " not in marks:
+            return dt.datetime.fromisoformat(date.strip()).astimezone(UTC)
+    return None
+
+
+def first_release(top, rev, log_dirs, fu_items, p0, p1, profile):
+    """The facts of a first release (profile fast or not): days to the tag release/first, the
+    day-0 days, bookkeeping share, gate time per area, FR / NFR own and inherited, follow-ups
+    open when the release went out."""
+    start = release_start(top, rev)
+    tag = (git(top, "log", "-1", "--format=%aI", "refs/tags/" + RELEASE_TAG) or "").strip()
+    released = dt.datetime.fromisoformat(tag).astimezone(UTC) if tag else None
+    closed = day0_closed(top, rev)
+    days = lambda a, b: (b.date() - a.date()).days if a and b else None  # noqa: E731 (calendar days)
+    fu = follow_up_window(fu_items, start, released, 0) if fu_items is not None and start and released else None
+    bk = bookkeeping(top, rev, p0, p1)
+    return {"profile": profile, "tag": RELEASE_TAG,
+            "start": start.strftime("%Y-%m-%d") if start else None,
+            "released": released.strftime("%Y-%m-%d") if released else None,
+            "days_to_release": days(start, released),
+            "day0_closed": closed.strftime("%Y-%m-%d") if closed else None,
+            "day0_days": days(start, closed),
+            "bookkeeping_share": dict(bk, target=0.3 if profile == "fast" else None),
+            "gate": gate_times(log_dirs),
+            "requirements": requirement_counts(top),
+            "follow_ups_open_at_release": fu["open_end"] if fu else None}
+
+
+# --compare: the same numbers of another snapshot (its JSON), side by side. Only numbers are
+# read from it - never a name, a subject or an id.
+COMPARE_ROWS = (
+    ("Days to the first release", lambda r: (r.get("first_release") or {}).get("days_to_release")),
+    ("Day-0 days", lambda r: (r.get("first_release") or {}).get("day0_days")),
+    ("Bookkeeping share of commits", lambda r: ((r.get("first_release") or {}).get("bookkeeping_share") or {}).get("value")),
+    ("Slowest gate, median s", lambda r: (((r.get("first_release") or {}).get("gate") or {}).get("slowest") or {}).get("median_s")),
+    ("Follow-ups open at the release", lambda r: (r.get("first_release") or {}).get("follow_ups_open_at_release")),
+    ("Own FR", lambda r: (((r.get("first_release") or {}).get("requirements")) or {}).get("fr_own")),
+    ("Own NFR", lambda r: (((r.get("first_release") or {}).get("requirements")) or {}).get("nfr_own")),
+    ("Tasks done", lambda r: (r.get("summary") or {}).get("tasks_done")),
+    ("Review rounds per reviewed task", lambda r: ((r.get("summary") or {}).get("review_rounds") or {}).get("mean")),
+    ("First-pass acceptance", lambda r: ((r.get("summary") or {}).get("first_pass") or {}).get("value")),
+    ("Rework rate", lambda r: ((r.get("summary") or {}).get("rework_rate") or {}).get("value")),
+    ("Cycle time, median h", lambda r: ((r.get("summary") or {}).get("cycle_h") or {}).get("median")),
+)
+
+
+def compare_rows(baseline, this):
+    def num(f, r):
+        try:
+            v = f(r)
+        except (AttributeError, TypeError):
+            return None
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    return [{"metric": name, "baseline": num(f, baseline), "this": num(f, this)} for name, f in COMPARE_ROWS]
+
+
 def first_added(repo, rev, paths):
     out = git(repo, "log", "--diff-filter=A", "--format=%aI", rev, "--", *paths) or ""
     ds = [dt.datetime.fromisoformat(x.strip()).astimezone(UTC) for x in out.split() if x.strip()]
@@ -1022,6 +1184,40 @@ def render_md(rep, max_weeks):
                 fmt(b["follow_ups"] and b["follow_ups"]["open_end"], "-"),
                 fmt(a["follow_ups"] and a["follow_ups"]["open_end"], "-"),
                 fmt(b["tests_at_start"]), fmt(a["tests_at_end"])))
+    fr = rep.get("first_release") or {}
+    if fr:
+        L.append("")
+        L.append("## First release")
+        L.append("")
+        L.append("| Metric | Value |")
+        L.append("|---|---|")
+        bk = fr.get("bookkeeping_share") or {}
+        req = fr.get("requirements") or {}
+        g = fr.get("gate") or {}
+        rows = [("Profile", fr.get("profile") or "standard"),
+                ("Start → tag `%s`" % fr["tag"], "%s → %s" % (fr.get("start") or NO_DATA, fr.get("released") or "not yet")),
+                ("Days to the first release", fmt(fr.get("days_to_release"), "not released")),
+                ("Day-0 days (start → checklist closed)", fmt(fr.get("day0_days"), "no closed checklist")),
+                ("Bookkeeping share (commits touching only process records)", fmt_share(bk) +
+                 (" — target %d %%" % round(bk["target"] * 100) if bk.get("target") else "")),
+                ("Follow-ups open at the release", fmt(fr.get("follow_ups_open_at_release"), "-")),
+                ("FR own / after release / inherited", "%s / %s / %s" % (
+                    fmt(req.get("fr_own"), "-"), fmt(req.get("fr_after_release"), "-"), fmt(req.get("fr_inherited"), "-"))),
+                ("NFR own / inherited", "%s / %s" % (fmt(req.get("nfr_own"), "-"), fmt(req.get("nfr_inherited"), "-")))]
+        for area, d in sorted((g.get("areas") or {}).items()):
+            rows.append(("Gate `%s`, s: median / p75 (n), max" % area, "%s, max %s" % (fmt_dist(d), d["max"])))
+        if not g:
+            rows.append(("Gate time", NO_DATA + " (no scripts/tw-gate run in the logs)"))
+        for k, v in rows:
+            L.append("| %s | %s |" % (k, v))
+    if rep.get("compare"):
+        L.append("")
+        L.append("## Compared with a baseline snapshot")
+        L.append("")
+        L.append("| Metric | baseline | this |")
+        L.append("|---|---|---|")
+        for r in rep["compare"]:
+            L.append("| %s | %s | %s |" % (r["metric"], fmt(r["baseline"], "-"), fmt(r["this"], "-")))
     L.append("")
     L.append("## Limitations")
     L.append("")
@@ -1058,6 +1254,8 @@ def parse_args(argv):
     a("--logs", action="append", default=[], help="hook journal file or directory (repeatable)")
     a("--ci", action="store_true", help="ask an authenticated gh for workflow runs")
     a("--max-weeks", type=int, default=12, help="weeks in the Markdown table (default 12)")
+    a("--compare", help="JSON snapshot of another run or project (tw-metrics --format json): "
+      "its numbers side by side with this one, labelled baseline / this")
     return p.parse_args(argv)
 
 
@@ -1243,6 +1441,12 @@ def main(argv=None):
     summary["tests_last"] = weekly[-1]["tests"] if weekly else None
     summary["tests_by_pattern"] = counter.at(p1)[1]
     summary["follow_ups"] = follow_up_window(fu_items, p0, p1, len(done))
+    try:
+        prof_text = open(os.path.join(top, ".teamwright", "config.yml"), encoding="utf-8").read()
+    except OSError:
+        prof_text = ""
+    log_dirs = [l for l in ns.logs if os.path.isdir(l)] or [os.path.join(top, ".teamwright", "logs")]
+    fr_block = first_release(top, ns.rev, log_dirs, fu_items, p0, p1, profile_of(prof_text))
     leads, tag_dates = release_lead_times(top, ns.rev, tag_rx, {c["sha"]: c["date"] for c in commits if not c["ledger"]})
     summary["release_lead_days"] = dist(round(d, 2) for when, d in leads if p0 <= when < p1) \
         if len(tag_dates) > 1 else None
@@ -1410,8 +1614,13 @@ def main(argv=None):
                    "tests": [t["name"] for t in tests]},
         "sources": {"git": True, "hooks": bool(jr), "transcripts": bool(tr), "ci": ci is not None},
         "summary": summary, "weekly": weekly, "tasks": task_rows, "events": ev_out,
-        "warnings": warnings,
+        "warnings": warnings, "first_release": fr_block,
     }
+    if ns.compare:
+        base = read_json(ns.compare)
+        if not isinstance(base, dict):
+            die("--compare: %s is not a tw-metrics JSON snapshot" % ns.compare)
+        rep["compare"] = compare_rows(base, rep)
     text = (json.dumps(rep, indent=2, ensure_ascii=False) + "\n") if ns.format == "json" \
         else render_md(rep, ns.max_weeks)
     sys.stdout.write(text)

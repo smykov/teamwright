@@ -266,6 +266,48 @@ git add -A; GIT_AUTHOR_DATE=2026-01-21T10:00:00Z GIT_COMMITTER_DATE=2026-01-21T1
 python3 "$M" --format json > "$J" 2>"$TMP/err"
 expect_rc "process.profile fast is an event, once" 1 "$(q "sum(e['name']=='profile-fast' for e in d['events'])")"
 
+# first release (0.33): days to release/first, day 0, bookkeeping, gate per area, FR own/inherited, compare
+F="$TMP/firstrel"; mkdir -p "$F" && cd "$F" || exit 1
+git init -q -b main .
+mkdir -p .teamwright docs/tasks
+printf 'version: 1\nprocess:\n  profile: fast\n  release:\n    start: 2026-03-01\n' > .teamwright/config.yml
+c 2026-03-01T09:00:00 "chore: start" .teamwright/config.yml
+printf '# Day 0\n- [ ] name\n- [ ] key\n' > docs/day0.md; git add -A; c 2026-03-01T10:00:00 "docs(release): day 0"
+printf '# Day 0\n- [x] name\n- [-] key n/a: none\n' > docs/day0.md; git add -A; c 2026-03-03T10:00:00 "docs(release): day 0 closed"
+c 2026-03-04T09:00:00 "feat: work" src/a.py
+c 2026-03-04T10:00:00 "chore(task): T-1 TODO→ANALYSIS" docs/tasks/T-1.md
+c 2026-03-04T11:00:00 "docs(task): T-1 review" docs/tasks/T-1.reviews/1.md
+mkdir -p docs/tasks/T-1.follow-ups; printf -- '- [ ] T-1 r1#1 Medium docs: x (a.md) [post-release]\n- [ ] T-1 r1#2 Low style: y (a.py)\n' > docs/tasks/T-1.follow-ups/r1.md
+git add -A; c 2026-03-05T09:00:00 "docs(task): T-1 follow-ups"
+printf '# R\n\n## 4. Functional requirements\n\n- FR-01 a\n- FR-02 b\n\nAfter release:\n- FR-03 c\n\n## 5. Non-functional\n\n- NFR-01 fast\n' > docs/requirements.md
+printf '# Inherited\n- NFR-10 offline\n- NFR-11 a11y\n- FR-20 settings\n' > docs/requirements.inherited.md
+git add -A; c 2026-03-06T09:00:00 "docs: requirements" src/b.py
+git tag release/first
+printf -- '- [x] T-1 r1#1 Medium docs: x (a.md) [post-release] — closed: done\n- [ ] T-1 r1#2 Low style: y (a.py)\n' > docs/tasks/T-1.follow-ups/r1.md
+git add -A; c 2026-03-08T09:00:00 "docs(task): T-1 follow-up closed after the release"
+mkdir -p .teamwright/logs/gate
+for d in 100 200 300; do printf '{"area": "app", "duration_s": %d, "cached": false}\n' $d; done > .teamwright/logs/gate/runs.jsonl
+printf '{"area": "app", "duration_s": 9999, "cached": true}\n{"area": "web", "duration_s": 50, "cached": false}\n' >> .teamwright/logs/gate/runs.jsonl
+python3 "$M" --format json --no-transcripts > "$J" 2>"$TMP/err"; expect_rc "first release: json run exits 0" 0 "$?"
+fr() { q "d['first_release']$1"; }
+expect_rc "days from release.start to the tag release/first, calendar days" 5 "$(fr "['days_to_release']")"
+expect_rc "day 0: start to the commit that closed the checklist" 2 "$(fr "['day0_days']")"
+expect_rc "bookkeeping: commits touching only process records, of all; fast target 30 %" "7 9 0.3" \
+  "$(q "' '.join(str(d['first_release']['bookkeeping_share'][k]) for k in ('num','n','target'))")"
+expect_rc "gate per area: real runs only, median, slowest named" "200.0 3 app" \
+  "$(q "'%s %s %s' % (d['first_release']['gate']['areas']['app']['median'], d['first_release']['gate']['areas']['app']['n'], d['first_release']['gate']['slowest']['area'])")"
+expect_rc "FR own / after release / NFR own / inherited FR, NFR" "2 1 1 1 2" \
+  "$(q "' '.join(str(d['first_release']['requirements'][k]) for k in ('fr_own','fr_after_release','nfr_own','fr_inherited','nfr_inherited'))")"
+expect_rc "follow-ups open when the release went out (closed later still counts)" 2 "$(fr "['follow_ups_open_at_release']")"
+cp "$J" "$TMP/baseline.json"
+python3 "$M" --no-transcripts --compare "$TMP/baseline.json" > "$TMP/md" 2>&1
+has "markdown: first release section" "$TMP/md" "## First release"
+has "markdown: compared with the baseline, labels only" "$TMP/md" "| Days to the first release | 5 | 5 |"
+python3 "$M" --format json --no-transcripts --compare "$TMP/baseline.json" > "$J" 2>&1
+expect_rc "compare rows carry numbers only" True "$(q "all(isinstance(r['baseline'], (int, float, type(None))) for r in d['compare'])")"
+printf 'not json' > "$TMP/bad.json"
+python3 "$M" --no-transcripts --compare "$TMP/bad.json" >/dev/null 2>&1; expect_rc "--compare with a file that is not a snapshot exits 2" 2 "$?"
+
 # shipped files
 python3 -m json.tool "$KIT/template/scripts/metrics/tw-metrics.example.json" >/dev/null; expect_rc "example config is JSON" 0 "$?"
 [ -x "$M" ] && ok "tw-metrics is executable" || bad "tw-metrics is executable"
