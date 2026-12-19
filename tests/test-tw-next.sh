@@ -748,4 +748,38 @@ expect_rc "a batch of two escalating with no current task stops neither" "-" "$(
 rm -f "$OUT"; bat_rec 2021-07-01T01:00:00Z T-1; bat_rec 2021-07-01T01:01:00Z T-1
 expect_rc "the session's current task takes the escalation, its neighbour does not" "T-1/review" "$(stops)"
 
+# ---- release-prep (day 0) and the first-release tracker (0.32) ----
+fresh relprep
+mk T-1 IN_PROGRESS "stage: implement"; tests_md >> docs/tasks/T-1.md
+mk T-2 TODO; commit_all
+act() { j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["action"], d["task"] or "-")'; }
+expect_rc "no release settings: implement runs, no release block" "continue T-1 None" "$(act) $(field '["release"]')"
+printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\nprocess:\n  profile: fast\n' > .teamwright/config.yml; commit_all
+expect_rc "profile fast, no docs/day0.md: implement waits for release-prep" "decide -" "$(act)"
+j | grep -q "docs/day0.md has no checklist yet" && ok "the decision says to write the checklist" || bad "checklist reason" "$(j | python3 -c 'import json,sys; print(json.load(sys.stdin)["reason"])')"
+expect_rc "analysis of a ready task still runs while code waits" True \
+  "$(j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(any(a["action"]=="start" and a["task"]=="T-2" for a in d["alternatives"]))')"
+printf '# Day 0\n\n<!-- - [ ] an example in a comment does not count -->\n- [x] name checked\n- [ ] signing key\n- [-] personal data notice — n/a: no personal data\n' > docs/day0.md; commit_all
+j | grep -q "1 of 3 item(s) of docs/day0.md still open (signing key)" && ok "open items are named" || bad "open items named" "$(j | python3 -c 'import json,sys; print(json.load(sys.stdin)["reason"])')"
+expect_rc "release block: checklist counts" "3 2 1" "$(j | python3 -c 'import json,sys; p=json.load(sys.stdin)["release"]["prep"]; print(p["total"], p["done"], len(p["open"]))')"
+sed -i.bak 's/^- \[ \] signing key/- [x] signing key/' docs/day0.md; rm -f docs/day0.md.bak; commit_all
+expect_rc "every item done or n/a: implement runs" "continue T-1" "$(act)"
+sed -i.bak 's/^- \[x\] signing key/- [ ] signing key/' docs/day0.md; rm -f docs/day0.md.bak; commit_all
+git tag release/first
+expect_rc "after the tag release/first: no hold" "continue T-1" "$(act)"
+expect_rc "the tag ends the count: released date set" True "$(j | python3 -c 'import json,sys; print(bool(json.load(sys.stdin)["release"]["released"]))')"
+git tag -d release/first >/dev/null
+# deadline: day N of deadline_days, FR done, scope cut past 60 % of the time under 60 % done
+mkdir -p docs; printf '# Requirements\n\n## 4. Functional requirements\n\n- FR-01 a\n- FR-02 b\n- FR-03 c\n\nAfter release:\n- FR-09 later\n\n## 5. Non-functional\n\n- FR-77 not here\n' > docs/requirements.md
+mk T-1 DONE "stage: implement"; printf 'FR-01\n' >> docs/tasks/T-1.md; mk T-2 TODO; printf 'FR-02\n' >> docs/tasks/T-2.md
+printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\nprocess:\n  release:\n    deadline_days: 10\n    start: 2000-01-01\n' > .teamwright/config.yml; commit_all
+expect_rc "FR of the first release: section 4 without the after-release list; done by DONE tasks" "3 1" \
+  "$(j | python3 -c 'import json,sys; f=json.load(sys.stdin)["release"]["fr"]; print(f["total"], f["done"])')"
+expect_rc "day counted from release.start, past 60 % with 1/3 done: scope cut" True "$(j | python3 -c 'import json,sys; print(json.load(sys.stdin)["release"]["scope_cut"])')"
+j | grep -q "propose a scope cut" && ok "the scope cut is a warning for the flow" || bad "scope cut warning"
+expect_rc "deadline only (no prep): nothing is held" "start T-2" "$(act)"
+printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\nprocess:\n  release:\n    deadline_days: 365\n' > .teamwright/config.yml; commit_all
+expect_rc "day counted from the first commit; early in the budget: no scope cut" "1 False" \
+  "$(j | python3 -c 'import json,sys; r=json.load(sys.stdin)["release"]; print(r["day"], r["scope_cut"])')"
+
 finish

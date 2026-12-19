@@ -137,7 +137,10 @@ Ask the owner (AskUserQuestion when available, 2–4 options, the recommended on
 - push (DRAIN);
 - `NEEDS_OWNER` from the validator, or a `kind: manual` verification that needs a `verify_exception`;
 - anything in `docs/process/sessions.md` §4 (product decision, secrets/auth/money/data deletion/migrations not stated in the task, a dangerous function);
-- switching to `enforce` when `/teamwright:status` says the project is ready.
+- switching to `enforce` when `/teamwright:status` says the project is ready;
+- **release-prep** — a `decide` with `release_prep: true` (`process.release.prep`, on with `profile: fast`): red-tests and implement wait for `docs/day0.md`. Go through its open items with the owner one at a time: done (`- [x]`, with what was done), not for this release (`- [-] … n/a: <why>`), or a task when it is work for the team; commit `docs(release): day 0 — <items>`. The router lets code start once none is open. Analysis of ready tasks goes on meanwhile;
+- **scope cut** — a warning "first release: day N of M … propose a scope cut" (`release.scope_cut`): list the open tasks whose FR the release can do without, ask which move after the release (a `TODO` has no move to `DEFERRED`: each leaves the active sprint file and goes to `priority: P3`, its FR moves to the `After release` list of section 4 of `docs/requirements.md`, one line in `docs/decisions.md`), and wait for the answer before the next start;
+- **the first release went out** — the owner says which commit was uploaded: `git tag release/first <commit>` on their word (pushing the tag is part of the push decision). It ends release-prep and the deadline count, and `/teamwright:metrics` measures the days to it.
 
 Record each answer in `docs/decisions.md` (proposed-by: agent / decided: owner). Everything else — status changes, spawning roles, running the gate, local commits — proceeds without asking.
 

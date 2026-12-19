@@ -367,6 +367,8 @@ def report(project):
         "extra": extra_out,
         "errors": [e for e in (adapt_error, extra_error) if e],
         "next": {"action": nxt["action"], "task": nxt["task"], "reason": nxt["reason"]},
+        # the first release (process.release): day-0 checklist, day N of the deadline, FR done
+        "release": nxt.get("release"),
         "ready": ready[:5],
         "in_flight": [{"task": t["id"], "status": t["status"], "title": t["title"]} for t in open_
                       if t["status"] not in ("TODO", "BLOCKED")],

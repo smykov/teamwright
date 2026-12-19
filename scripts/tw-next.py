@@ -713,6 +713,120 @@ def escalation_stops(project, records=None):
     return out
 
 
+DAY0 = "docs/day0.md"
+_DAY0_ITEM = re.compile(r"^\s*[-*]\s*\[( |x|X|-)\]\s*(.+?)\s*$")
+_FR = re.compile(r"\bFR-\d+\b")
+RELEASE_CODE_STAGES = ("red-tests", "implement")
+
+
+def day0_items(project):
+    """[(state, text)] of docs/day0.md (`- [ ]` open, `- [x]` done, `- [-]` n/a); None without it."""
+    try:
+        with open(os.path.join(project, DAY0), encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    out = []
+    for line in text.splitlines():
+        m = _DAY0_ITEM.match(line)
+        if m:
+            out.append(({" ": "open", "-": "n/a"}.get(m.group(1), "done"), m.group(2)))
+    return out
+
+
+def first_release_fr(project):
+    """FR ids of section 4 of docs/requirements.md, without those listed under `After release`."""
+    try:
+        with open(os.path.join(project, "docs", "requirements.md"), encoding="utf-8", errors="replace") as fh:
+            text = re.sub(r"<!--.*?-->", "", fh.read(), flags=re.S)
+    except OSError:
+        return []
+    m = re.search(r"^## *4\b.*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    sec = m.group(1) if m else ""
+    sec = re.split(r"(?im)^\W*after release\b", sec)[0]
+    return sorted(set(_FR.findall(sec)), key=lambda x: int(x.split("-")[1]))
+
+
+def release_state(project, proc, tasks):
+    """The first release: day-0 checklist, deadline, FR done; None when neither is set.
+    Ends with the tag release/first (on the commit that went out)."""
+    rel = (proc or {}).get("release") or {}
+    prep, days = bool(rel.get("prep")), int(rel.get("deadline_days") or 0)
+    if not prep and not days:
+        return None
+    tag = getattr(kit_config(), "RELEASE_TAG", "release/first")
+    rc, out = git(project, "log", "-1", "--format=%cs", "refs/tags/" + tag)
+    released = out.strip() if rc == 0 and out.strip() else None
+    start = rel.get("start")
+    if not start:
+        rc, out = git(project, "log", "--reverse", "--format=%cs")
+        start = out.split()[0] if rc == 0 and out.split() else None
+    today = time.strftime("%Y-%m-%d")
+    day = None
+    if start:
+        try:
+            a = calendar.timegm(time.strptime(start, "%Y-%m-%d"))
+            b = calendar.timegm(time.strptime(released or today, "%Y-%m-%d"))
+            day = int((b - a) // 86400) + 1
+        except ValueError:
+            day = None
+    frs = first_release_fr(project)
+    named = {}
+    for tid in tasks:
+        try:
+            with open(os.path.join(project, "docs", "tasks", tid + ".md"), encoding="utf-8", errors="replace") as fh:
+                for fr in set(_FR.findall(fh.read())):
+                    named.setdefault(fr, []).append(tasks[tid]["status"])
+        except OSError:
+            continue
+    done = [fr for fr in frs if named.get(fr) and all(s_ in ("DONE", "DEFERRED") for s_ in named[fr])
+            and any(s_ == "DONE" for s_ in named[fr])]
+    items = day0_items(project) if prep else None
+    open_tasks = sum(1 for t in tasks.values() if t["status"] not in CLOSED)
+    out = {"tag": tag, "released": released, "start": start, "day": day, "deadline_days": days or None,
+           "fr": {"total": len(frs), "done": len(done)}, "open_tasks": open_tasks,
+           "prep": None if not prep else {"file": DAY0, "exists": items is not None,
+                                          "open": [t for st_, t in items or [] if st_ == "open"],
+                                          "done": sum(1 for st_, _ in items or [] if st_ != "open"),
+                                          "total": len(items or [])}}
+    share = (len(done) / len(frs)) if frs else None
+    out["scope_cut"] = bool(days and not released and day is not None and day >= 0.6 * days
+                            and share is not None and share < 0.6)
+    return out
+
+
+def apply_release_prep(cands, rel):
+    """Before the first release, with process.release.prep: red-tests and implement wait for
+    every docs/day0.md item to be done or n/a. One owner decision takes their place."""
+    if not rel or not rel.get("prep") or rel.get("released"):
+        return cands
+    p = rel["prep"]
+    if p["exists"] and p["total"] and not p["open"]:
+        return cands
+    held = [c for c in cands if c.get("stage") in RELEASE_CODE_STAGES and c["action"] in ("continue", "start")]
+    if not held:
+        return cands
+    if not p["exists"] or not p["total"]:
+        why = ("release-prep: %s has no checklist yet - copy the kit's template, keep what applies to this "
+               "release (`- [-] ... n/a: why` for the rest) before code is written" % p["file"])
+    else:
+        why = ("release-prep: %d of %d item(s) of %s still open (%s) - red-tests and implement wait until "
+               "each is done or n/a" % (len(p["open"]), p["total"], p["file"],
+                                       "; ".join(p["open"][:3]) + ("; ..." if len(p["open"]) > 3 else "")))
+    d = _d("decide", None, why, ask=True)
+    d["release_prep"] = True
+    out, placed = [], False
+    for c in cands:
+        if c in held:
+            if not placed:
+                out.append(d)
+                placed = True
+            continue
+        out.append(c)
+    return out
+
+
 def apply_escalation_stops(cands, stops):
     """A candidate that would start the stuck stage again becomes an owner decision."""
     out = []
@@ -1525,6 +1639,8 @@ def decide(project, taken=None, stage=None, ids=None, worked=None):
         cands = cands[:at] + merges + cands[at:]
     cands = apply_escalation_stops(cands, escalation_stops(project))
     cands = apply_ci_waits(cands, ci_waits(project, tasks))
+    release = release_state(project, proc, tasks)
+    cands = apply_release_prep(cands, release)
     auto = proc["autonomy"]["start"] == "auto"
     budget = None
     if taken is not None:
@@ -1594,6 +1710,12 @@ def decide(project, taken=None, stage=None, ids=None, worked=None):
     first["warnings"] = helper_warnings(project) + warnings_for(tasks, oqs) + drift_warnings(project)
     first["install_drift"] = [t for _, t in install_drift(project)]
     first["settings"] = proc
+    first["release"] = release
+    if release and release.get("scope_cut"):
+        first["warnings"].append("first release: day %d of %d with %d of %d FR done - propose a scope cut "
+                                 "(tasks that move after the release) and wait for the owner" % (
+                                     release["day"], release["deadline_days"], release["fr"]["done"],
+                                     release["fr"]["total"]))
     first["recommended"] = getattr(kc, "PROCESS_RECOMMENDED", {})
     first["parallel"] = {"own": own, "elsewhere": elsewhere, "worktrees": wts}
     first["budget"] = budget
@@ -1684,6 +1806,7 @@ def brief(res):
                                            "current_task", "interrupted_task", "wip_waiting")}
     out["alternatives"] = [dict(a, reason=(a.get("reason") or "")[:90]) for a in (res.get("alternatives") or [])[:3]]
     out["settings"] = {k: v for k, v in (res.get("settings") or {}).items() if k != "explicit"}
+    out["release"] = res.get("release")
     return out
 
 
