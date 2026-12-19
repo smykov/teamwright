@@ -255,6 +255,13 @@ git add -A; GIT_AUTHOR_DATE=2026-01-15T11:00:00Z GIT_COMMITTER_DATE=2026-01-15T1
 python3 "$M" --format json > "$J" 2>"$TMP/err"; expect_rc "llm: json run exits 0" 0 "$?"
 expect_rc "a provider's price prices its model (no longer unpriced)" "False" "$(q "any(w['code']=='unpriced' for w in d['warnings'])")"
 expect_rc "a change of llm.provider is an event" True "$(q "any(e['name']=='model-provider' for e in d['events'])")"
+expect_rc "no profile set: no profile event" False "$(q "any(e['name'].startswith('profile-') for e in d['events'])")"
+printf 'version: 1\nprocess:\n  profile: fast\n' > .teamwright/config.yml
+git add -A; GIT_AUTHOR_DATE=2026-01-20T10:00:00Z GIT_COMMITTER_DATE=2026-01-20T10:00:00Z git commit -qm "chore(process): profile fast"
+printf 'version: 1\nprocess:\n  profile: fast\n  review:\n    blocking: medium\n' > .teamwright/config.yml
+git add -A; GIT_AUTHOR_DATE=2026-01-21T10:00:00Z GIT_COMMITTER_DATE=2026-01-21T10:00:00Z git commit -qm "chore(process): blocking"
+python3 "$M" --format json > "$J" 2>"$TMP/err"
+expect_rc "process.profile fast is an event, once" 1 "$(q "sum(e['name']=='profile-fast' for e in d['events'])")"
 
 # shipped files
 python3 -m json.tool "$KIT/template/scripts/metrics/tw-metrics.example.json" >/dev/null; expect_rc "example config is JSON" 0 "$?"

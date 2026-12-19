@@ -2,6 +2,21 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.30.0] - 2026-12-19
+
+### Added
+- **`process.profile: standard | fast`**: a named set of defaults for existing process keys; every key the config sets still wins, and `settings.from_profile` (router JSON) lists what the profile set. `fast`, for a first release in days: `review.blocking: high`, `requirements.max_rounds: 1`, `requirements.max_fr: 8`, `sprints.max: 2`, `gate.budget_seconds: 300`. The analysis gate, red tests, the bite check, review, acceptance and the escalation rule stay as they are. Per project, not per task (design decision: "A process profile is a set of defaults").
+- New keys, defaulting to the behaviour before them:
+  - `process.requirements.max_rounds` (default 2) and `max_fr` (0 = no limit), read by `/teamwright:requirements`: past the FR budget it asks which requirements move to an `After release` list.
+  - `process.sprints.max` (0 = no limit), read by `/teamwright:sprint`: another sprint past it is the owner's explicit decision.
+  - `process.gate.budget_seconds` (0 = off): the doctor's new `gate-budget` check compares the median of each area's last real `scripts/tw-gate` runs with it and names the slowest gate.
+- `/teamwright:metrics`: a change of `process.profile` is an event (`profile-fast`, `profile-standard`), so the snapshot compares before and after.
+- `/teamwright:settings` shows and changes the profile; keys the profile set are no longer listed as open recommendations by the doctor.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- To try the fast profile: `/teamwright:settings profile fast`. A product with exact calculations stays on `standard`.
+
 ## [0.29.0] - 2026-12-19
 
 ### Added

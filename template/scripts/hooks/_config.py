@@ -226,7 +226,30 @@ PROCESS_DEFAULTS = {
     # record), and after N FAIL rounds the next verdict is PASS or NEEDS_OWNER - a test gap
     # is a follow-up, not another full round. mutant_catalog_max: entries in a task's catalog
     "verify": {"acceptance_rounds": 0, "mutant_catalog_max": 0},
+    # a named set of defaults for the keys below and above (PROFILES); every key set in the
+    # config still wins. standard = the defaults as they are
+    "profile": "standard",
+    # requirements skill: roast rounds before the owner's approval, and the most functional
+    # requirements (FR-NN) of a first release; 0 = no limit
+    "requirements": {"max_rounds": 2, "max_fr": 0},
+    # sprint skill: sprints before the first release; 0 = no limit
+    "sprints": {"max": 0},
+    # doctor `gate-budget`: the measured gate time an area may take, in seconds; 0 = off
+    "gate": {"budget_seconds": 0},
 }
+# Profiles: defaults for a kind of project, never a different pipeline. `fast` is for a first
+# release in days (an MVP): blocking findings only, one roast round, few requirements and
+# sprints, a gate that fits in a few minutes. A product with exact calculations (money,
+# formulas, medicine) stays on `standard` as a whole: the profile is per project, not per task.
+PROFILES = {
+    "standard": {},
+    "fast": {"review": {"blocking": "high"}, "requirements": {"max_rounds": 1, "max_fr": 8},
+             "sprints": {"max": 2}, "gate": {"budget_seconds": 300}},
+}
+MAX_ROUNDS = 5
+MAX_FR = 200
+MAX_SPRINTS = 50
+MAX_GATE_BUDGET = 7200
 MAX_ACCEPTANCE_ROUNDS = 5
 MAX_MUTANT_CATALOG = 500
 # Recommended for new projects (offered by adopt, init and /teamwright:settings).
@@ -303,10 +326,15 @@ def process_errors(cfg):
                "autonomy": ("start", "continue"), "ready": ("after", "sprint_first"), "test_guard": None,
                "stages": STAGES, "models": STAGES, "router": ("select",),
                "questions": ("closed_patterns",), "flow": ("max_tasks_per_session",),
-               "verify": ("acceptance_rounds", "mutant_catalog_max")}
+               "verify": ("acceptance_rounds", "mutant_catalog_max"), "profile": None,
+               "requirements": ("max_rounds", "max_fr"), "sprints": ("max",), "gate": ("budget_seconds",)}
     for k, v in p.items():
         if k not in allowed:
             errs.append("process.%s: unknown key (known: %s)" % (k, ", ".join(allowed)))
+            continue
+        if k == "profile":
+            if str(v).strip().lower() not in PROFILES:
+                errs.append("process.profile must be one of %s" % ", ".join(PROFILES))
             continue
         if allowed[k] is None:
             if str(v).strip().lower() not in TEST_GUARD:
@@ -367,6 +395,13 @@ def process_errors(cfg):
         errs.append("process.verify.acceptance_rounds must be 0..%d (0 = no limit)" % MAX_ACCEPTANCE_ROUNDS)
     if "mutant_catalog_max" in vf and not _in_range(vf["mutant_catalog_max"], 0, MAX_MUTANT_CATALOG):
         errs.append("process.verify.mutant_catalog_max must be 0..%d (0 = no limit)" % MAX_MUTANT_CATALOG)
+    for blk, key, lo, hi, what in (("requirements", "max_rounds", 1, MAX_ROUNDS, ""),
+                                   ("requirements", "max_fr", 0, MAX_FR, " (0 = no limit)"),
+                                   ("sprints", "max", 0, MAX_SPRINTS, " (0 = no limit)"),
+                                   ("gate", "budget_seconds", 0, MAX_GATE_BUDGET, " (0 = off)")):
+        d = p.get(blk) if isinstance(p.get(blk), dict) else {}
+        if key in d and not _in_range(d[key], lo, hi):
+            errs.append("process.%s.%s must be %d..%d%s" % (blk, key, lo, hi, what))
     qs = p.get("questions") if isinstance(p.get("questions"), dict) else {}
     if "closed_patterns" in qs and _patterns(qs["closed_patterns"]) is None:
         errs.append("process.questions.closed_patterns must be a list of regular expressions")
@@ -401,6 +436,15 @@ def process_of(cfg):
     p = cfg.get("process") if isinstance(cfg, dict) and isinstance(cfg.get("process"), dict) else {}
     out = json.loads(json.dumps(PROCESS_DEFAULTS))
     explicit = []
+    prof = str(p.get("profile", "")).strip().lower()
+    from_profile = []
+    if prof in PROFILES:
+        out["profile"] = prof
+        explicit.append("profile")
+        for blk, vals in PROFILES[prof].items():
+            for k, v in vals.items():
+                out[blk][k] = v
+                from_profile.append("%s.%s" % (blk, k))
     r, b, a, rd = (p.get(k) if isinstance(p.get(k), dict) else {}
                    for k in ("review", "batch", "autonomy", "ready"))
     if str(r.get("blocking", "")).lower() in SEVERITIES:
@@ -462,7 +506,15 @@ def process_of(cfg):
         if k in vf and _in_range(vf[k], 0, hi):
             out["verify"][k] = int(vf[k])
             explicit.append("verify." + k)
+    for blk, key, lo, hi in (("requirements", "max_rounds", 1, MAX_ROUNDS), ("requirements", "max_fr", 0, MAX_FR),
+                             ("sprints", "max", 0, MAX_SPRINTS), ("gate", "budget_seconds", 0, MAX_GATE_BUDGET)):
+        d = p.get(blk) if isinstance(p.get(blk), dict) else {}
+        if key in d and _in_range(d[key], lo, hi):
+            out[blk][key] = int(d[key])
+            explicit.append("%s.%s" % (blk, key))
     out["explicit"] = explicit
+    # keys the profile set and the config did not override
+    out["from_profile"] = [k for k in from_profile if k not in explicit]
     return out
 
 

@@ -13,6 +13,8 @@ The spec tool (Spec Kit, OpenSpec or none) works one feature at a time; this ste
 
 ## Rules
 
+- **The FR budget** — `settings.requirements.max_fr` (0 = none; 8 with `profile: fast`): the first release holds at most that many functional requirements. A new one past it is not added: ask the owner which FR moves to an `After release` list at the end of section 4 (kept, not built), and say what the release loses.
+
 - **English in the repository.** Talk to the owner in their language; write the document in English. A source document in another language is translated into the structure; the original stays where it is (or is copied to `docs/sources/` on "yes") and is named in the document header.
 - **Only what the owner said or approved.** Your guess is a *working assumption* in section 10, never a requirement. An unknown is an entry in `docs/open-questions.md` (`OQ-NN`), never a silent default.
 - **Questions in rounds**: up to 5 questions per round, grouped by topic (the interview table below); fewer is fine — with a source document, gaps from neighbouring sections go into one round. Use AskUserQuestion when the answers can be listed (2–4 options, the recommended one first); otherwise a short numbered list. "I don't know" → offer a sensible default, record it as a working assumption, move on.
@@ -66,7 +68,7 @@ Then:
 3. Write the answers into the document (version +1), move resolved open questions to `answered`. Update the header: `Version: <N>` and `Roast: round <n> <verdict> (on v<N-1>)`.
 4. Commit the draft together with the roast record on "yes": `docs(requirements): v<N> after roast round <n>`.
 5. **Another round only when it can change the verdict**: the round was `NOT_READY`, or the owner accepted a finding the reviewer tagged `Changes build: yes`. Accepted findings tagged `no` (wording, an example, a number, a validation detail) go straight in. A new round is a fresh reviewer that checks the changed rows and any finding still open, not the whole document again.
-6. At most **two** rounds without a Blocker — this overrides step 5. After the second round, every remaining High (new or old) is asked once; the owner's answer closes it (the change goes in) or turns it into an open question. The header then reads `Roast: round 2 NOT_READY (on v<N-1>), remaining High closed by the owner`. With a Blocker, stop after three `NOT_READY` rounds and ask the owner how to proceed.
+6. At most **`process.requirements.max_rounds`** rounds without a Blocker (`tw-next.py --json` → `settings.requirements`; 2 by default, 1 with `profile: fast`) — this overrides step 5. After the last of them, every remaining High (new or old) is asked once; the owner's answer closes it (the change goes in) or turns it into an open question. The header then reads `Roast: round <n> NOT_READY (on v<N-1>), remaining High closed by the owner`. With a Blocker, stop after three `NOT_READY` rounds and ask the owner how to proceed.
 7. Skip a round when every `NOT_READY` cause was accepted exactly as the reviewer suggested and tagged `Changes build: no`.
 8. A reviewer that stopped without handing back (interrupted, crashed) may leave a record behind: delete that record and run the round again with a fresh reviewer — it is not an earlier round.
 
