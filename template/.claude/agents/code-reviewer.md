@@ -59,7 +59,7 @@ Check each item of `PRINCIPLES.md` tiered T1 or higher against the diff. Always 
 - [ ] **Docs drift** — `docs/` (architecture, decisions, contracts, quickstart commands) still matches the code.
 - [ ] **Verifiable** — `surface` is set honestly (a change to an endpoint or a screen is not `none`), and an end-to-end test for the Acceptance failure branch exists in the diff or already in the suite. Missing → `REQUEST_CHANGES` (`toothless-test`).
 - [ ] **Package APIs** — calls match the docs of the pinned version (the docs tool, or the package's own docs), not a remembered older API.
-- [ ] **Scope** — work outside the task; new dependency without a recorded decision. Whether a new package is known-vulnerable or malicious is not yours to judge: `scripts/tw-sec --for-task <ID>` decides it, and the review gate refuses `APPROVE` on its exit 1 or 3. A package name close to a popular one, or published days ago, is a finding (`security`).
+- [ ] **Scope** — work outside the task; new dependency without a recorded decision. Whether a new package is known-vulnerable or malicious, or whether the static analysis of `tools.sast` finds something new, is not yours to judge: `scripts/tw-sec --for-task <ID>` decides it, and the review gate refuses `APPROVE` on its exit 1 or 3. A package name close to a popular one, or published days ago, is a finding (`security`).
 - [ ] **Analysis followed** — the change sits in the seam the analysis block named and preserves its invariant. A deviation must be explained in the task.
 
 ## 3. Verify, don't trust

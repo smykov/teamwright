@@ -337,18 +337,20 @@ if m and rel.startswith("docs/tasks/"):
                         "decision: write verdict ESCALATE with what breaks and for whom." % (tid, what),
                         "review-gate")
     if verdict == "APPROVE":
-        # 9. the dependency audit of the task: the lockfile rule, and no new finding at or
-        # above security.threshold (scripts/tw-sec; `tools.sca: none` audits nothing)
+        # 9. the security checks of the task: the lockfile rule, and no new dependency or
+        # static-analysis finding at or above security.threshold that the owner has not
+        # excepted (scripts/tw-sec; `tools.sca` / `tools.sast: none` turn a check off)
         sec = sec_audit(tid)
         if sec and sec[0] == 1:
             io.deny("REVIEW GATE: scripts/tw-sec --for-task %s found what blocks the task:\n%s\n"
-                    "Write REQUEST_CHANGES: the developer updates or replaces the package, or "
-                    "commits the lockfile. An exception is the owner's decision." % (tid, sec[1]),
+                    "Write REQUEST_CHANGES: the developer fixes the code, updates or replaces the "
+                    "package, or commits the lockfile. An exception is the owner's entry in "
+                    ".teamwright/sec-exceptions.yml." % (tid, sec[1]),
                     "review-gate")
         if sec and sec[0] == 3:
-            io.deny("REVIEW GATE: the dependency audit of %s did not run:\n%s\nAn audit that "
+            io.deny("REVIEW GATE: a security check of %s did not run:\n%s\nA check that "
                     "did not run is not a pass. Ask the owner (ESCALATE): install the tool, or "
-                    "set `tools.sca: none`." % (tid, sec[1]), "review-gate")
+                    "set `tools.sca` / `tools.sast: none`." % (tid, sec[1]), "review-gate")
     prior_rc = changes_in_a_row([rec for r, rec in task.review_rounds(root, tid) if r < n])
     if verdict not in ("ESCALATE", "REJECT_RECURRENCE") and prior_rc >= ESCALATE_AFTER:
         io.deny("REVIEW GATE: %s already has %d review round(s) with REQUEST_CHANGES in a "

@@ -192,6 +192,15 @@ def tool_checks(project, cfg, scope):
                          "task that changes dependencies (tools.sca: %s)" % (tool, sca["provider"]),
                          "owner-action", "install %s on this machine, or set `tools.sca: none` in "
                          ".teamwright/config.yml" % tool, found or "not on PATH"))
+    sast = kcfg.sast_settings(cfg) if cfg and hasattr(kcfg, "sast_settings") else None
+    if sast:
+        tool = (sast["command"].split() or [""])[0]
+        found = shutil.which(tool) if tool else None
+        out.append(check("sast-tool", scope, "ok" if found else "missing",
+                         "without %s scripts/tw-sec exits 3 and the review gate refuses APPROVE of a "
+                         "task that changes code (tools.sast: %s)" % (tool, sast["provider"]),
+                         "owner-action", "install %s on this machine, or set `tools.sast: none` in "
+                         ".teamwright/config.yml" % tool, found or "not on PATH"))
     images = sorted({str(a.get("image")) for a in areas_of(cfg) if a.get("runner") == "docker" and a.get("image")})
     if images:
         docker = os.environ.get("TW_DOCKER", "docker")

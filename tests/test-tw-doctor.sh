@@ -225,6 +225,11 @@ printf 'tools:\n  sca: osv-scanner\n' >> .teamwright/config.yml
 expect_rc "tools.sca set, its tool missing on this machine" "missing" "$(PATH="/usr/bin:/bin" st sca-tool --scope runner)"
 printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/osv-scanner"; chmod +x "$TMP/bin/osv-scanner"
 expect_rc "the audit tool on this machine" "ok" "$(PATH="$TMP/bin:$PATH" st sca-tool --scope runner)"
+expect_rc "no tools.sast: no sast-tool check" "" "$(st sast-tool --scope runner)"
+printf '  sast: semgrep\n' >> .teamwright/config.yml
+expect_rc "tools.sast set, semgrep missing on this machine" "missing" "$(PATH="/usr/bin:/bin" st sast-tool --scope runner)"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/semgrep"; chmod +x "$TMP/bin/semgrep"
+expect_rc "semgrep on this machine" "ok" "$(PATH="$TMP/bin:$PATH" st sast-tool --scope runner)"
 cp "$TMP/doctor-sca.keep" .teamwright/config.yml
 expect_rc "the installer runs the same doctor" "ok" \
   "$(TEAMWRIGHT_KIT="$KIT" python3 "$KIT/scripts/tw-install.py" doctor --project . --json --scope runner | python3 -c "import json,sys; print([c['state'] for c in json.load(sys.stdin)['checks'] if c['id']=='runner-kit'][0])")"

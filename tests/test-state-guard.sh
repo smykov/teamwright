@@ -38,6 +38,16 @@ printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\n' > "$CFG"
 expect_deny "gate-first: config.yml still hard-denied" \
   "$(run Write s1 "file_path=$CFG" "content=mode: enforce" "${SUB[@]}")" "STATE GUARD"
 printf 'version: 1\nmode: enforce\nareas:\n  - name: core\n' > "$CFG"
+expect_deny "Write of sec-exceptions.yml denied (the owner's accepted findings)" \
+  "$(run Write s1 "file_path=.teamwright/sec-exceptions.yml" "content=exceptions: []" "${SUB[@]}")" "accepted security findings"
+expect_deny "main session Edit of sec-exceptions.yml denied" \
+  "$(run Edit s1 "file_path=$P/.teamwright/sec-exceptions.yml" "old_string=a" "new_string=b")" "STATE GUARD"
+expect_deny "redirect into sec-exceptions.yml denied" \
+  "$(run Bash s1 "command=printf 'exceptions:' >> .teamwright/sec-exceptions.yml" "${SUB[@]}")" "STATE GUARD"
+expect_deny "tee into sec-exceptions.yml from .teamwright denied" \
+  "$(run Bash s1 "command=cd .teamwright && echo x | tee sec-exceptions.yml")" "STATE GUARD"
+expect_allow "reading sec-exceptions.yml is allowed" \
+  "$(run Bash s1 "command=cat .teamwright/sec-exceptions.yml" "${SUB[@]}")"
 
 # ---- Bash ---------------------------------------------------------------------------
 expect_deny "sed -i on config.yml denied" \

@@ -2,6 +2,19 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.29.0] - 2026-12-19
+
+### Added
+- **Static analysis of the changed code in `scripts/tw-sec`** (#57): `tools.sast` names the provider (`semgrep`; default `none`). The files a task changed are scanned as they are now and as they were at the base; only findings whose rule, file and line text are new count, so old debt and moved lines do not block. The same `security.threshold` (Semgrep `ERROR` = high, `WARNING` = medium, `INFO` = low); exit 3 when the tool is missing, and the review gate refuses `APPROVE` as for the dependency audit. Any other tool: `security.sast_command` with `{dir}` and `security.sast_format: lines`. Doctor reports `sast-tool`.
+- **Per-finding exceptions, the owner's**: `.teamwright/sec-exceptions.yml` with `id`, `reason`, `expires` and optionally `package` (SCA) or `path` (SAST). A matching entry turns a blocking finding into a reported one; an expired or incomplete entry is not applied and is reported. The state guard refuses an agent's write to the file, as for the config.
+
+### Fixed
+- `process.review.blocking` accepted `critical`: the audit's severity scale replaced the review's. The two are separate now (`SEC_SEVERITIES`).
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- To turn on static analysis: install Semgrep where agents and CI run, set `tools.sast: semgrep` in `.teamwright/config.yml`, and for repeatable or offline runs pin a local rules file in `security.sast_command`.
+
 ## [0.28.4] - 2026-12-18
 
 ### Added

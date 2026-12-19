@@ -660,9 +660,36 @@ is critical; a finding without a severity counts as high. Another tool:
 tool failed) · 3 the configured tool is not installed — not a pass. The report:
 `.teamwright/logs/sec/`.
 
-**Limits.** An exception is made today by the owner changing `security.threshold` or
-`tools.sca` in the config; a per-finding exceptions file under the state guard, static
-analysis of the code (SAST) and dependency metrics come next (#57).
+**Static analysis (SAST).** `tools.sast` names the provider (`semgrep`; `none` or unset:
+off). `tw-sec` copies the files the task changed (not `.teamwright/`, `docs/tasks/`, binaries
+or files over 1 MB) as they are now and as they were at the base, runs the tool on both and
+counts a finding as new only when its rule, file and line text were not there before: a
+finding on a line the task moved is not new. The same `security.threshold`; Semgrep's
+`ERROR` is high, `WARNING` medium, `INFO` low. Another tool: `security.sast_command` with
+`{dir}`, and `security.sast_format: lines` (`<rule><TAB><severity><TAB><path>:<line>`).
+Exit 3 when the tool is missing, as for the audit.
+
+**Exceptions** — `.teamwright/sec-exceptions.yml`, written by a person: the state guard
+refuses an agent's write, like the config's.
+
+```yaml
+exceptions:
+  - id: GHSA-xxxx-xxxx-xxxx    # an advisory id (or alias) or a rule id
+    package: lodash            # optional, SCA: the package name
+    path: "src/legacy/**"      # optional, SAST: a glob of the file
+    reason: not reachable from user input; replaced in T-120
+    expires: 2027-03-31        # YYYY-MM-DD; an expired entry stops applying
+```
+
+A matching entry turns a blocking finding into a reported one (`excepted by the owner
+until …`). An entry without `id`, `reason` or a valid `expires`, or one that has expired,
+is not applied and is reported, so a stale exception surfaces instead of hiding a finding
+forever.
+
+**Limits.** The review gate runs `tw-sec` with a 45-second limit (`TW_SEC_GATE_TIMEOUT`); a
+slower run lets the gate through, so the developer and the reviewer run `tw-sec` themselves
+and CI runs it with `--for-diff`. A rule pack fetched from a registry (`p/default`) changes
+under the project: pin a local rules file in `security.sast_command` for repeatable runs.
 
 ## CLAUDE.md budget
 

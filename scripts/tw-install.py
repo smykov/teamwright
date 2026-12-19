@@ -45,7 +45,7 @@ import subprocess
 import sys
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CAPABILITIES = ["spec", "context", "docs", "ui_verify", "api_verify", "sca"]
+CAPABILITIES = ["spec", "context", "docs", "ui_verify", "api_verify", "sca", "sast"]
 MARK_BEGIN = "<!-- teamwright:tools:begin -->"
 MARK_END = "<!-- teamwright:tools:end -->"
 PER_AREA = ("developer.md", "test-writer.md")
@@ -238,15 +238,19 @@ def load_config(path):
         errors.extend(_config.llm_problems(cfg, proc_models if isinstance(proc_models, dict) else {}))
     sec = cfg.get("security")
     if sec is not None:
-        if not isinstance(sec, dict) or any(k not in ("threshold", "sca_command", "sca_format") for k in sec):
-            errors.append("security: known keys are threshold, sca_command, sca_format")
+        if not isinstance(sec, dict) or any(k not in _config.SECURITY_KEYS for k in sec):
+            errors.append("security: known keys are %s" % ", ".join(_config.SECURITY_KEYS))
         else:
-            if "threshold" in sec and str(sec["threshold"]).lower() not in _config.SEVERITIES:
-                errors.append("security.threshold must be one of %s" % " | ".join(_config.SEVERITIES))
+            if "threshold" in sec and str(sec["threshold"]).lower() not in _config.SEC_SEVERITIES:
+                errors.append("security.threshold must be one of %s" % " | ".join(_config.SEC_SEVERITIES))
             if "sca_format" in sec and sec["sca_format"] not in _config.SCA_FORMATS:
                 errors.append("security.sca_format must be one of %s" % " | ".join(_config.SCA_FORMATS))
             if "sca_command" in sec and "{dir}" not in str(sec["sca_command"]):
                 errors.append("security.sca_command needs {dir}: the directory holding the lockfiles")
+            if "sast_format" in sec and sec["sast_format"] not in _config.SAST_FORMATS:
+                errors.append("security.sast_format must be one of %s" % " | ".join(_config.SAST_FORMATS))
+            if "sast_command" in sec and "{dir}" not in str(sec["sast_command"]):
+                errors.append("security.sast_command needs {dir}: the directory holding the changed files")
     rp = cfg.get("risky_paths")
     if rp is not None:
         if not isinstance(rp, dict) or any(k not in _config.RISKY_KINDS for k in rp) or \
