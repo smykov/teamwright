@@ -2,6 +2,17 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.35.0] - 2026-12-23
+
+### Added
+- **What is left in the active sprint** (#90): `/teamwright:progress` lists every open task of the active sprint, one numbered line each with its status and what stands in its way, right after By sprint; `--sprint` gives that list alone. `scripts/tw-progress.py` carries the data as `active_sprint`: `open_tasks` with `blocked_on`, `waits_for`, `overlaps`, `absorbed_by`, the queue Issue and the pull request, and `problems` found from facts (unresolved `blocked_on`, open `depends_on`, a failed verification, shared seams, a stopped chain, red CI, a step only the owner can do). No sprint file: the section is absent. Records on other branches are not read yet (#92).
+
+### Fixed
+- `/teamwright:progress` never showed the first release: `release` in its JSON was always `null` since 0.32.0. It now carries the router's block, and the report's next step waits for day 0 as the router's does.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.34.0] - 2026-12-23
 
 ### Changed

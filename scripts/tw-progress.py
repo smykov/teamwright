@@ -5,7 +5,10 @@ Counts task records (docs/tasks/<ID>.md) by status, sprint, plan stage and area,
 what is next, what waits for the owner and what looks risky. The skill renders the JSON;
 every number comes from the records, the plan and git, never from an agent's estimate.
 
-  python3 tw-progress.py [--project PATH] [--json]
+  python3 tw-progress.py [--project PATH] [--json] [--sprint]
+
+`--sprint` gives only the open tasks of the active sprint (`active_sprint` in the JSON) and
+what stands in the way of each.
 
 Done means status DONE; DEFERRED tasks are counted separately and left out of the
 percentages (their scope moved to the rca task that absorbed them).
@@ -44,8 +47,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FR_RE = re.compile(r"\bFR-\d+\b")
 
 
-def _router():
-    spec = importlib.util.spec_from_file_location("tw_next", os.path.join(HERE, "tw-next.py"))
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), os.path.join(HERE, name + ".py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -115,6 +118,7 @@ def records(project, task, only=None):
             "text": "\n".join([s("title"), s("design_ref"), body]),
             "recurrence_of": [x for x in re.split(r"[\s,\[\]'\"]+", s("recurrence_of")) if x],
             "class": s("class"),
+            "absorbed_by": s("absorbed_by"),
             "open_items": len(re.findall(r"^\s*- \[ \]", body, re.M)),
         }
     return out
@@ -202,7 +206,7 @@ def sprints_of(project):
 def open_question_rows(project, oqs=None):
     """Unresolved rows of docs/open-questions.md: [{id, question}]. Closed is the router's
     rule (tw-next.py oq_status: any language, a decisions.md link, closed_patterns)."""
-    tw = _router()
+    tw = _load("tw-next")
     oqs = tw.open_questions(project) if oqs is None else oqs
     out = []
     for line in _read(os.path.join(project, "docs", "open-questions.md")).splitlines():
@@ -246,7 +250,7 @@ def _tally(tasks):
 
 
 def report(project):
-    tw = _router()
+    tw = _load("tw-next")
     task, config = tw._load_helpers(project)
     st = tw.state_of(project, config)
     follow_items = getattr(task, "follow_ups", lambda _d: [])(os.path.join(project, "docs", "tasks"))
@@ -328,6 +332,9 @@ def report(project):
     if hasattr(tw, "mark_delivered"):
         tw.mark_delivered(project, base, st)  # the router's rule: deploying tasks wait for DRAIN
     cands = tw.candidates(base, st, oqs)
+    kc = tw.kit_config()
+    release = tw.release_state(project, kc.read_process(os.path.join(project, kc.CONFIG)), base)
+    cands = tw.apply_release_prep(cands, release)  # as the router: code waits for day 0
     nxt = cands[0] if cands else tw._d("idle", None, "nothing actionable - plan the next sprint")
     owner = [{"action": c["action"], "task": c["task"], "reason": c["reason"]}
              for c in cands if c["ask_owner"] and c["action"] != "start"]
@@ -347,6 +354,7 @@ def report(project):
         rc, out = tw.git(project, *a)
         return out.strip() if rc == 0 else ""
 
+    github = _github(project)
     behind = g("rev-list", "--count", "HEAD..@{u}")
     return {
         "installed": True,
@@ -355,6 +363,7 @@ def report(project):
         "total": _tally(tasks),
         "by_status": dict(sorted(by_status.items())),
         "by_sprint": by_sprint,
+        "active_sprint": sprint_left(tw, task, project, tasks, extra, cands, oqs, github),
         "by_area": by_area,
         # not analysed yet = no seam: the area is known after analysis, not a gap in the record
         "unassigned": [{"task": t["id"], "analysed": bool((extra.get(t["id"]) or {}).get("seam"))}
@@ -368,7 +377,7 @@ def report(project):
         "errors": [e for e in (adapt_error, extra_error) if e],
         "next": {"action": nxt["action"], "task": nxt["task"], "reason": nxt["reason"]},
         # the first release (process.release): day-0 checklist, day N of the deadline, FR done
-        "release": nxt.get("release"),
+        "release": release,
         "ready": ready[:5],
         "in_flight": [{"task": t["id"], "status": t["status"], "title": t["title"]} for t in open_
                       if t["status"] not in ("TODO", "BLOCKED")],
@@ -376,7 +385,7 @@ def report(project):
                   "open_questions": open_question_rows(project, oqs),
                   "pending_forks": [{"sprint": s["sprint"], "fork": f} for s in by_sprint for f in s["pending_forks"]]},
         "risks": risks,
-        "github": _github(project),
+        "github": github,
         # review findings below the blocking threshold: each task's own record, older sprint tasks
         "follow_ups": {"open_items": len(follow_items),
                        "needs_task": sum(1 for i in follow_items if i["needs_task"]),
@@ -390,14 +399,104 @@ def report(project):
 
 
 def _github(project):
-    spec = importlib.util.spec_from_file_location("tw_github", os.path.join(HERE, "tw-github.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.queue(project)
+    return _load("tw-github").queue(project)
+
+
+def sprint_left(tw, task, project, tasks, extra, cands, oqs, github):
+    """The active sprint's tasks that are not DONE, in the sprint file's order, each with the
+    facts that stand in its way (`problems`, empty = no blockers). A task belongs to the sprint
+    when its record names it (`sprint:`) or the file's `## Tasks` table lists it. None without a
+    sprint file. DEFERRED tasks are kept, marked by status and `absorbed_by`, and not counted."""
+    sp = tw.active_sprint(project, task)
+    if not sp:
+        return None
+    by_id = {t["id"]: t for t in tasks}
+    is_open = lambda t: t["status"] not in tw.CLOSED  # noqa: E731
+    in_work = lambda t: is_open(t) and t["status"] not in ("TODO", "BLOCKED")  # noqa: E731
+    mine = [by_id[i] for i in sp["tasks"] if i in by_id]
+    mine += [t for t in tasks if t["id"] not in sp["tasks"]
+             and t["sprint"].isdigit() and int(t["sprint"]) == sp["number"]]
+    mine = [t for t in mine if t["status"] != "DONE"]
+    ids = {t["id"] for t in mine}
+    par = _load("tw-parallel")
+    # the sprint's own open tasks and whatever is in work outside it: these can collide now
+    shared = par.overlaps_of({t["id"]: par.seam_paths((extra.get(t["id"]) or {}).get("seam"))
+                              for t in tasks if is_open(t) and (t["id"] in ids or in_work(t))})
+    queue = {i["task"]: i for i in github.get("issues") or [] if i.get("task")}
+    prs = {p["task"]: p for p in github.get("pull_requests") or []}
+    asks = {}
+    for c in cands:
+        if c["task"] and c["ask_owner"] and c["action"] != "start":
+            asks.setdefault(c["task"], c["reason"])
+    pick = lambda d, keys: {k: d.get(k) for k in keys} if d else None  # noqa: E731
+    rows = []
+    for t in mine:
+        tid = t["id"]
+        issue, pr = queue.get(tid), prs.get(tid)
+        row = {"id": tid, "title": t["title"], "status": t["status"], "priority": t["priority"],
+               "in_work": in_work(t), "in_sprint_file": not sp["tasks"] or tid in sp["tasks"],
+               "blocked_on": t["blocked_on"],
+               "waits_for": [d for d in t["depends_on"] if d not in by_id or by_id[d]["status"] != "DONE"],
+               "overlaps": shared.get(tid, []),
+               "absorbed_by": (extra.get(tid) or {}).get("absorbed_by") or None,
+               "issue": pick(issue, ("number", "state", "url", "note")),
+               "pull_request": pick(pr, ("number", "url", "no_checks", "failed_checks"))}
+        p = []
+        add = lambda kind, text: p.append({"kind": kind, "text": text})  # noqa: E731,B023
+        if is_open(t):
+            blocked = tw.blockers(t, oqs)
+            if blocked:
+                add("blocked", "blocked on: " + ", ".join(blocked))
+            elif t["status"] == "BLOCKED":
+                add("blocked", "BLOCKED, " + ("`blocked_on` is resolved: the task can move on"
+                                              if t["blocked_on"] else "no reason recorded"))
+            if t["status"] == "VERIFY_FAIL":
+                n = max([r for r, _ in task.verify_rounds(project, tid)] or [0])
+                add("verify", "verification failed" + (": docs/tasks/%s.verify/%d.md" % (tid, n) if n
+                                                       else ", no verify record"))
+            if row["waits_for"]:
+                add("depends", "waits for " + ", ".join(
+                    "%s (%s)" % (d, by_id[d]["status"] if d in by_id else "no record") for d in row["waits_for"]))
+            if row["overlaps"]:
+                add("overlap", "same files as " + ", ".join(row["overlaps"]))
+            if issue and issue["state"] in ("stalled", "failed", "stopped"):
+                add("chain", "chain %s: Issue #%s" % (issue["state"], issue["number"]))
+            if pr and pr.get("failed_checks"):
+                add("ci", "red CI on pull request #%s: %s" % (pr["number"], ", ".join(pr["failed_checks"])))
+            if tid in asks and not any(x["kind"] == "blocked" for x in p):
+                add("owner", "needs the owner: " + asks[tid])
+        row["problems"] = p
+        rows.append(row)
+    return {"sprint": str(sp["number"]), "path": sp["path"], "github_checked": bool(github.get("checked")),
+            "github_applicable": bool(github.get("applicable")),
+            "count": sum(is_open(t) for t in mine), "open_tasks": rows,
+            "no_record": [i for i in sp["tasks"] if i not in by_id]}
 
 
 def _pct(t):
     return "%d/%d%s" % (t["done"], t["total"], " (%d%%)" % t["pct"] if t["pct"] is not None else "")
+
+
+def human_sprint(r):
+    if not r.get("installed"):
+        return "teamwright progress: " + r["reason"]
+    a = r["active_sprint"]
+    if not a:
+        return "no active sprint"
+    lines = ["sprint %s: %d open task(s)%s" % (
+        a["sprint"], a["count"], " (GitHub not checked)" if a["github_applicable"] and not a["github_checked"] else "")]
+    rows = [t for t in a["open_tasks"] if t["status"] != "DEFERRED"]
+    rows = [t for t in rows if t["in_work"]] + [t for t in rows if not t["in_work"]]
+    for n, t in enumerate(rows, 1):
+        lines.append("  %d. %s: %s. %s. %s%s" % (
+            n, t["id"], t["title"], t["status"], "; ".join(p["text"] for p in t["problems"]) or "No blockers",
+            "" if t["in_sprint_file"] else " (not in %s)" % a["path"]))
+    for t in a["open_tasks"]:
+        if t["status"] == "DEFERRED":
+            lines.append("  - %s: DEFERRED%s" % (t["id"], ", continued by " + t["absorbed_by"]
+                                                if t["absorbed_by"] else ""))
+    lines += ["  - %s: in %s, no task record" % (i, a["path"]) for i in a["no_record"]]
+    return "\n".join(lines)
 
 
 def human(r):
@@ -449,13 +548,18 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--project", default=os.getcwd(), help="project root (default: cwd)")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
+    ap.add_argument("--sprint", action="store_true", help="only the open tasks of the active sprint")
     args = ap.parse_args(argv)
     project = os.path.abspath(args.project)
     if not os.path.isdir(project):
         print("tw-progress: no such project: %s" % project, file=sys.stderr)
         return 2
     r = report(project)
-    print(json.dumps(r, indent=2, ensure_ascii=False) if args.json else human(r))
+    show = human
+    if args.sprint:
+        show = human_sprint
+        r = {k: r[k] for k in ("installed", "reason", "active_sprint") if k in r}
+    print(json.dumps(r, indent=2, ensure_ascii=False) if args.json else show(r))
     return 0
 
 

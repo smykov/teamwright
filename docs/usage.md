@@ -263,7 +263,7 @@ Requirements by id: `scripts/tw-req FR-03` prints the requirement, the spec sect
 
 ## `/teamwright:progress`
 
-A report for you rather than for the agents: tasks done by sprint, plan stage, milestone and area, in percent, what is in flight, what the router picks next and what waits for your decision. The counts come from the task records, `docs/plan.md`, `docs/sprints/` and git (`scripts/tw-progress.py`). `--gate` also runs every configured command.
+A report for you rather than for the agents: tasks done by sprint, plan stage, milestone and area, in percent, what is in flight, what the router picks next and what waits for your decision. The counts come from the task records, `docs/plan.md`, `docs/sprints/` and git (`scripts/tw-progress.py`). `--gate` also runs every configured command. It also lists what is left in the active sprint, one line per open task with its status and what stands in its way; `/teamwright:progress --sprint` gives that list alone.
 
 Repositories differ in how they track work: an earlier progress command, a spec tool's task lists not yet split into records, a release called MVP. `/teamwright:progress --adapt` (also a step of adopt and init) reads what the repository has and proposes `.teamwright/progress.json` and `.teamwright/progress.md` for your approval — areas, the milestone, an extra reader for work kept elsewhere. Rules: [plugin.md](process/plugin.md#tw-progresspy-the-progress-report).
 

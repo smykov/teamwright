@@ -75,6 +75,13 @@ def overlap(a, b):
     return any(x == y or x.startswith(y + "/") or y.startswith(x + "/") for x in a for y in b)
 
 
+def overlaps_of(seams):
+    """{id: [ids]} for {id: set of seam paths}: the tasks whose known seams share a path. A task
+    with no seam path is left out - what it touches is not known before analysis."""
+    known = {t: set(p) for t, p in seams.items() if p}
+    return {t: [o for o in known if o != t and overlap(known[t], known[o])] for t in known}
+
+
 def worktrees(project):
     """{task id: {path, branch}} for worktrees on tw/<ID> branches."""
     rc, out, _ = git(project, "worktree", "list", "--porcelain")

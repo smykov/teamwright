@@ -40,6 +40,10 @@ TIMEOUT = 20
 CI_GRACE_S = 900
 
 
+# conclusions (check runs) and states (commit statuses) that make a pull request red
+FAILED = ("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED")
+
+
 def _ci_mod():
     spec = importlib.util.spec_from_file_location(
         "tw_ci", os.path.join(HERE, "..", "template", "scripts", "hooks", "_ci.py"))
@@ -198,7 +202,11 @@ def queue(project):
         m = re.fullmatch(r"task/(T-\d+)(?:-.*)?", p.get("headRefName") or "")
         if m:
             task_prs.append({"number": p["number"], "task": m.group(1), "title": p.get("title"), "url": p.get("url"),
-                             "no_checks": p.get("statusCheckRollup") == []})
+                             "no_checks": p.get("statusCheckRollup") == [],
+                             "failed_checks": sorted({c.get("name") or c.get("context") or "?"
+                                                      for c in p.get("statusCheckRollup") or []
+                                                      if (c.get("conclusion") or c.get("state") or "").upper()
+                                                      in FAILED})})
     counts = {}
     for x in out:
         counts[x["state"]] = counts.get(x["state"], 0) + 1

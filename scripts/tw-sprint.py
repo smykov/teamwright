@@ -186,11 +186,9 @@ def collect(project):
             # backlog facts (tw-groom.py) other than no-seam, which `risks` already names
             "groom": [f for f in groomed.get(tid, []) if f["kind"] != "no-seam"],
         })
-    for a in candidates:
-        for b in candidates:
-            if a is not b and a["seam_paths"] and b["seam_paths"] and \
-                    par.overlap(set(a["seam_paths"]), set(b["seam_paths"])):
-                a["overlaps"].append(b["id"])
+    shared = par.overlaps_of({c["id"]: c["seam_paths"] for c in candidates})
+    for c in candidates:
+        c["overlaps"] = shared.get(c["id"], [])
 
     # the router allows one IN_PROGRESS per tree and task branches start from the default branch
     wip = [t["id"] for t in nxt._sorted(tasks.values()) if t["status"] == "IN_PROGRESS"]
