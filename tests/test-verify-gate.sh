@@ -385,5 +385,35 @@ expect_allow "an acceptance PASS committed before the upgrade to 0.12, no stamp:
 echo "later" >> "$V/docs/tasks/T-1.validation/1.md"
 out="$(CLAUDE_PROJECT_DIR="$V" run Edit "$S" "file_path=$V/docs/tasks/T-1.md" "old_string=status: DEPLOYED" "new_string=status: DONE")"
 expect_deny "the legacy verdict edited in the tree: not recognised" "$out" "not written by task-validator"
+# a mutant catalog per area the failure branches touch (#84)
+CFG_SAVE="$(cat "$P/.teamwright/config.yml" 2>/dev/null)"; mkdir -p "$P/.teamwright"
+printf 'version: 1\nareas:\n  - name: app\n    source_dirs: [app]\n  - name: core\n    source_dirs: [app/native]\n    workdir: core\n' > "$P/.teamwright/config.yml"
+branches() {  # branches ID HEADER ROW... : the task with a ### Failure branches table
+  local id="$1" h="$2" r; shift 2; vtask "$id" CODE_COMPLETE none false
+  { printf '\n## Tests\n\n### Failure branches\n%s\n|---|---|---|---|\n' "$h"; for r in "$@"; do printf '%s\n' "$r"; done; } >> "$(tf "$id")"
+}
+cat_of() { mkdir -p "$P/docs/tasks/$1.mutants"; echo x > "$P/docs/tasks/$1.mutants/01-a.mutant"; }
+H='| Guarantee (Acceptance line) | Test | Mutation (file::symbol, change) | Result |'
+APP='| empty name | t::a | `app/form.dart::save` — guard dropped | killed |'
+CORE='| disk full | t::b | app/native/db.rs::write — error swallowed | killed |'
+branches T-70 "$H" "$APP" "$CORE"; cat_of T-70.app
+out="$(validate T-70 PASS "${VAL[@]}")"; expect_deny "two areas, one catalog: acceptance PASS refused, the missing area and command named" "$out" "scripts/tw-mutants core T-70"
+expect_deny "the refusal names the branch without a catalog" "$out" "disk full"
+out="$(validate T-70 FAIL "${VAL[@]}")"; expect_allow "two areas, one catalog: a FAIL is still recorded" "$out"
+mkdir -p "$P/docs/tasks/T-70.core.mutants"
+out="$(validate T-70 PASS "${VAL[@]}")"; expect_deny "an empty catalog directory does not count" "$out" "area \`core\`"
+cat_of T-70.core
+out="$(validate T-70 PASS "${VAL[@]}")"; expect_allow "two areas, two catalogs: PASS" "$out"
+branches T-71 "$H" "$APP" "$CORE"; cat_of T-71
+out="$(validate T-71 PASS "${VAL[@]}")"; expect_deny "two areas, only the shared catalog: refused" "$out" "one-area task"
+branches T-72 "$H" "$APP" "$APP"; cat_of T-72
+out="$(validate T-72 PASS "${VAL[@]}")"; expect_allow "one area with the shared catalog: PASS, as before" "$out"
+branches T-73 "$H" "$APP" '| gateway down | t::c | core/net.rs::send — retry dropped | not runnable locally: needs staging |'; cat_of T-73
+out="$(validate T-73 PASS "${VAL[@]}")"; expect_allow "a branch not runnable locally asks for no catalog" "$out"
+branches T-74 '| Guarantee | Area | Mutation | Result |' '| empty name | app | guard dropped | killed |' '| disk full | core | error swallowed | killed |'; cat_of T-74.app
+out="$(validate T-74 PASS "${VAL[@]}")"; expect_deny "an Area column names the area" "$out" "tw-mutants core T-74"
+branches T-75 "$H" '| a | t | the guard dropped | killed |' "$APP"
+out="$(validate T-75 PASS "${VAL[@]}")"; expect_allow "a row that names no area asks for nothing" "$out"
+if [ -n "$CFG_SAVE" ]; then printf '%s\n' "$CFG_SAVE" > "$P/.teamwright/config.yml"; else rm -f "$P/.teamwright/config.yml"; fi
 out="$(printf '{bad' | bash "$GATE")"; expect_allow "garbage input fails open" "$out"
 finish

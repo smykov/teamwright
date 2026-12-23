@@ -174,6 +174,77 @@ def failure_branches(text):
     return len(rows) >= 2  # header + one row
 
 
+def _cells(line):
+    return [c.strip().strip("`").strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+
+
+def branch_areas(text, areas):
+    """[(guarantee, {area, ...})] for the rows of `### Failure branches` whose area can be
+    told: the row's `Area` column, else the area that owns the file its `Mutation` cell
+    names (`file::symbol`; the longest matching source_dirs / test_dirs / workdir wins, two
+    areas on the same directory both count). Rows marked `not runnable locally` have no
+    catalog entry by design and are left out, like rows that name no known area."""
+    sec = section(text, "Tests")
+    m = re.search(r"(?im)^###\s+failure branches\b.*$", sec)
+    if not m:
+        return []
+    rest = re.split(r"(?m)^#{1,3}\s", sec[m.end():], maxsplit=1)[0]
+    rows = [_cells(l) for l in rest.splitlines() if l.strip().startswith("|")]
+    if len(rows) < 3:
+        return []
+    head = [c.lower() for c in rows[0]]
+    col = lambda name: next((i for i, c in enumerate(head) if c.startswith(name)), None)  # noqa: E731
+    c_area, c_mut = col("area"), col("mutation")
+    dirs = []
+    for a in areas or []:
+        if not (isinstance(a, dict) and a.get("name")):
+            continue
+        for k in ("source_dirs", "test_dirs", "workdir"):
+            v = a.get(k)
+            for d in v if isinstance(v, list) else [v] if v else []:
+                d = os.path.normpath(str(d)).strip("/")
+                if d not in ("", "."):
+                    dirs.append((d, str(a["name"])))
+    names = {str(a["name"]) for a in areas or [] if isinstance(a, dict) and a.get("name")}
+    out = []
+    for r in rows[1:]:
+        if set("".join(r)) <= set("-: ") or "not runnable locally" in " ".join(r).lower():
+            continue
+        cell = lambda i: r[i] if i is not None and i < len(r) else ""  # noqa: E731
+        owners = {cell(c_area)} & names
+        if not owners:
+            f = re.match(r"[`\s]*([^\s`:]+)", cell(c_mut))
+            path = os.path.normpath(f.group(1)) if f else ""
+            hits = [(len(d), n) for d, n in dirs if path == d or path.startswith(d + "/")]
+            owners = {n for size, n in hits if size == max(h[0] for h in hits)}
+        if owners:
+            out.append((r[0], owners))
+    return out
+
+
+def missing_catalogs(root, tid, text, areas):
+    """[(area, guarantee)]: areas of the task's failure branches without a catalog
+    docs/tasks/<ID>.<area>.mutants/ holding a .mutant file. Empty when one area covers every
+    branch: the shared docs/tasks/<ID>.mutants/ serves a one-area task."""
+    rows = branch_areas(text, areas)
+    if not rows or set.intersection(*(o for _, o in rows)):
+        return []
+
+    def has(area):
+        d = os.path.join(root, "docs", "tasks", "%s.%s.mutants" % (tid, area))
+        return os.path.isdir(d) and any(f.endswith(".mutant") for f in os.listdir(d))
+
+    out, seen = [], set()
+    for guarantee, owners in rows:
+        if any(has(a) for a in owners):
+            continue
+        area = sorted(owners)[0]
+        if area not in seen:
+            seen.add(area)
+            out.append((area, guarantee))
+    return out
+
+
 def task_stage(rec):
     """The `stage:` field of a task record, lower-case ('' when absent)."""
     v = rec.get("stage") if isinstance(rec.get("stage"), str) else ""
