@@ -2,6 +2,17 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.41.0] - 2026-12-24
+
+### Added
+- **The four DORA keys** (#59). `tw-metrics` reports deployment frequency, lead time for changes, change failure rate and time to restore, for the period and before / after each process event.
+  - A deploy is a release tag, or without tags a successful run of the workflow named in `deploy_workflow` (with `--ci`).
+  - The failure rate lists its sources: incidents, reverts, hotfixes, rollback tags, escaped defects.
+  - A key without its source prints `no data` with the reason. Definitions and known distortions: `docs/process/metrics.md`.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.40.0] - 2026-12-24
 
 ### Added

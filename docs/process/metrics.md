@@ -237,7 +237,7 @@ current branch; without `gh` or its login the CI columns are left out with a war
 | | cycle time | first `ANALYSIS`/`IN_PROGRESS` → last `DONE`, hours: median, p75, n; also start → first `CODE_COMPLETE`. A duration under a minute is two transitions committed together (a batched ledger), not a stage that ran: it is left out of the medians and counted as `batched` |
 | | time in status | hours between a task's consecutive transitions, per status (median, p75, n over done tasks) |
 | | release lead time | DORA *lead time for changes*: work commit → the first release tag that contains it (`release_tag_regex`); the first tag, which carries the prehistory, is left out. Fewer than two matching tags: `no data` with that reason |
-| | releases per week | DORA *deployment frequency*: matching release tags per week. A project that deploys without tags reads `no data`; change failure rate and time to restore are not computed yet |
+| | releases per week | DORA *deployment frequency*: matching release tags per week. All four keys together: *DORA keys* below |
 | Quality | review rounds | entries into `NEEDS_REVIEW` per task that reached review |
 | | first-pass acceptance | share of reviewed tasks approved in round 1 and never sent back, by review or by acceptance |
 | | rework rate | share of reviewed tasks sent back to `IN_PROGRESS`/`ANALYSIS`, in total and split by source: returned by review (from `NEEDS_REVIEW`) and returned by acceptance or verify (from `CODE_COMPLETE` and later). A change to the acceptance rule moves the second without the code changing |
@@ -251,6 +251,22 @@ current branch; without `gh` or its login the CI columns are left out with a war
 | | active time | gaps between transcript events of at most `active_gap_minutes` (15) |
 | | interventions | interrupts by a person, escalations (journal: once per session and task, not per `Stop` turn; records with no session and no task are reported apart, not counted), tool errors per 100 calls |
 | Process | events | `--event NAME=DATE`, plus the first commit adding `CLAUDE.md`/`AGENTS.md`, `.claude/`, `scripts/hooks/`, `.teamwright/` and each kit version recorded in `.teamwright/installed.json`; windows of `--window-days` (28) on each side. Kit versions installed less than `event_merge_days` (3) apart get one row (`kit-0.12.0–0.13.1`); each commit that changes `process.verify.acceptance_rounds` is an `acceptance-rule` event; each commit that changes which model provider runs the stages (`llm.provider`, `llm.stages`) is a `model-provider` event; each commit that changes `process.profile` is a `profile-<name>` event (`profile-fast`, back to `profile-standard`). Follow-up lines marked `[post-release]` are counted like the rest and also as `open_post_release_end`; adding or dropping the mark keeps the line the same item. A model provider's `llm.providers.<name>.prices` join the price table; its models without a price stay unpriced |
+
+**DORA keys** (`dora` in the JSON, and in the before / after windows of each event):
+
+| Key | How it is counted |
+|---|---|
+| Deployment frequency | Deploys per week. A deploy is a tag matching `release_tag_regex`; with no such tag, a successful run of `deploy_workflow` (needs `--ci`), one per commit |
+| Lead time for changes | Work commit → the first deploy that contains it; the first deploy carries the prehistory and is left out |
+| Change failure rate | Share of deploys with a failure signal within `failure_window_days` (7). The signals, each counted apart in `failed_by_source`: an incident; a revert commit; a commit whose subject matches `hotfix_regex`; a tag matching `rollback_tag_regex`; a task whose `escaped_from:` names work of that deploy. A signal that names its cause (`This reverts commit`, `caused_by`, `escaped_from`) points at the deploy that carried it, any other at the last deploy before it. Work reverted before it was deployed is no failure, nor is an incident caused by `external: ...`. Deploys younger than the window are left out and counted as too recent |
+| Time to restore | `detected_at` → `restored_at` of incident records |
+
+A key without its source is `no data` with the reason, never 0. Known distortions: a squash merge
+gives the whole branch the date of the merge, so lead time reads short; with a rebase or squash a
+revert may name a commit that is not in the history, and is then not counted; a tag set later than
+the deploy moves everything; deploys without tags or a named workflow are invisible; an ordinary
+`fix:` after a deploy is not a signal, so a team that never writes `hotfix`, reverts or records
+incidents gets a flattering failure rate. Compare a project with itself, not with another team.
 
 **Incidents** (`incidents` in the JSON), from the task records with `type: incident` at the revision
 read: how many were detected in the period and by severity, time to restore (`detected_at` →

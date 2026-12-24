@@ -28,7 +28,9 @@ ledger, fix and revert regexes, agent trailer patterns, the task-transition pars
 trailer-coverage break detector. Options of this tool live in .teamwright/tw-metrics.json
 (see tw-metrics.example.json): window_days, active_gap_minutes, tests, prices, events,
 agent_author_regex, bot_regex, release_tag_regex, transcripts, min_sample,
-event_merge_days.
+event_merge_days; for the DORA block deploy_workflow (a workflow file whose successful runs
+are the deploys when no release tag matches; needs --ci), failure_window_days (7),
+hotfix_regex, rollback_tag_regex.
 
 Privacy: task ids are hashed (salted with the repository's root commit) unless --raw-ids;
 no e-mail, author name, commit subject, prompt text or path outside the repository is
@@ -116,7 +118,10 @@ DEFAULT_RELEASE_TAG_RE = r"^v?\d+(\.\d+)+$"
 
 CONFIG_KEYS = {"window_days", "active_gap_minutes", "tests", "prices", "events",
                "agent_author_regex", "bot_regex", "release_tag_regex", "transcripts",
-               "min_weeks", "min_tasks", "min_sample", "event_merge_days"}
+               "min_weeks", "min_tasks", "min_sample", "event_merge_days",
+               "deploy_workflow", "failure_window_days", "hotfix_regex", "rollback_tag_regex"}
+DEFAULT_HOTFIX_RE = r"^hotfix\b"
+DEFAULT_ROLLBACK_TAG_RE = r"rollback"
 MIN_SAMPLE = 5      # a median over fewer tasks is printed as too few (min_sample)
 
 
@@ -309,9 +314,8 @@ class TestCounter(object):
         return self.count(sha) if sha else (None, {})
 
 
-def release_lead_times(repo, rev, tag_rx, commit_dates):
-    """Lead time commit -> first release tag that contains it (the first tag is left out:
-    it carries the whole prehistory). Returns ([(tag_date, days)], n_tags)."""
+def tags_at(repo, rev, tag_rx):
+    """[(name, date)] of the tags matching `tag_rx` that `rev` contains, oldest first."""
     out = git(repo, "for-each-ref", "--merged", rev, "--sort=creatordate",
               "--format=%(refname:short)%1f%(creatordate:iso-strict)", "refs/tags") or ""
     tags = []
@@ -324,17 +328,154 @@ def release_lead_times(repo, rev, tag_rx, commit_dates):
             pass
         if d and tag_rx.search(name.strip()):
             tags.append((name.strip(), d))
+    return tags
+
+
+def deploys_of(repo, points):
+    """[{date, shas}] for (revision, date) points, oldest first: each with the commits no
+    earlier one had. The first carries the whole prehistory."""
+    out = []
+    for i, (name, d) in enumerate(points):
+        shas = (git(repo, "rev-list", name, *["^" + t for t, _ in points[:i]]) or "").split()
+        out.append({"date": d, "shas": set(shas)})
+    return out
+
+
+def lead_times(deploys, commit_dates):
+    """[(deploy date, days)] commit -> the first deploy that contains it, without the first
+    deploy: it carries the prehistory."""
     leads = []
-    for i, (name, d) in enumerate(tags):
-        if i == 0:
-            continue
-        excl = ["^" + t for t, _ in tags[:i]]
-        shas = (git(repo, "rev-list", "--no-merges", name, *excl) or "").split()
-        for s in shas:
+    for dep in deploys[1:]:
+        for s in dep["shas"]:
             cd = commit_dates.get(s)
-            if cd and cd <= d:
-                leads.append((d, (d - cd).total_seconds() / 86400.0))
-    return leads, [d for _, d in tags]
+            if cd and cd <= dep["date"]:
+                leads.append((dep["date"], (dep["date"] - cd).total_seconds() / 86400.0))
+    return leads
+
+
+def workflow_deploys(repo, workflow):
+    """([(sha, date)], reason or None): successful runs of the deploy workflow, one per commit
+    this clone has, oldest first."""
+    gh = os.environ.get("TW_GH") or shutil.which("gh")
+    if not gh:
+        return [], "gh not installed"
+    try:
+        p = subprocess.run([gh, "run", "list", "--workflow", workflow, "--status", "success", "--limit", "500",
+                            "--json", "headSha,updatedAt"], cwd=repo, capture_output=True, timeout=60)
+        runs = json.loads(p.stdout.decode("utf-8", "replace") or "[]") if p.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        runs = None
+    if runs is None:
+        return [], "gh run list --workflow %s failed" % workflow
+    seen = {}
+    for r in runs:
+        try:
+            d = dt.datetime.fromisoformat(r["updatedAt"].replace("Z", "+00:00")).astimezone(UTC)
+        except (KeyError, ValueError, AttributeError, TypeError):
+            continue
+        sha = str(r.get("headSha") or "")
+        if re.fullmatch(r"[0-9a-f]{40}", sha) and (sha not in seen or d < seen[sha]) \
+                and git(repo, "cat-file", "-e", sha + "^{commit}") is not None:
+            seen[sha] = d
+    return sorted(seen.items(), key=lambda x: x[1]), None
+
+
+FAILURE_SOURCES = ("incident", "revert", "hotfix", "rollback_tag", "escaped_defect")
+
+
+def failure_signals(repo, rev, commits, id_rx, deploys, hotfix_rx, rollback_rx, incidents):
+    """[(source, deploy index, when)]: what says that a deploy went wrong, and which one. A
+    signal that names its cause points at the first deploy with that work; one that does not
+    points at the last deploy before it."""
+    def before(d):
+        return next((i for i in range(len(deploys) - 1, -1, -1) if deploys[i]["date"] <= d), None)
+
+    def with_sha(prefix):
+        if not re.fullmatch(r"[0-9a-f]{7,40}", prefix or ""):
+            return None
+        return next((i for i, dep in enumerate(deploys) if any(s.startswith(prefix) for s in dep["shas"])), None)
+
+    by_task = defaultdict(set)
+    for c in commits:
+        if not c["ledger"]:
+            for m in id_rx.finditer(c["subject"]):
+                by_task[m.group(0)].add(c["sha"])
+
+    def with_task(tid, d):
+        """The last deploy before `d` that carried work of the task."""
+        hit = [i for i, dep in enumerate(deploys) if dep["date"] <= d and dep["shas"] & by_task.get(tid, set())]
+        return hit[-1] if hit else None
+
+    out = []
+    for c in commits:
+        if c["revert"]:
+            m = re.search(r"This reverts commit ([0-9a-f]{7,40})", c["body"])
+            # reverted before it was ever deployed: no deploy failed
+            i = with_sha(m.group(1)) if m else before(c["date"])
+            if i is not None and deploys[i]["date"] <= c["date"]:
+                out.append(("revert", i, c["date"]))
+        elif not c["ledger"] and hotfix_rx.search(c["subject"]):
+            out.append(("hotfix", before(c["date"]), c["date"]))
+    for _, d in tags_at(repo, rev, rollback_rx):
+        out.append(("rollback_tag", before(d), d))
+    for inc in incidents:
+        d, cause = inc["detected"], inc["caused_by"]
+        if d and not cause.lower().startswith("external"):
+            i = with_task(cause, d) if id_rx.fullmatch(cause) else with_sha(cause)
+            out.append(("incident", i if i is not None and deploys[i]["date"] <= d else before(d), d))
+    # a defect that names the task it escaped from, dated by the commit that recorded it
+    log = git(repo, "log", "--reverse", "--format=@@C %aI", "-p", "-G", "^escaped_from:", rev, "--", "docs/tasks") or ""
+    when, seen, path = None, set(), None
+    for line in log.splitlines():
+        if line.startswith("@@C "):
+            when = dt.datetime.fromisoformat(line[4:].strip().replace("Z", "+00:00")).astimezone(UTC)
+        elif line.startswith("+++ "):
+            path = line[4:]
+        elif line.startswith("+escaped_from:"):
+            m = id_rx.search(line)
+            if m and (path, m.group(0)) not in seen:
+                seen.add((path, m.group(0)))
+                out.append(("escaped_defect", with_task(m.group(0), when), when))
+    return [s for s in out if s[1] is not None]
+
+
+def dora(deploys, leads, signals, incidents, window, a, b, now, source):
+    """The four keys over [a, b). A key without its source is None with a reason in `why`."""
+    why = {}
+    span = dt.timedelta(days=window)
+    # the first deploy is not a delivery of this history's work alone, but it can fail
+    mine = [i for i, dep in enumerate(deploys) if a <= dep["date"] < b]
+    judged = [i for i in mine if deploys[i]["date"] + span <= now]
+    failed = defaultdict(set)
+    for kind, i, d in signals:
+        if i in judged and d <= deploys[i]["date"] + span:
+            failed[kind].add(i)
+    bad = set().union(*failed.values()) if failed else set()
+    weeks = (min(b, now) - a).total_seconds() / 604800.0
+    if not deploys:
+        why["deploy_frequency"] = why["change_failure_rate"] = why["lead_time_days"] = \
+            "no tag matches release_tag_regex and no deploy_workflow was read"
+    else:
+        if len(deploys) < 2:
+            why["lead_time_days"] = "one deploy only: it carries the whole prehistory"
+        if not judged:
+            why["change_failure_rate"] = "no deploy in the period is older than %d days" % window if mine \
+                else "no deploy in the period"
+    if not incidents:
+        why["time_to_restore_h"] = "no incident recorded (/teamwright:incident)"
+    elif not any(i["restored"] and i["detected"] and a <= i["detected"] < b for i in incidents):
+        why["time_to_restore_h"] = "no restored incident in the period"
+    return {
+        "deploy_source": source, "failure_window_days": window,
+        "deploys": len(mine) if deploys else None,
+        "deploy_frequency": round(len(mine) / weeks, 2) if deploys and weeks > 0 else None,
+        "lead_time_days": dist(round(d, 2) for when, d in leads if a <= when < b) if len(deploys) > 1 else None,
+        "change_failure_rate": share(len(bad), len(judged)) if judged else None,
+        "failed_by_source": {k: len(failed.get(k, ())) for k in FAILURE_SOURCES},
+        "deploys_too_recent": len(mine) - len(judged),
+        "time_to_restore_h": dist(restore_hours(incidents, a, b)) if "time_to_restore_h" not in why else None,
+        "why": why,
+    }
 
 
 FU_GLOB = "docs/tasks/*.follow-ups/*.md"
@@ -669,6 +810,10 @@ COMPARE_ROWS = (
     ("Review rounds per reviewed task", lambda r: ((r.get("summary") or {}).get("review_rounds") or {}).get("mean")),
     ("First-pass acceptance", lambda r: ((r.get("summary") or {}).get("first_pass") or {}).get("value")),
     ("Rework rate", lambda r: ((r.get("summary") or {}).get("rework_rate") or {}).get("value")),
+    ("Deploys per week", lambda r: (r.get("dora") or {}).get("deploy_frequency")),
+    ("Lead time for changes, median days", lambda r: ((r.get("dora") or {}).get("lead_time_days") or {}).get("median")),
+    ("Change failure rate", lambda r: ((r.get("dora") or {}).get("change_failure_rate") or {}).get("value")),
+    ("Time to restore, median h", lambda r: ((r.get("dora") or {}).get("time_to_restore_h") or {}).get("median")),
     ("Cycle time, median h", lambda r: ((r.get("summary") or {}).get("cycle_h") or {}).get("median")),
 )
 
@@ -1080,12 +1225,16 @@ def security_block(repo, rev, recs, id_rx, done_ids, a, b, today):
 
 # ---------------------------------------------------------------- incidents
 
-def incident_block(repo, rev, a, b):
-    """Incidents detected in [a, b), from the records with `type: incident` at `rev`. None
-    when the project never recorded one: that is no data, not zero incidents."""
+def restore_hours(rows, a, b):
+    return [hours(r["detected"], r["restored"]) for r in rows
+            if r["detected"] and a <= r["detected"] < b and r["restored"] and r["restored"] >= r["detected"]]
+
+
+def incident_rows(repo, rev):
+    """The records with `type: incident` at `rev`."""
     task = hook_module(repo, "_task")
     if not task or not hasattr(task, "postmortem"):
-        return None
+        return []
     out = git(repo, "grep", "-lE", r"^type:[[:space:]]*incident[[:space:]]*$", rev, "--", "docs/tasks") or ""
     rows = []
     for line in out.splitlines():
@@ -1098,8 +1247,15 @@ def incident_block(repo, rev, a, b):
             continue
         s = lambda k: rec.get(k) if isinstance(rec.get(k), str) else ""  # noqa: E731,B023
         rows.append({"detected": task.when(s("detected_at")), "restored": task.when(s("restored_at")),
+                     "caused_by": s("caused_by").strip(),
                      "severity": s("severity").strip().lower() or "unknown", "done": task.status(rec) == "DONE",
                      "principle": bool(re.search(r"\bP-\d+\b", task.postmortem(text).get("Follow-up", "")))})
+    return rows
+
+
+def incident_block(rows, a, b):
+    """Incidents detected in [a, b). None when the project never recorded one: that is no
+    data, not zero incidents."""
     if not rows:
         return None
     mine = [r for r in rows if r["detected"] and a <= r["detected"] < b]
@@ -1107,8 +1263,7 @@ def incident_block(repo, rev, a, b):
     return {"detected": len(mine), "not_restored": sum(1 for r in mine if not r["restored"]),
             "undated": sum(1 for r in rows if not r["detected"]),
             "by_severity": dict(Counter(r["severity"] for r in mine).most_common()),
-            "restore_h": dist(hours(r["detected"], r["restored"]) for r in mine
-                              if r["restored"] and r["restored"] >= r["detected"]),
+            "restore_h": dist(restore_hours(rows, a, b)),
             "with_principle": share(sum(1 for r in closed if r["principle"]), len(closed))}
 
 
@@ -1396,6 +1551,34 @@ def render_md(rep, max_weeks):
             rows.append(("Gate time", NO_DATA + " (no scripts/tw-gate run in the logs)"))
         for k, v in rows:
             L.append("| %s | %s |" % (k, v))
+    do = rep.get("dora")
+    if do:
+        why = do["why"]
+        nd = lambda key: "%s (%s)" % (NO_DATA, why[key])  # noqa: E731
+        src = ", ".join("%s %d" % (k.replace("_", " "), n) for k, n in do["failed_by_source"].items() if n)
+        L += ["", "## DORA keys", "", "| Key | Value |", "|---|---|",
+              "| Deployment frequency, per week | %s |" % (
+                  nd("deploy_frequency") if "deploy_frequency" in why else
+                  "%s (%d deploys, from %s)" % (fmt(do["deploy_frequency"]), do["deploys"], do["deploy_source"])),
+              "| Lead time for changes, days: median / p75 (n commits) | %s |" % (
+                  nd("lead_time_days") if "lead_time_days" in why else fmt_dist(do["lead_time_days"])),
+              "| Change failure rate (a failure within %d days of the deploy) | %s |" % (
+                  do["failure_window_days"], nd("change_failure_rate") if "change_failure_rate" in why else
+                  fmt_share(do["change_failure_rate"]) + (" - " + src if src else "") +
+                  ("; %d too recent to judge" % do["deploys_too_recent"] if do["deploys_too_recent"] else "")),
+              "| Time to restore, h: median / p75 (n incidents) | %s |" % (
+                  nd("time_to_restore_h") if "time_to_restore_h" in why else fmt_dist(do["time_to_restore_h"]))]
+        if rep["events"] and any(e["before"]["dora"]["deploys"] or e["after"]["dora"]["deploys"] for e in rep["events"]):
+            L += ["", "Before → after the process events (same windows as above):", "",
+                  "| Event | Deploys/wk | Lead time, days | Change failure rate | Time to restore, h |", "|---|---|---|---|---|"]
+            for e in rep["events"]:
+                b, a = e["before"]["dora"], e["after"]["dora"]
+                L.append("| %s | %s → %s | %s → %s | %s → %s | %s → %s |" % (
+                    e["name"], fmt(b["deploy_frequency"], "-"), fmt(a["deploy_frequency"], "-"),
+                    fmt_dist(b["lead_time_days"]), fmt_dist(a["lead_time_days"]),
+                    fmt_share(b["change_failure_rate"]) if b["change_failure_rate"] else "-",
+                    fmt_share(a["change_failure_rate"]) if a["change_failure_rate"] else "-",
+                    fmt_dist(b["time_to_restore_h"]), fmt_dist(a["time_to_restore_h"])))
     inc = rep.get("incidents")
     if inc:
         L += ["", "## Incidents", "", "| Metric | Value |", "|---|---|",
@@ -1499,6 +1682,8 @@ def main(argv=None):
         agent_rx = re.compile(cfg.get("agent_author_regex", DEFAULT_AGENT_AUTHOR_RE), re.I)
         bot_rx = re.compile(cfg.get("bot_regex", DEFAULT_BOT_RE), re.I)
         tag_rx = re.compile(cfg.get("release_tag_regex", DEFAULT_RELEASE_TAG_RE))
+        hotfix_rx = re.compile(cfg.get("hotfix_regex", DEFAULT_HOTFIX_RE), re.I)
+        rollback_rx = re.compile(cfg.get("rollback_tag_regex", DEFAULT_ROLLBACK_TAG_RE), re.I)
     except re.error as e:
         die("a regex in the config does not compile: %s" % e)
     since, until = parse_day(ns.since, "--since"), parse_day(ns.until, "--until")
@@ -1665,7 +1850,26 @@ def main(argv=None):
         prof_text = ""
     log_dirs = [l for l in ns.logs if os.path.isdir(l)] or [os.path.join(top, ".teamwright", "logs")]
     fr_block = first_release(top, ns.rev, log_dirs, fu_items, p0, p1, profile_of(prof_text))
-    leads, tag_dates = release_lead_times(top, ns.rev, tag_rx, {c["sha"]: c["date"] for c in commits if not c["ledger"]})
+    # deploys: release tags, else the successful runs of the workflow the project named
+    points, deploy_source = [t for t in tags_at(top, ns.rev, tag_rx)], "release tags"
+    tag_dates = [d for _, d in points]
+    commit_dates = {c["sha"]: c["date"] for c in commits if not c["ledger"]}
+    if not points and cfg.get("deploy_workflow"):
+        if ns.ci:
+            points, why = workflow_deploys(top, str(cfg["deploy_workflow"]))
+            deploy_source = "runs of %s" % cfg["deploy_workflow"]
+            if why:
+                warn("deploys-skipped", "Deploys not read: %s." % why)
+        else:
+            warn("deploys-skipped", "Deploys not read: `deploy_workflow` needs --ci.")
+    deploys = deploys_of(top, points)
+    leads = lead_times(deploys, commit_dates)
+    incidents = incident_rows(top, ns.rev)
+    signals = failure_signals(top, ns.rev, commits, id_rx, deploys, hotfix_rx, rollback_rx, incidents) if deploys else []
+
+    def dora_in(a, b):
+        return dora(deploys, leads, signals, incidents, int(cfg.get("failure_window_days", 7)), a, b, now,
+                    deploy_source if deploys else None)
     summary["release_lead_days"] = dist(round(d, 2) for when, d in leads if p0 <= when < p1) \
         if len(tag_dates) > 1 else None
     summary["releases_per_week"] = round(sum(1 for d in tag_dates if p0 <= d < p1) / (len(weekly) or 1), 2) \
@@ -1744,7 +1948,7 @@ def main(argv=None):
                 "rework_acceptance_rate": s["rework_acceptance_rate"],
                 "first_pass": s["first_pass"],
                 "follow_ups": follow_up_window(fu_items, x, y, s["tasks_done"]),
-                "review_rounds": s["review_rounds"],
+                "review_rounds": s["review_rounds"], "dora": dora_in(x, y),
                 "tests_at_start": counter.at(x)[0], "tests_at_end": counter.at(y)[0],
                 "partial": x < dates[0] or y > dates[-1],
             }
@@ -1846,7 +2050,7 @@ def main(argv=None):
         "sources": {"git": True, "hooks": bool(jr), "transcripts": bool(tr), "ci": ci is not None},
         "summary": summary, "weekly": weekly, "tasks": task_rows, "events": ev_out,
         "warnings": warnings, "first_release": fr_block,
-        "security": sec, "incidents": incident_block(top, ns.rev, p0, p1),
+        "security": sec, "incidents": incident_block(incidents, p0, p1), "dora": dora_in(p0, p1),
     }
     if ns.compare:
         base = read_json(ns.compare)
