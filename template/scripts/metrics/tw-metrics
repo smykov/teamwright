@@ -992,7 +992,90 @@ def journal_facts(eng, opt, id_rx):
             end = max(r["ts"] for r in part)
             for model, t in eng.session_tokens(part).items():
                 usage.append((end, task, model, t, sid))
-    return {"files": len(files), "usage": usage, "events": events, "sessions": st}
+    return {"files": len(files), "usage": usage, "events": events, "sessions": st, "recs": recs}
+
+
+# ---------------------------------------------------------------- security (scripts/tw-sec)
+
+def hook_module(repo, name):
+    """The project's scripts/hooks/<name>.py, else the kit's copy next to this script."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for d in (os.path.join(repo, "scripts", "hooks"), os.path.join(here, "..", "hooks")):
+        path = os.path.join(d, name + ".py")
+        if os.path.isfile(path):
+            try:
+                spec = importlib.util.spec_from_file_location("tw_metrics_" + name.strip("_"), path)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return mod
+            except Exception:   # a broken project copy: these numbers are no data
+                return None
+    return None
+
+
+def dependency_tasks(repo, rev, id_rx, a, b):
+    """Tasks whose commits in [a, b) touched a dependency manifest (by the id in the subject)."""
+    deps = hook_module(repo, "_deps")
+    if not deps:
+        return None
+    out = git(repo, "log", "--no-merges", "--format=@@C %aI %s", "--name-only", rev) or ""
+    tasks, cur = set(), None
+    for line in out.splitlines():
+        if line.startswith("@@C "):
+            _, when, subject = (line + " ").split(" ", 2)
+            m = id_rx.search(subject)
+            t = dt.datetime.fromisoformat(when.replace("Z", "+00:00")).astimezone(UTC)
+            cur = m.group(0) if m and a <= t < b else None
+        elif cur and line.strip() and deps.is_manifest(line.strip()):
+            tasks.add(cur)
+    return tasks
+
+
+def security_block(repo, rev, recs, id_rx, done_ids, a, b, today):
+    """New findings per done task, how many a gate stopped and how long until they were gone.
+    From the `sec` lines of the journal (tw-sec, one per run); None when it never ran."""
+    runs = defaultdict(list)
+    for r in recs:
+        raw = r["raw"]
+        if r["event"] == "sec" and r["ts"] and id_rx.fullmatch(str(raw.get("task") or "")):
+            runs[str(raw["task"])].append((r["ts"], raw))
+    keys = lambda raw, kind, what: set((raw.get(kind) or {}).get(what) or [])  # noqa: E731
+    done = [t for t in done_ids if t in runs]
+    out = {"tasks_checked": share(len(done), len(done_ids))}
+    fix_h, still = [], 0
+    for kind in ("sca", "sast"):
+        # `off` and `missing` are not a clean result
+        ran = [t for t in done if any((raw.get(kind) or {}).get("state") not in ("off", "missing", None)
+                                      for _, raw in runs[t])]
+        found = [set().union(*(keys(raw, kind, "new") for _, raw in runs[t])) for t in ran]
+        stopped = 0
+        for t in ran:
+            seq = sorted(runs[t], key=lambda x: x[0])
+            first = {}
+            for ts, raw in seq:
+                for k in keys(raw, kind, "blocking"):
+                    first.setdefault(k, ts)
+            stopped += bool(first)
+            for k, ts in first.items():
+                last = max(t2 for t2, raw in seq if k in keys(raw, kind, "blocking"))
+                gone = next((t2 for t2, raw in seq if t2 > last and
+                             (raw.get(kind) or {}).get("state") not in ("off", "missing", None)), None)
+                if gone:
+                    fix_h.append(hours(ts, gone))
+                else:
+                    still += 1
+        out[kind] = {"tasks": len(ran), "new_findings": sum(len(f) for f in found),
+                     "per_task": round(sum(len(f) for f in found) / len(ran), 2) if ran else None,
+                     "tasks_stopped": share(stopped, len(ran))}
+    out["fix_h"], out["still_blocking_at_last_run"] = dist(fix_h), still
+    dep = dependency_tasks(repo, rev, id_rx, a, b)
+    out["tasks_changing_dependencies"] = len(dep) if dep is not None else None
+    conf = hook_module(repo, "_config")
+    text = git(repo, "show", "%s:.teamwright/sec-exceptions.yml" % rev)
+    if conf and hasattr(conf, "sec_exceptions"):
+        valid, problems = conf.sec_exceptions(text or "", today)
+        out["exceptions"] = {"in_force": len(valid), "not_applied": len(problems)}
+    return out if runs else None
 
 
 # ---------------------------------------------------------------- CI
@@ -1279,6 +1362,21 @@ def render_md(rep, max_weeks):
             rows.append(("Gate time", NO_DATA + " (no scripts/tw-gate run in the logs)"))
         for k, v in rows:
             L.append("| %s | %s |" % (k, v))
+    sec = rep.get("security")
+    if sec:
+        ex = sec.get("exceptions") or {}
+        L += ["", "## Security checks (scripts/tw-sec)", "", "| Metric | Value |", "|---|---|",
+              "| Done tasks with a recorded run | %s |" % fmt_share(sec["tasks_checked"])]
+        for kind, name in (("sca", "Dependency audit"), ("sast", "Static analysis")):
+            d = sec[kind]
+            L.append("| %s: new findings per task checked / tasks stopped at the threshold | %s |" % (
+                name, "%s (%d in %d) / %s" % (fmt(d["per_task"]), d["new_findings"], d["tasks"],
+                                             fmt_share(d["tasks_stopped"])) if d["tasks"] else NO_DATA + " (never ran)"))
+        L += ["| Hours from a blocking finding to the first run without it | %s; %d still there at the last run |" % (
+                  fmt_dist(sec["fix_h"]), sec["still_blocking_at_last_run"]),
+              "| Tasks that changed a dependency manifest | %s |" % fmt(sec["tasks_changing_dependencies"]),
+              "| Exceptions in force / expired or incomplete | %s / %s |" % (
+                  fmt(ex.get("in_force"), "-"), fmt(ex.get("not_applied"), "-"))]
     if rep.get("compare"):
         L.append("")
         L.append("## Compared with a baseline snapshot")
@@ -1692,6 +1790,9 @@ def main(argv=None):
                           "rounds": t["rounds"], "returned": t["returned"], "status_h": t["status_h"],
                           "tokens": t["tokens"], "cost_usd_est": t["cost_usd_est"], "active_h": t["active_h"]})
 
+    sec = security_block(top, ns.rev, jr["recs"], id_rx,
+                         [tid for tid, t in tasks.items() if t["done"] and p0 <= t["done"] < p1],
+                         p0, p1, now.date()) if jr else None
     rep = {
         "schema_version": SCHEMA_VERSION,
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1702,6 +1803,7 @@ def main(argv=None):
         "sources": {"git": True, "hooks": bool(jr), "transcripts": bool(tr), "ci": ci is not None},
         "summary": summary, "weekly": weekly, "tasks": task_rows, "events": ev_out,
         "warnings": warnings, "first_release": fr_block,
+        "security": sec,
     }
     if ns.compare:
         base = read_json(ns.compare)

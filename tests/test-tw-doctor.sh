@@ -173,6 +173,19 @@ expect_rc "the sketch alone dispatches no CI on the chain's branch" "missing" "$
 sedi 's/^          gh workflow run teamwright-stage.yml$/          gh workflow run teamwright-stage.yml; gh workflow run ci.yml --ref "task\/T-1"/' .github/workflows/teamwright-stage.yml
 expect_rc "a CI dispatch on the task branch" "ok" "$(st workflow-ci-dispatch)"
 W=.github/workflows/teamwright-stage.yml; cp "$W" "$TMP/wf.yml"
+expect_rc "the sketch itself has no known workflow risk" "ok" "$(st workflow-security)"
+risk() {  # risk NAME SED-EXPR TEXT : the sketch with one change -> warn naming TEXT
+  sedi "$2" "$W"
+  case "$(st workflow-security) $(field workflow-security evidence)" in
+    warn*"$3"*) ok "$1" ;; *) bad "$1" "$(field workflow-security evidence)" ;; esac
+  cp "$TMP/wf.yml" "$W"
+}
+risk "an action on a tag" 's/actions\/checkout@[0-9a-f]*/actions\/checkout@v4/' "actions/checkout@v4"
+risk "pull_request_target" 's/^  workflow_dispatch:/  pull_request_target:/' "pull_request_target"
+risk "Issue text in a shell command" 's/^          gh workflow run teamwright-stage.yml/          echo "${{ github.event.issue.title }}"; gh workflow run teamwright-stage.yml/' "through \`env:\`"
+risk "no permissions block" '/^permissions:/d' "permissions"
+sedi 's/^    env:  .*/    env:\n      TITLE: ${{ github.event.issue.title }}/' "$W"
+expect_rc "the same text through env: is fine" "ok" "$(st workflow-security)"; cp "$TMP/wf.yml" "$W"
 swap() { python3 -c 'import sys; p=sys.argv[1]; s=open(p).read(); open(p,"w").write(s.replace(sys.argv[2], sys.argv[3]))' "$W" "$1" "$2"; }
 swap 'gh workflow run ci.yml --ref "task/T-1"' 'gh workflow run ci.yml --ref main'
 expect_rc "a CI dispatch on main is not on the task branch" "missing" "$(st workflow-ci-dispatch)"

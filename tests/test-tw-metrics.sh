@@ -298,6 +298,35 @@ expect_rc "a session over several tasks gives none of them its tokens" "None Non
   "$(q "' '.join([str(t['tokens']) for t in d['tasks'] if t['id'] in ('T-4','T-5')] + [str(d['summary']['task_token_missing']['shared_session'])])")"
 cd "$R" || exit 1
 
+# security checks (#57): from the journal's `sec` lines
+Q="$TMP/secm"; mkdir -p "$Q/.teamwright/logs" "$Q/web" && cd "$Q" || exit 1
+git init -q -b main .
+c 2026-04-01T08:00:00 "chore: init" web/readme.md
+for n in 1 2 3; do c "2026-04-0${n}T09:00:00" "chore(task): T-$n TODO→IN_PROGRESS"; c "2026-04-0${n}T20:00:00" "chore(task): T-$n CODE_COMPLETE→DONE"; done
+printf '{"dependencies": {"x": "1"}}\n' > web/package.json; git add web; c 2026-04-02T10:00:00 "feat(web): T-2 x"
+python3 "$M" --format json > "$J" 2>/dev/null
+expect_rc "tw-sec never ran: security is no data" None "$(q "d['security']")"
+secl() {  # secl TIME TASK NEW BLOCKING SAST-STATE
+  printf '{"ts":"%s","event":"sec","task":"%s","exit":0,"sca":{"state":"osv-scanner","new":%s,"blocking":%s},"sast":{"state":"%s","new":[],"blocking":[]}}\n' "$@" >> .teamwright/logs/sec.jsonl
+}
+secl 2026-04-01T10:00:00Z T-1 '[]' '[]' off
+secl 2026-04-02T10:00:00Z T-2 '["a","b"]' '["a"]' missing
+secl 2026-04-02T11:00:00Z T-2 '["a","b"]' '["a"]' missing
+secl 2026-04-02T13:00:00Z T-2 '["b"]' '[]' missing
+printf 'exceptions:\n  - id: R-1\n    reason: no fix yet\n    expires: 2999-01-01\n  - id: R-2\n    reason: old\n    expires: 2020-01-01\n' > .teamwright/sec-exceptions.yml
+git add .teamwright/sec-exceptions.yml; c 2026-04-02T14:00:00 "chore: exceptions"
+python3 "$M" --format json > "$J" 2>"$TMP/err"; expect_rc "security: json run exits 0" 0 "$?"
+expect_rc "done tasks with a run; findings counted once over the task's runs" "2/3 2 1.0 1/2" \
+  "$(q "'%(num)d/%(n)d' % d['security']['tasks_checked'], d['security']['sca']['new_findings'], d['security']['sca']['per_task'], '%(num)d/%(n)d' % d['security']['sca']['tasks_stopped']" | tr -d "(),'")"
+expect_rc "from the first run that blocked to the first one without the finding" "3.0 0" "$(q "d['security']['fix_h']['median'], d['security']['still_blocking_at_last_run']" | tr -d '(),')"
+expect_rc "a tool switched off or missing is not a clean result" "0 None" "$(q "d['security']['sast']['tasks'], d['security']['sast']['per_task']" | tr -d '(),')"
+expect_rc "tasks that changed a manifest; exceptions in force and expired" "1 1 1" \
+  "$(q "d['security']['tasks_changing_dependencies'], d['security']['exceptions']['in_force'], d['security']['exceptions']['not_applied']" | tr -d '(),')"
+python3 "$M" > "$TMP/md" 2>&1
+has "markdown: a security section" "$TMP/md" "## Security checks (scripts/tw-sec)"
+has "markdown: static analysis that never ran is no data" "$TMP/md" "no data (never ran)"
+cd "$R" || exit 1
+
 # config errors are loud
 printf '{"windw_days": 3}\n' > .teamwright/tw-metrics.json
 python3 "$M" >/dev/null 2>&1; expect_rc "an unknown config key is an error" 2 "$?"

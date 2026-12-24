@@ -149,7 +149,7 @@ Missing altogether:
 - Tamper evidence for stamps, ledgers and journals.
 - A check that a project's repository has branch protection.
 - Allow-listing or review of MCP servers after install.
-- Any scan of the kit's own workflows and scripts (#57). The dependency audit of projects: TM-20; SAST of the code agents write: TM-38, off by default.
+- Static analysis of the kit's own scripts beyond shellcheck. Its workflow and the example in `docs/usage.md` can be checked with actionlint and zizmor (`tests/lint-workflows.sh`, not in CI yet), and the doctor names the known risks of a project's contour workflow (`scripts/tw-doctor.py::def workflow_risks`). The dependency audit of projects: TM-20; SAST of the code agents write: TM-38, off by default.
 
 ## Checklist comparison
 

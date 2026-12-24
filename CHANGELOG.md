@@ -2,6 +2,16 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.39.0] - 2026-12-24
+
+### Added
+- **Security checks in the metrics** (#57). `scripts/tw-sec` adds one line per run to `.teamwright/logs/sec.jsonl` (counts and hashed keys), and `tw-metrics` reports new findings per done task, tasks stopped at the threshold, time until a blocking finding was gone, tasks that changed dependencies, and exceptions in force and expired.
+- **The doctor checks the contour workflow for known risks** (`workflow-security`): an action not pinned to a commit, `pull_request_target`, Issue or branch text inside a shell command, missing or `write-all` permissions.
+- `make lint-workflows`: actionlint and zizmor over the kit's own workflow and the example in `docs/usage.md`.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.38.0] - 2026-12-24
 
 ### Added

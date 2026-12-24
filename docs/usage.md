@@ -83,7 +83,7 @@ jobs:
       TEAMWRIGHT_KIT: /opt/teamwright
       TEAMWRIGHT_PLUGIN_DIR: /opt/teamwright
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4   # zizmor: ignore[artipacked] later steps push
         with: { fetch-depth: 0, clean: false }
       - name: Work branch
         run: |
