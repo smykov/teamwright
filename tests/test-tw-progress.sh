@@ -116,10 +116,10 @@ mk T-6 DEFERRED "absorbed_by: T-2"
 mk T-7 TODO
 git add -A; git commit -qm sprint
 A='d["active_sprint"]'
-row() { q "next(t for t in $A['open_tasks'] if t['id']=='$1')$2"; }
+row() { q "next(t for t in ${A}['open_tasks'] if t['id']=='$1')$2"; }
 expect_rc "open tasks in the file's order without DONE, then those only the record puts in the sprint" \
-  "T-4 T-3 T-5 T-6 T-7 T-2 T-9" "$(q "' '.join(t['id'] for t in $A['open_tasks'])")"
-expect_rc "DEFERRED is listed with absorbed_by and not counted" "6 T-2" "$(q "$A['count']") $(row T-6 "['absorbed_by']")"
+  "T-4 T-3 T-5 T-6 T-7 T-2 T-9" "$(q "' '.join(t['id'] for t in ${A}['open_tasks'])")"
+expect_rc "DEFERRED is listed with absorbed_by and not counted" "6 T-2" "$(q "${A}['count']") $(row T-6 "['absorbed_by']")"
 expect_rc "an open depends_on is carried, a done one is not" "['T-3']" "$(row T-4 "['waits_for']")"
 expect_rc "blocked_on is carried and is a problem" "the owner picks a vendor|blocked" \
   "$(row T-3 "['blocked_on']")|$(row T-3 "['problems'][0]['kind']")"
@@ -127,7 +127,7 @@ expect_rc "a seam shared with another open task" "['T-5']" "$(row T-4 "['overlap
 expect_rc "a failed verification names its record" "verification failed: docs/tasks/T-5.verify/1.md" "$(row T-5 "['problems'][0]['text']")"
 expect_rc "nothing in the way: no problems" "[]" "$(row T-7 "['problems']")"
 expect_rc "a task missing from the sprint file is marked" "False True" "$(row T-2 "['in_sprint_file']") $(row T-7 "['in_sprint_file']")"
-expect_rc "an id in the file without a record is named" "['T-99']" "$(q "$A['no_record']")"
+expect_rc "an id in the file without a record is named" "['T-99']" "$(q "${A}['no_record']")"
 python3 "$PROG" --project . --sprint > "$TMP/left"
 grep -qF "  1. T-5: task T-5. VERIFY_FAIL." "$TMP/left" && ok "--sprint: tasks in work first, numbered" || bad "--sprint: tasks in work first, numbered" "$(cat "$TMP/left")"
 grep -qF "T-7: task T-7. TODO. No blockers" "$TMP/left" && ok "--sprint: No blockers, never an empty field" || bad "--sprint: No blockers, never an empty field" "$(cat "$TMP/left")"
