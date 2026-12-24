@@ -193,7 +193,13 @@ The optional, committed `.teamwright/progress.json` adapts it to a project: per-
 `area_rules` (regex over the seam, then the task text), a `milestone` (named list of plan
 stages) and an `extra_command` whose JSON is reported next to the counts — for work kept
 outside task records. `.teamwright/progress.md` holds what the project adds to the report in
-words. Both are written by `/teamwright:progress --adapt` or the progress step of adopt and init,
+words. With `sources` (`[{"kind": "spec-kit", "glob": "specs/*/tasks.md"}]`) the spec tool's lists are
+counted too: `total` is then both together, `overall` splits it into `records` and `spec_tool`, and
+`by_feature` gives each feature its records, its items without a record, its own MVP and the items
+where list and record disagree. An item a record stands for (`design_ref` names it) counts once, as
+the record; an item's id is `<feature>:T033`, because the numbers restart in every feature. The router
+warns about an open task whose seam names a feature's file while the task names no feature. Both
+adaptation files are written by `/teamwright:progress --adapt` or the progress step of adopt and init,
 from what the repository already has (an earlier progress command, the spec tool's task lists).
 
 ## tw-blockers.py: what waits for a person

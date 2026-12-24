@@ -2,6 +2,17 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.42.0] - 2026-12-24
+
+### Added
+- **Progress counts the spec tool's lists** (#21). `sources` in `.teamwright/progress.json` names Spec Kit `tasks.md` files; the report then gives the total over all work, records and spec items apart, and a table by feature with each feature's own MVP. An item whose record names it in `design_ref` counts once.
+- Optional `feature:` field in a task record. The router warns about an open task that touches a feature's files without naming the feature.
+- `/teamwright:progress --adapt` proposes `sources` for a repository with Spec Kit lists.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- With Spec Kit: run `/teamwright:progress --adapt` to turn the new counting on. The total grows by the items that have no record yet.
+
 ## [0.41.0] - 2026-12-24
 
 ### Added

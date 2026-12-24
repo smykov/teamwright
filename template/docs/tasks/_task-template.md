@@ -26,7 +26,10 @@ deploys: true
 # left empty, the task cannot reach VERIFIED or DONE: choose deliberately
 surface: ""
 # spec or plan this task implements (path + anchor, from the spec tool or docs/specs/); "" when there is none
+# (naming its items, specs/001-login/tasks.md#T033, makes this record stand for them in the progress report)
 design_ref: ""
+# the spec tool's feature (its directory name), when design_ref does not point into it
+feature: ""
 # ONLY when the change cannot be checked by an api/ui test: why, in one line. Allows `kind: manual`
 # verify records; reviewed like code, and a manual check must come from someone other than the implementer.
 verify_exception: ""

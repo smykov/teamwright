@@ -29,7 +29,11 @@ Per-project adaptation, written by `/teamwright:progress --adapt` (optional, com
   {"areas": {"T-012": "ui"},                          area per task, wins over everything
    "area_rules": [{"area": "ui", "pattern": "regex"}], tried on seam, then text, before dirs
    "milestone": {"name": "MVP", "stages": ["0 — Skeleton", "1 — Core"]},   plan stages in it
+   "sources": [{"kind": "spec-kit", "glob": "specs/*/tasks.md"}],   the spec tool's lists
    "extra_command": "python3 scripts/progress-extra.py"}   JSON on stdout -> "extra"
+`sources` (scripts/tw-features.py) are counted: `overall` has records, spec tool and both
+together, `by_feature` splits them, and an item a record stands for (its `design_ref` names
+it) counts once, as the record. Sprints, stages and areas stay about records.
 The extra command is the project's own reader for work kept outside docs/tasks/ (a spec
 tool's task list not yet split into records, an issue tracker export); its output is
 reported next to the records, never merged into their counts.
@@ -119,6 +123,8 @@ def records(project, task, only=None):
             "recurrence_of": [x for x in re.split(r"[\s,\[\]'\"]+", s("recurrence_of")) if x],
             "class": s("class"),
             "absorbed_by": s("absorbed_by"),
+            "feature": s("feature"),
+            "design_ref": s("design_ref"),
             "open_items": len(re.findall(r"^\s*- \[ \]", body, re.M)),
         }
     return out
@@ -249,6 +255,55 @@ def _tally(tasks):
             "pct": round(100 * done / counted) if counted else None}
 
 
+def _items_tally(items):
+    done = sum(i["done"] for i in items)
+    return {"done": done, "total": len(items), "deferred": 0, "pct": round(100 * done / len(items)) if items else None}
+
+
+def _sum(a, b):
+    done, total = a["done"] + b["done"], a["total"] + b["total"]
+    return {"done": done, "total": total, "deferred": a["deferred"] + b["deferred"],
+            "pct": round(100 * done / total) if total else None}
+
+
+def features_of(project, tasks, extra):
+    """(overall, by_feature, errors) over the spec tool's lists; (None, [], errors) without them."""
+    ft = _load("tw-features")
+    features, errors = ft.load(project)
+    if not features:
+        return None, [], errors
+    of, stands = {}, {}
+    for t in tasks:
+        name, ids, _ = ft.feature_of(extra.get(t["id"]) or {}, features)
+        of[t["id"]] = name
+        for i in ids:
+            stands.setdefault((name, i), []).append(t)
+    rows, free_all = [], []
+    for f in features:
+        recs = [t for t in tasks if of[t["id"]] == f["name"]]
+        free = [i for i in f["items"] if (f["name"], i["id"]) not in stands]
+        free_all += free
+        ms = [i for i in f["items"] if i["milestone"]]
+        # a milestone item a record stands for is done when its records are
+        ms_done = sum(all(t["status"] == "DONE" for t in stands[(f["name"], i["id"])])
+                      if (f["name"], i["id"]) in stands else i["done"] for i in ms)
+        rows.append(dict(_sum(_tally(recs), _items_tally(free)), feature=f["name"], dir=f["dir"],
+                         records=_tally(recs), spec_tool=_items_tally(free), with_record=len(f["items"]) - len(free),
+                         milestone={"name": "MVP", "done": ms_done, "total": len(ms), "deferred": 0,
+                                    "pct": round(100 * ms_done / len(ms))} if ms else None,
+                         open_items=["%s:%s" % (f["name"], i["id"]) for i in free if not i["done"]],
+                         # the list and the record disagree: one of them was not updated
+                         out_of_step=["%s:%s" % (f["name"], i["id"]) for i in f["items"]
+                                      if (f["name"], i["id"]) in stands and i["done"] != all(
+                                          t["status"] == "DONE" for t in stands[(f["name"], i["id"])])]))
+    rest = [t for t in tasks if of[t["id"]] is None]
+    if rest:
+        rows.append(dict(_tally(rest), feature=None, dir=None, records=_tally(rest), spec_tool=_items_tally([]),
+                         with_record=0, milestone=None, open_items=[], out_of_step=[]))
+    recs, spec = _tally(tasks), _items_tally(free_all)
+    return {"all": _sum(recs, spec), "records": recs, "spec_tool": spec}, rows, errors
+
+
 def report(project):
     tw = _load("tw-next")
     task, config = tw._load_helpers(project)
@@ -328,6 +383,8 @@ def report(project):
     if adapt.get("extra_command"):
         extra_out, extra_error = run_extra(project, str(adapt["extra_command"]))
 
+    overall, by_feature, feature_errors = features_of(project, tasks, extra)
+
     oqs = tw.open_questions(project)
     if hasattr(tw, "mark_delivered"):
         tw.mark_delivered(project, base, st)  # the router's rule: deploying tasks wait for DRAIN
@@ -347,7 +404,7 @@ def report(project):
         "recurrences": [{"task": t["id"], "of": t["recurrence_of"]} for t in open_ if t["recurrence_of"]],
         "two_plus_review_rounds": [{"task": t["id"], "rounds": t["review_rounds"]}
                                    for t in open_ if t["review_rounds"] >= 2],
-        "warnings": tw.warnings_for(base, oqs),
+        "warnings": tw.warnings_for(base, oqs) + tw.feature_warnings(project, base),
     }
 
     def g(*a):
@@ -360,7 +417,9 @@ def report(project):
         "installed": True,
         "mode": st.get("mode"),
         "paused": st.get("pause"),
-        "total": _tally(tasks),
+        "total": overall["all"] if overall else _tally(tasks),
+        "overall": overall,      # null without `sources` in the adaptation
+        "by_feature": by_feature,
         "by_status": dict(sorted(by_status.items())),
         "by_sprint": by_sprint,
         "active_sprint": sprint_left(tw, task, project, tasks, extra, cands, oqs, github),
@@ -374,7 +433,7 @@ def report(project):
         "adapted": bool(adapt),
         "adaptation_notes": os.path.isfile(os.path.join(project, ".teamwright", "progress.md")),
         "extra": extra_out,
-        "errors": [e for e in (adapt_error, extra_error) if e],
+        "errors": [e for e in [adapt_error, extra_error] + feature_errors if e],
         "next": {"action": nxt["action"], "task": nxt["task"], "reason": nxt["reason"]},
         # the first release (process.release): day-0 checklist, day N of the deadline, FR done
         "release": release,
@@ -558,6 +617,14 @@ def human(r):
                  _pct(r["total"]), ", deferred %d" % r["total"]["deferred"] if r["total"]["deferred"] else "",
                  r["mode"] or "-", r["git"]["branch"] or "-", " | PAUSED" if r["paused"] else ""),
              "  status: " + (", ".join("%s %d" % kv for kv in r["by_status"].items()) or "no tasks")]
+    o = r.get("overall")
+    if o:
+        lines.append("  of these: task records %s, spec tool items without a record %s" % (
+            _pct(o["records"]), _pct(o["spec_tool"])))
+    for f in r.get("by_feature") or []:
+        lines.append("  feature %s: %s%s%s" % (
+            f["feature"] or "(none)", _pct(f), ", MVP " + _pct(f["milestone"]) if f["milestone"] else "",
+            ", list and record disagree: " + ", ".join(f["out_of_step"]) if f["out_of_step"] else ""))
     for s in r["by_sprint"]:
         lines.append("  sprint %s%s: %s%s" % (s["sprint"], " (active)" if s["active"] else "", _pct(s),
                                              " - " + s["goal"] if s["goal"] else ""))

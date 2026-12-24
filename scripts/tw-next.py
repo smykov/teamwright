@@ -579,6 +579,8 @@ def load_tasks(project, task, only=None):
             "acceptance_items": len(re.findall(r"(?m)^\s*-\s*\[[ xX]\]", task.section(text, "Acceptance")))
             if hasattr(task, "section") else 0,
             "title": rec.get("title") if isinstance(rec.get("title"), str) else "",
+            "feature": (rec.get("feature") or "").strip() if isinstance(rec.get("feature"), str) else "",
+            "design_ref": (rec.get("design_ref") or "").strip() if isinstance(rec.get("design_ref"), str) else "",
             # an incident nobody has marked restored: a person restores, not a stage
             "incident_on": rec.get("type") == "incident" and not str(rec.get("restored_at") or "").strip()
             and (task.status(rec) or "TODO") in ("TODO", "ANALYSIS", "IN_PROGRESS"),
@@ -955,6 +957,20 @@ def is_ready(t, tasks, oqs, after="verified"):
     return t["status"] == "TODO" and not blockers(t, oqs) and deps_done(t, tasks, after)
 
 
+def feature_warnings(project, tasks):
+    """Open tasks that touch a spec tool feature's files without naming it (only with
+    `sources` in .teamwright/progress.json)."""
+    if not os.path.isfile(os.path.join(project, ".teamwright", "progress.json")):
+        return []
+    try:
+        ft = _script("tw-features")
+        features, _ = ft.load(project)
+        return ft.unlinked_warnings([t for t in _sorted(tasks.values()) if t["status"] not in CLOSED + ("VERIFIED",)],
+                                    features, _parallel_mod().seam_paths) if features else []
+    except Exception:   # a report's extra, never a reason to stop routing
+        return []
+
+
 def warnings_for(tasks, oqs):
     """Record problems the router can see but does not decide on."""
     out = []
@@ -1309,14 +1325,19 @@ def _github_mod():
     return mod
 
 
-def _parallel_mod():
-    """tw-parallel.py's seam logic (seam_paths, overlap): one definition of "two tasks touch
-    the same code", used here as a hint for batching."""
+def _script(name):
+    """Another script of the kit as a module."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("tw_parallel", os.path.join(KIT, "scripts", "tw-parallel.py"))
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), os.path.join(KIT, "scripts", name + ".py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _parallel_mod():
+    """tw-parallel.py's seam logic (seam_paths, overlap): one definition of "two tasks touch
+    the same code", used here as a hint for batching."""
+    return _script("tw-parallel")
 
 
 def config_areas(project):
@@ -1718,7 +1739,7 @@ def decide(project, taken=None, stage=None, ids=None, worked=None):
     first["counts"] = {}
     for t in tasks.values():
         first["counts"][t["status"]] = first["counts"].get(t["status"], 0) + 1
-    first["warnings"] = helper_warnings(project) + warnings_for(tasks, oqs) + drift_warnings(project)
+    first["warnings"] = helper_warnings(project) + warnings_for(tasks, oqs) + feature_warnings(project, tasks) + drift_warnings(project)
     first["install_drift"] = [t for _, t in install_drift(project)]
     first["settings"] = proc
     first["release"] = release

@@ -187,4 +187,48 @@ expect_rc "a fetched remote task branch is read" "origin/task/T-2 IN_PROGRESS" \
 expect_rc "under the cap: nothing left unread" 0 "$(q "${A}['branches_skipped']")"
 expect_rc "over the cap: the number left unread is reported" 1 "$(TEAMWRIGHT_PROGRESS_BRANCHES=2 q "${A}['branches_skipped']")"
 
+# the spec tool's lists as a work source (#21)
+FP="$TMP/feat"; mkdir -p "$FP/specs/001-login" "$FP/specs/002-export" "$FP/.teamwright"; cd "$FP" || exit 1; git init -q -b main .
+cat > specs/001-login/tasks.md <<'EOF'
+# Tasks: login
+## Phase 1: Setup
+- [x] T001 Create src/auth/session.py
+## Phase 3: User Story 1 - Sign in (Priority: P1) 🎯 MVP
+- [ ] T002 [P] [US1] Form in src/auth/form.py
+- [x] T003 [US1] Route
+## Phase 4: User Story 2
+- [ ] T004 [US2] Reset
+EOF
+printf '# Tasks: export\n## Phase 1\n- [X] T001 Csv in src/export/csv.py\n- [ ] T002 Pdf\n' > specs/002-export/tasks.md
+mk T-1 DONE; mk T-2 IN_PROGRESS; mk T-3 TODO; mk T-4 TODO
+front() { python3 - "docs/tasks/$1.md" "$2" <<'PY'
+import sys
+p, line = sys.argv[1:]
+s = open(p).read(); open(p, "w").write(s.replace("\nstatus:", "\n" + line.replace("|", "\n") + "\nstatus:", 1))
+PY
+}
+git add -A; git commit -qm init
+expect_rc "without sources: records only, as before" "None 4" "$(q "d['overall'], d['total']['total']" | tr -d '(),')"
+echo '{"sources": [{"kind": "spec-kit", "glob": "specs/*/tasks.md"}]}' > .teamwright/progress.json
+front T-1 "design_ref: specs/001-login/tasks.md#T002"
+front T-2 "feature: 002"
+expect_rc "all = records + items without a record; a linked item counts once" "9 4 5" \
+  "$(q "d['overall']['all']['total'], d['overall']['records']['total'], d['overall']['spec_tool']['total']" | tr -d '(),')"
+expect_rc "total is all sources" "4 9" "$(q "d['total']['done'], d['total']['total']" | tr -d '(),')"
+feat() { q "[f for f in d['by_feature'] if f['feature'] == $1][0]$2"; }
+expect_rc "a feature: its records and its free items" "1 3" "$(feat "'001-login'" "['records']['total']") $(feat "'001-login'" "['spec_tool']['total']")"
+expect_rc "a feature by its number" 1 "$(feat "'002-export'" "['records']['total']")"
+expect_rc "records of no feature have their own row" 2 "$(feat None "['total']")"
+expect_rc "ids are compound: the numbers restart in every feature" "['002-export:T002']" "$(feat "'002-export'" "['open_items']")"
+expect_rc "MVP per feature: up to the MVP phase, a linked item by its record" "3 3" "$(feat "'001-login'" "['milestone']['done']") $(feat "'001-login'" "['milestone']['total']")"
+expect_rc "a feature without an MVP phase has no milestone" None "$(feat "'002-export'" "['milestone']")"
+expect_rc "the record is DONE, the list is not ticked: named" "['001-login:T002']" "$(feat "'001-login'" "['out_of_step']")"
+front T-3 "analysis:|  seam: src/auth/session.py:10"
+front T-4 "feature: 009"
+W="$(python3 "$KIT/scripts/tw-next.py" --project . --json | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)["warnings"]))')"
+grep -qF "T-3 touches files of feature 001-login" <<< "$W" && ok "the router warns: a feature's file, no link" || bad "router warns about the missing link" "$W"
+grep -qF "names no feature of the spec tool" <<< "$W" && ok "a feature that does not exist is named" || bad "unknown feature named" "$W"
+echo '{"sources": [{"kind": "other", "glob": "x"}, {"kind": "spec-kit", "glob": "../*/tasks.md"}]}' > .teamwright/progress.json
+expect_rc "an unknown kind and a glob that finds nothing in the project are errors" 2 "$(q "len(d['errors'])")"
+
 finish
