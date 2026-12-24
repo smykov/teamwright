@@ -1,7 +1,7 @@
 ---
 name: metrics
 description: Weekly snapshot of agentic development metrics from git, the hook journal and Claude Code transcripts — throughput, cycle time (median, p75, n), review rounds, rework, fix and revert share, test functions per week, agent share with a broken-trailer warning, tokens and notional cost per task, and before/after windows around process events. Read-only; --write saves docs/metrics/metrics-<date>.md|json. Use when the owner asks how the agentic process performs, wants a baseline before a change, or a weekly snapshot.
-argument-hint: "[--since YYYY-MM-DD] [--until YYYY-MM-DD] [--window-days N] [--event NAME=YYYY-MM-DD ...] [--format md|json] [--write] [--ci] [--compare snapshot.json]"
+argument-hint: "[--since YYYY-MM-DD] [--until YYYY-MM-DD] [--window-days N] [--event NAME=YYYY-MM-DD ...] [--format md|json] [--write] [--ci] [--compare snapshot.json] [--portfolio REPO ... [--anonymize]]"
 allowed-tools: Bash(python3 scripts/metrics/tw-metrics *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/template/scripts/metrics/tw-metrics" *) Bash(git status *) Bash(git log *) Bash(test -f *)
 ---
 
@@ -35,6 +35,8 @@ Without `--format`, the output is Markdown. For your own reading of the numbers,
 7. **DORA keys** — the script's four rows as they are, `no data` with its reason included. The failure rate always with its sources in brackets; no comparison with industry levels.
 8. **Incidents** — the script's section, when present. None recorded is "no data", not "no incidents".
 9. **Limitations** — every warning, in the script's order. The agent-share warnings (`trailer-break`, `trailer-off`, `trailer-missing`) go first when present: the agent share is then a broken measurement, not less agent work.
+
+With `--portfolio` the output is one table over several repositories: show it as it is, with its limitations, and skip the sections above. `[2 of 3]` in the total means the third has no such number; never fill it in. Different periods per row → propose `--since` and `--until`. The owner wants to publish it → `--anonymize`, and do not name the repositories in the text around the table either. Read only the repositories the owner named or listed in the config.
 
 Task ids are hashed in the output; keep them that way in the report. Use `--raw-ids` only when the owner asks, and only for a local reading.
 

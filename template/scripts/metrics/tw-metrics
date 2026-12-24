@@ -8,6 +8,7 @@ already authenticated `gh` for workflow runs and is skipped with a warning other
     tw-metrics --format json                     the same as JSON (schema below)
     tw-metrics --since 2026-01-05 --until 2026-03-29
     tw-metrics --event gates-on=2026-02-02 --window-days 21
+    tw-metrics --portfolio ../a ../b --anonymize one row per repository and a total
     tw-metrics --write                           also docs/metrics/metrics-<YYYY-MM-DD>.md|json
 
 Sources, each optional (a missing one is `no data`, never 0):
@@ -30,7 +31,7 @@ trailer-coverage break detector. Options of this tool live in .teamwright/tw-met
 agent_author_regex, bot_regex, release_tag_regex, transcripts, min_sample,
 event_merge_days; for the DORA block deploy_workflow (a workflow file whose successful runs
 are the deploys when no release tag matches; needs --ci), failure_window_days (7),
-hotfix_regex, rollback_tag_regex.
+hotfix_regex, rollback_tag_regex; portfolio (repositories of --portfolio, relative to this one).
 
 Privacy: task ids are hashed (salted with the repository's root commit) unless --raw-ids;
 no e-mail, author name, commit subject, prompt text or path outside the repository is
@@ -119,7 +120,8 @@ DEFAULT_RELEASE_TAG_RE = r"^v?\d+(\.\d+)+$"
 CONFIG_KEYS = {"window_days", "active_gap_minutes", "tests", "prices", "events",
                "agent_author_regex", "bot_regex", "release_tag_regex", "transcripts",
                "min_weeks", "min_tasks", "min_sample", "event_merge_days",
-               "deploy_workflow", "failure_window_days", "hotfix_regex", "rollback_tag_regex"}
+               "deploy_workflow", "failure_window_days", "hotfix_regex", "rollback_tag_regex",
+               "portfolio"}
 DEFAULT_HOTFIX_RE = r"^hotfix\b"
 DEFAULT_ROLLBACK_TAG_RE = r"rollback"
 MIN_SAMPLE = 5      # a median over fewer tasks is printed as too few (min_sample)
@@ -826,6 +828,136 @@ def compare_rows(baseline, this):
             return None
         return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
     return [{"metric": name, "baseline": num(f, baseline), "this": num(f, this)} for name, f in COMPARE_ROWS]
+
+
+# --portfolio: (key, column title, kind, value of one report). A share is {value, num, n}, a
+# sum is a number, a median is (its value, the values it is over), a mean is {mean, n}.
+def _done_values(r, key):
+    return [t[key] for t in r["tasks"] if t.get("done") and t.get(key) is not None]
+
+
+PORTFOLIO = (
+    ("work_commits", "Work commits", "sum", lambda r: r["summary"]["work_commits"]),
+    ("agent_share", "Agent share", "share", lambda r: r["summary"]["agent_share"]),
+    # no task record moved in the period: the repository has no such source, not zero tasks
+    ("tasks_done", "Tasks done", "sum", lambda r: r["summary"]["tasks_done"] if r["tasks"] else None),
+    ("cycle_h", "Cycle time, median h", "median",
+     lambda r: (r["summary"]["cycle_h"]["median"], _done_values(r, "cycle_h"))),
+    ("review_rounds", "Review rounds", "mean", lambda r: r["summary"]["review_rounds"]),
+    ("first_pass", "First-pass acceptance", "share", lambda r: r["summary"]["first_pass"]),
+    ("rework_rate", "Rework", "share", lambda r: r["summary"]["rework_rate"]),
+    ("tokens", "Tokens", "sum", lambda r: r["summary"].get("tokens")),
+    ("cost_usd_est", "Cost, $ est.", "sum", lambda r: r["summary"].get("cost_usd_est")),
+    ("task_cost_usd", "Cost per task, median $", "median",
+     lambda r: ((r["summary"].get("task_cost_usd") or {}).get("median"), _done_values(r, "cost_usd_est"))),
+    ("check_role_share", "Check roles", "share", lambda r: r["summary"].get("check_role_share")),
+)
+
+
+def portfolio_cell(kind, v):
+    """One repository's value as {value, n[, num][, unreliable]}, or None without data."""
+    if v is None:
+        return None
+    if kind == "sum":
+        return {"value": v}
+    if kind == "median":
+        return {"value": v[0], "n": len(v[1])} if v[0] is not None and v[1] else None
+    if kind == "mean":
+        return {"value": v["mean"], "n": v["n"]} if v.get("mean") is not None else None
+    return dict(v) if v.get("value") is not None else None
+
+
+def portfolio_total(kind, cells, pooled):
+    """Over the repositories that have the number; `repos` says how many. Shares add their
+    counts and medians are taken over all the tasks, never over the repositories' own medians.
+    A share known to be broken (trailers) is left out."""
+    have = [c for c in cells if c and not c.get("unreliable")]
+    if not have:
+        return None
+    if kind == "sum":
+        total = {"value": round(sum(c["value"] for c in have), 2)}
+    elif kind == "median":
+        total = {"value": q(pooled, .5), "n": len(pooled)}
+    elif kind == "mean":
+        n = sum(c["n"] for c in have)
+        total = {"value": round(sum(c["value"] * c["n"] for c in have) / n, 2), "n": n}
+    else:
+        total = share(sum(c["num"] for c in have), sum(c["n"] for c in have))
+    total["repos"] = len(have)
+    return total
+
+
+def portfolio(repos, passed, anonymize, now):
+    """Run this script once per repository (its own config, journal and transcripts) and put the
+    numbers in one table. A repository that cannot be read is a row without numbers."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(repo):
+        p = subprocess.run([sys.executable, os.path.abspath(__file__), "--repo", repo, "--format", "json"] + passed,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            return json.loads(p.stdout.decode("utf-8", "replace")) if p.returncode == 0 else None
+        except ValueError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as ex:
+        reps = list(ex.map(one, repos))
+    rows, seen = [], Counter()
+    for n, (repo, r) in enumerate(zip(repos, reps), 1):
+        name = "Repository %d" % n
+        if not anonymize:
+            name = os.path.basename(os.path.realpath(repo)) or name
+            seen[name] += 1
+            name += " (%d)" % seen[name] if seen[name] > 1 else ""
+        rows.append({"name": name, "read": r is not None,
+                     "period": r["period"] if r else None, "sources": r["sources"] if r else None,
+                     "warnings": sorted({w["code"] for w in r["warnings"]}) if r else [],
+                     "metrics": {k: portfolio_cell(kind, f(r)) if r else None for k, _, kind, f in PORTFOLIO}})
+    total = {}
+    for k, _, kind, f in PORTFOLIO:
+        pooled = [v for r in reps if r for v in f(r)[1]] if kind == "median" else []
+        total[k] = portfolio_total(kind, [row["metrics"][k] for row in rows], pooled)
+    return {"schema_version": SCHEMA_VERSION, "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "anonymized": bool(anonymize), "repositories": rows, "total": total}
+
+
+def render_portfolio(rep):
+    many = len(rep["repositories"])
+
+    def cell(kind, c, total=False):
+        if not c:
+            return NO_DATA
+        if kind == "share":
+            txt = fmt_share(c)
+        elif kind == "sum":
+            txt = str(c["value"])
+        elif kind == "median" and c["n"] < MIN_SAMPLE:
+            txt = "n=%d, too few" % c["n"]
+        else:
+            txt = "%s (n=%d)" % (c["value"], c["n"])
+        return txt + (" [%d of %d]" % (c["repos"], many) if total and c["repos"] < many else "")
+
+    L = ["# Portfolio: %d repositories" % many, "",
+         "Generated %s. A missing source is `no data`, never 0. The total covers only the repositories "
+         "that have the number: `[2 of 3]` says how many. Its medians are over all tasks." % rep["generated_at"], "",
+         "| Repository | Period | " + " | ".join(t for _, t, _, _ in PORTFOLIO) + " |",
+         "|---" * (len(PORTFOLIO) + 2) + "|"]
+    for r in rep["repositories"]:
+        L.append("| %s | %s | %s |" % (
+            r["name"].replace("|", "/"), "%(from)s .. %(to)s" % r["period"] if r["period"] else "not read",
+            " | ".join(cell(kind, r["metrics"][k]) for k, _, kind, _ in PORTFOLIO)))
+    L.append("| **Total** | | %s |" % " | ".join(cell(kind, rep["total"][k], True) for k, _, kind, _ in PORTFOLIO))
+    notes = ["%s: %s" % (r["name"], ", ".join(r["warnings"]) if r["read"] else
+                         "not read - not a git repository, or tw-metrics fails on it") for r in rep["repositories"]
+             if r["warnings"] or not r["read"]]
+    if len({(r["period"]["from"], r["period"]["to"]) for r in rep["repositories"] if r["period"]}) > 1:
+        notes.append("The periods differ: set --since and --until before reading the rows side by side.")
+    if any((r["metrics"]["agent_share"] or {}).get("unreliable") for r in rep["repositories"]):
+        notes.append("An `unreliable` agent share is left out of the total.")
+    if notes:
+        L += ["", "## Limitations", "", "The codes are explained by each repository's own snapshot.", ""] + \
+             ["- " + n for n in notes]
+    return "\n".join(L) + "\n"
 
 
 def first_added(repo, rev, paths):
@@ -1650,11 +1782,64 @@ def parse_args(argv):
     a("--max-weeks", type=int, default=12, help="weeks in the Markdown table (default 12)")
     a("--compare", help="JSON snapshot of another run or project (tw-metrics --format json): "
       "its numbers side by side with this one, labelled baseline / this")
+    a("--portfolio", nargs="*", metavar="REPO", help="one table over several repositories, a row each "
+      "and a total (default: `portfolio` in the config)")
+    a("--anonymize", action="store_true", help="with --portfolio: Repository 1, 2, ... instead of names")
     return p.parse_args(argv)
+
+
+def emit(ns, top, text, stem, now):
+    """Print, and with --write also save under --out-dir."""
+    sys.stdout.write(text)
+    if ns.write:
+        out_dir = os.path.normpath(os.path.join(top, ns.out_dir))
+        if not (out_dir == top or out_dir.startswith(top + os.sep)):
+            die("--out-dir must be inside the repository")
+        os.makedirs(out_dir, exist_ok=True)
+        path = os.path.join(out_dir, "%s-%s.%s" % (stem, now.strftime("%Y-%m-%d"), ns.format))
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        print("tw-metrics: wrote %s" % os.path.relpath(path, top), file=sys.stderr)
+    return 0
+
+
+def main_portfolio(ns):
+    """--portfolio: works outside a repository too, when the repositories are named."""
+    top = (git(ns.repo, "rev-parse", "--show-toplevel") or "").strip()
+    if not top and (ns.write or not ns.portfolio):
+        die("%s is not a git repository" % ns.repo)
+    single = [o for o, v in (("--compare", ns.compare), ("--event", ns.event), ("--raw-ids", ns.raw_ids),
+                             ("--logs", ns.logs), ("--transcripts", ns.transcripts)) if v]
+    if single:
+        die("%s: for one repository, not with --portfolio" % ", ".join(single))
+    path = ns.config or os.path.join(top, ".teamwright", "tw-metrics.json")
+    cfg = load_config(path, bool(ns.config)) if top or ns.config else {}
+    listed = cfg.get("portfolio") or []
+    if not isinstance(listed, list) or not all(isinstance(x, str) and x for x in listed):
+        die("portfolio: a list of repository paths expected")
+    repos = ns.portfolio or [os.path.join(top, os.path.expanduser(x)) for x in listed]
+    if not repos:
+        die("--portfolio: name the repositories, or list them as `portfolio` in .teamwright/tw-metrics.json")
+    global MIN_SAMPLE
+    MIN_SAMPLE = int(cfg.get("min_sample", 5))
+    passed = ["--rev", ns.rev]
+    for opt, v in (("--since", ns.since), ("--until", ns.until)):
+        parse_day(v, opt)
+        passed += [opt, v] if v else []
+    passed += (["--ci"] if ns.ci else []) + (["--no-transcripts"] if ns.no_transcripts else [])
+    now = dt.datetime.now(UTC)
+    rep = portfolio(repos, passed, ns.anonymize, now)
+    text = (json.dumps(rep, indent=2, ensure_ascii=False) + "\n") if ns.format == "json" else render_portfolio(rep)
+    emit(ns, top, text, "portfolio", now)
+    return 0 if any(r["read"] for r in rep["repositories"]) else 1
 
 
 def main(argv=None):
     ns = parse_args(sys.argv[1:] if argv is None else argv)
+    if ns.portfolio is not None:
+        return main_portfolio(ns)
+    if ns.anonymize:
+        die("--anonymize goes with --portfolio (a single snapshot names no repository)")
     repo = ns.repo
     if git(repo, "rev-parse", "--git-dir") is None:
         die("%s is not a git repository" % repo)
@@ -2059,17 +2244,7 @@ def main(argv=None):
         rep["compare"] = compare_rows(base, rep)
     text = (json.dumps(rep, indent=2, ensure_ascii=False) + "\n") if ns.format == "json" \
         else render_md(rep, ns.max_weeks)
-    sys.stdout.write(text)
-    if ns.write:
-        out_dir = os.path.normpath(os.path.join(top, ns.out_dir))
-        if not (out_dir == top or out_dir.startswith(top + os.sep)):
-            die("--out-dir must be inside the repository")
-        os.makedirs(out_dir, exist_ok=True)
-        path = os.path.join(out_dir, "metrics-%s.%s" % (now.strftime("%Y-%m-%d"), ns.format))
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        print("tw-metrics: wrote %s" % os.path.relpath(path, top), file=sys.stderr)
-    return 0
+    return emit(ns, top, text, "metrics", now)
 
 
 if __name__ == "__main__":

@@ -32,5 +32,6 @@
   "failure_window_days": 7,
   "hotfix_regex": "^hotfix\\b",
   "rollback_tag_regex": "rollback",
+  "portfolio": [],
   "transcripts": []
 }
