@@ -7,7 +7,7 @@ SH_FILES := $(wildcard $(HOOKS)/*.sh) $(HOOKS)/pre-commit $(HOOKS)/commit-msg $(
 GITLEAKS_CONFIG := .gitleaks.toml
 METRICS := template/scripts/metrics/teamwright-metrics template/scripts/metrics/tw-metrics
 
-.PHONY: test lint scan check release-check demo
+.PHONY: test lint lint-workflows scan check release-check demo
 
 test:            ## run hook, installer and metrics regression tests (temp git repos), incl. the demo
 	@bash tests/run.sh
@@ -32,6 +32,9 @@ lint:            ## shellcheck + python syntax + Markdown links + JSON validity
 	@for f in $(SH_FILES); do bash -n "$$f" || exit 1; done; echo "bash -n: ok"
 	@! grep -n "\$$(cat <<" $(SH_FILES) || { echo "heredoc inside \$$(...) breaks bash 3.2 (macOS): read it into a variable first"; exit 1; }; echo "bash 3.2 heredoc check: ok"
 	@python3 scripts/check-sh-names.py $(SH_FILES) && echo "bash 3.2 variable names before non-ASCII: ok"
+
+lint-workflows:  ## actionlint + zizmor over the CI workflow and the example in docs/usage.md
+	@bash tests/lint-workflows.sh
 
 scan:            ## secret scan of the kit itself (gitleaks, else built-in fallback)
 	@if command -v gitleaks >/dev/null 2>&1; then \

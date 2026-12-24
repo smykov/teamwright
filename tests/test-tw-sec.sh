@@ -162,4 +162,17 @@ sec --for-task T-5; expect_rc "sca: the owner's exception for the package lets i
 printf 'exceptions:\n  - id: GHSA-new\n    package: other\n    reason: not reachable\n    expires: 2999-01-01\n' > .teamwright/sec-exceptions.yml
 sec --for-task T-5; expect_rc "sca: an exception for another package does not apply" 1 "$?"
 rm -f .teamwright/sec-exceptions.yml; git checkout -q -- web/package-lock.json
+# ---- the metrics line (#57)
+new_repo "$TMP/rec"; cp "$KIT/template/scripts/tw-sec" scripts/; mkdir -p .teamwright web
+printf 'version: 1\ntools:\n  sca: osv-scanner\n' > .teamwright/config.yml
+printf '{"dependencies": {}}\n' > web/package.json; printf 'lock\n' > web/package-lock.json
+git add -A; git commit -qm "chore: init"; git checkout -q -b task/T-5
+printf '{"dependencies": {"left": "1"}}\n' > web/package.json; printf 'lock\nvuln GHSA-new 9.8 left\n' > web/package-lock.json
+git add -A; git commit -qm "feat(web): T-5 left"
+sec --for-task T-5
+rec() { tail -1 .teamwright/logs/sec.jsonl | python3 -c "import json,sys; r=json.loads(sys.stdin.read()); print($1)"; }
+expect_rc "one line per run: task, exit, states, counts" "sec T-5 1 osv-scanner 1 1 off" \
+  "$(rec "r['event'], r['task'], r['exit'], r['sca']['state'], len(r['sca']['new']), len(r['sca']['blocking']), r['sast']['state']" | tr -d "(),'")"
+grep -qE 'GHSA|left|package' .teamwright/logs/sec.jsonl && bad "the metrics line names no finding" "$(cat .teamwright/logs/sec.jsonl)" || ok "the metrics line names no finding"
+
 finish

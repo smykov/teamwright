@@ -368,6 +368,46 @@ def has_docker_area(cfg):
     return any(a.get("runner") == "docker" for a in areas_of(cfg))
 
 
+# expressions whose text someone outside the repository can write
+UNTRUSTED = re.compile(r"\$\{\{[^}]*(github\.head_ref|github\.event\.(issue|pull_request|comment|review|discussion|"
+                       r"head_commit|commits|workflow_run)\b[^}]*\.?(title|body|message|head_ref|head_branch|\.ref|label|name|email)\b)")
+
+
+def run_blocks(text):
+    """The shell text of every `run:` of a workflow: inline or a block scalar."""
+    lines, out = text.splitlines(), []
+    i = 0
+    while i < len(lines):
+        m = re.match(r"^(\s*)(- )?run:\s*(.*)$", lines[i])
+        i += 1
+        if not m:
+            continue
+        indent, body = len(m.group(1)) + len(m.group(2) or ""), [m.group(3)]
+        while i < len(lines) and (not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip()) > indent):
+            body.append(lines[i])
+            i += 1
+        out.append("\n".join(body))
+    return out
+
+
+def workflow_risks(path, text):
+    """Known ways a workflow hands its token or runner to somebody else. Text checks, not a
+    full audit: zizmor covers more."""
+    code = "\n".join(re.sub(r"(^|\s)#.*$", "", line) for line in text.splitlines())
+    out = []
+    loose = sorted({u for u in re.findall(r"(?m)^\s*(?:- )?uses:\s*[\"']?([^\s\"']+)", code)
+                    if not u.startswith(("./", "docker://")) and not re.search(r"@[0-9a-f]{40}$", u)})
+    if loose:
+        out.append("actions not pinned to a commit: " + ", ".join(loose))
+    if re.search(r"\bpull_request_target\b", code):
+        out.append("pull_request_target: a fork's pull request runs with this repository's secrets")
+    if any(UNTRUSTED.search(b) for b in run_blocks(code)):
+        out.append("Issue, comment or branch text put into a shell command by ${{ }}: pass it through `env:`")
+    if re.search(r"(?m)^\s*permissions:\s*write-all\b", code) or not re.search(r"(?m)^\s*permissions:", code):
+        out.append("no `permissions:` block or write-all: the job's token gets more than it needs")
+    return ["%s: %s" % (path, r) for r in out]
+
+
 def workflow_checks(project, cfg, flows):
     tw = [(p, t) for p, t, is_tw in flows if is_tw]
     if not tw:
@@ -401,6 +441,12 @@ def workflow_checks(project, cfg, flows):
          "a branch pushed with the job's token starts no CI, and a pull request the chain opens waits in "
          "action_required: the chain's code reaches the owner unchecked",
          'end the chain with `gh workflow run <your-ci>.yml --ref "task/<ID>"` (workflow_dispatch in that workflow)')
+    risks = [r for p, t in tw for r in workflow_risks(p, t)]
+    out.append(check("workflow-security", "contour", "warn" if risks else "ok",
+                     "the job runs a model with a token that can push: a loose workflow hands both to whoever "
+                     "writes the text or the action it takes in", "agent",
+                     "pin each action to a commit, take outside text through `env:`, list `permissions:`; for a full "
+                     "audit run zizmor over .github/workflows" if risks else "", "; ".join(risks) or names))
     out += llm_checks(project, cfg, text, names)
     if "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" in text:
         docker = has_docker_area(cfg)
