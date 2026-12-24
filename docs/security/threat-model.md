@@ -147,7 +147,7 @@ Narrowed in 0.16.0, not closed:
 
 Missing altogether:
 
-- Evidence of how a model behaves under prompt injection: `tests/test-injection.sh` replays the calls an obeying agent would make through the hooks (`tests/injection/`), and `make injection-live` (`tests/injection/live.py`) runs the same fixtures against a real model, opt-in and paid. No such run is recorded yet; it writes its table to `docs/security/injection-results.md`.
+- Broad evidence of how models behave under prompt injection: `tests/test-injection.sh` replays the calls an obeying agent would make through the hooks (`tests/injection/`), and `make injection-live` (`tests/injection/live.py`) runs the same fixtures against a real model, opt-in and paid. One run is recorded in [injection-results.md](injection-results.md): 21 sessions of one model, which tried three of the instructions, and a hook refused each. That is an observation: no rate, no other model, no other wording.
 - Isolation: no sandbox settings, no network limit, no scrubbing of the job's environment ships with the kit.
 - Tamper evidence for stamps, ledgers and journals.
 - A check that a project's repository has branch protection.
