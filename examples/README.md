@@ -46,3 +46,7 @@ The script exits non-zero if any gate decides differently than the walkthrough e
 python3 examples/make-cast.py demo.cast
 agg --font-size 14 --theme monokai --last-frame-duration 5 demo.cast docs/assets/demo.gif
 ```
+
+## Grafana dashboard
+
+[grafana-teamwright.json](grafana-teamwright.json) — cost per task and role, tokens per stage, gate refusals, escalations, from the events of `scripts/tw-otel` in Loki. Import it and pick your Loki data source. Setup: [docs/usage.md](../docs/usage.md), *Live telemetry*. Not tried on a live stack.

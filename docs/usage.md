@@ -415,3 +415,54 @@ python3 scripts/metrics/tw-metrics --logs .teamwright/logs --logs .teamwright/lo
 ```
 
 The runner's journal is kept between jobs, so the last run's artifact usually holds the earlier ones too. It has tool names, file paths, task ids and token counts, no prompts or file contents; in a public repository anyone signed in can download an artifact.
+
+### Live telemetry (OpenTelemetry)
+
+A snapshot tells you afterwards. To watch cost, refusals and escalations as they happen, send two streams to one collector; `session.id` joins them.
+
+**1. Claude Code's own telemetry**: tokens, cost and tool decisions. Claude Code ignores these variables in a project's `.claude/settings.json`, so each person sets them in the shell or in `~/.claude/settings.json`:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "OTEL_METRICS_EXPORTER": "otlp",
+    "OTEL_LOGS_EXPORTER": "otlp",
+    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:4318",
+    "TEAMWRIGHT_OTLP_ENDPOINT": "http://localhost:4318"
+  }
+}
+```
+
+**2. The kit's events**: what each gate decided, how a session ended, tokens per task and role. The last variable above turns them on. `scripts/tw-otel export` sends the new lines of `.teamwright/logs` as OTLP/HTTP JSON when a session or a role stops, in the background; an unreachable collector does not slow the session down, and the lines go with the next export. `scripts/tw-otel export --dry-run` prints what would be sent.
+
+| Event | Attributes besides `tw.task`, `tw.role`, `tw.stage`, `tw.area`, `session.id` |
+|---|---|
+| `teamwright.gate` | `tw.gate`, `tw.decision`, `tw.reason_code`, `tool_name` |
+| `teamwright.outcome` | `tw.outcome` (`escalate`, `barrier`, …), `tw.tool_calls` |
+| `teamwright.usage` | `model`, token counts, `cost_usd_est` (list prices, notional on a subscription) |
+| `teamwright.verify` | `tw.kind`, `tw.result`, `tw.environment` |
+
+**What leaves the machine.** By default no prompt, file content, command or path, in either stream; task ids, role names and model names do. Opt-ins: `OTEL_LOG_USER_PROMPTS` (prompts), `OTEL_LOG_ASSISTANT_RESPONSES` (answers), `OTEL_LOG_TOOL_DETAILS` (commands and paths), `OTEL_LOG_TOOL_CONTENT` (tool output) for Claude Code, and `TEAMWRIGHT_OTLP_REASONS=1` for the text of a refusal, which may name files and commands. Claude Code's own stream also carries account attributes: see its [monitoring page](https://code.claude.com/docs/en/monitoring-usage). Name the collector in `docs/ai-policy.md`.
+
+**Autonomous contour.** A stage session knows its task at the start, so Claude Code's own numbers can carry it. After *Ask the router*:
+
+```yaml
+      - name: Telemetry
+        if: steps.route.outputs.run == 'true'
+        env: { OTLP_ENDPOINT: "${{ vars.OTLP_ENDPOINT }}" }
+        run: |
+          TASK="$(python3 -c 'import json; print(json.load(open("route.json"))["headless"]["task"] or "")')"
+          STAGE="$(python3 -c 'import json; print(json.load(open("route.json"))["headless"]["stage"] or "")')"
+          { echo "CLAUDE_CODE_ENABLE_TELEMETRY=1"
+            echo "OTEL_METRICS_EXPORTER=otlp"; echo "OTEL_LOGS_EXPORTER=otlp"
+            echo "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf"
+            echo "OTEL_EXPORTER_OTLP_ENDPOINT=$OTLP_ENDPOINT"; echo "TEAMWRIGHT_OTLP_ENDPOINT=$OTLP_ENDPOINT"
+            echo "OTEL_RESOURCE_ATTRIBUTES=$(scripts/tw-otel attrs --task "$TASK" --stage "$STAGE")"
+          } >> "$GITHUB_ENV"
+```
+
+and `python3 scripts/tw-otel export` as a step with `if: always()` after the stage, because the job may end before the background export does. In an interactive session the task changes while the process runs, so only the kit's events carry it.
+
+[examples/grafana-teamwright.json](../examples/grafana-teamwright.json) is a Grafana dashboard over Loki for the kit's events: cost per task and per role, tokens per stage, refusals by reason, escalations. CI results are not in the journal; take them from your CI's own exporter. The dashboard and the workflow step are examples and have not been tried on a live stack.
