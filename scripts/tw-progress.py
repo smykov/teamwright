@@ -402,6 +402,44 @@ def _github(project):
     return _load("tw-github").queue(project)
 
 
+MAX_BRANCHES = 50   # task branches read for records, newest first
+
+
+def branch_records(tw, task, project):
+    """({id: {branch, status, title, sprint}}, branches left unread): the task records on
+    `task/<ID>` / `tw/<ID>` branches, local or already fetched, that are not merged into this
+    checkout. Only a record this checkout has never had: after a squash merge the old branch
+    still counts as unmerged, but its record is in the history here and says nothing new."""
+    try:
+        cap = int(os.environ.get("TEAMWRIGHT_PROGRESS_BRANCHES") or MAX_BRANCHES)
+    except ValueError:
+        cap = MAX_BRANCHES
+    rx = tw.branch_re(task)
+    rc, out = tw.git(project, "for-each-ref", "--no-merged", "HEAD", "--sort=refname", "--sort=-committerdate",
+                     "--format=%(refname)", "refs/heads", "refs/remotes")
+    refs = []
+    for ref in out.split() if rc == 0 else []:
+        short = ref.split("/", 2)[2]
+        m = rx.match(short if ref.startswith("refs/heads/") else short.partition("/")[2])
+        if m:
+            refs.append((ref, short, m.group(1)))
+    found = {}
+    for ref, short, tid in refs[:cap]:
+        path = "docs/tasks/%s.md" % tid
+        rc, blob = tw.git(project, "rev-parse", "-q", "--verify", "%s:%s" % (ref, path))
+        if rc or tid in found:
+            continue
+        _, hist = tw.git(project, "log", "--format=", "--raw", "--no-abbrev", "HEAD", "--", path)
+        if blob.strip() in hist:
+            continue
+        rc, text = tw.git(project, "show", "%s:%s" % (ref, path))
+        rec = task.parse(text) if rc == 0 else {}
+        s = lambda k: rec.get(k).strip() if isinstance(rec.get(k), str) else ""  # noqa: E731,B023
+        found[tid] = {"branch": short, "status": task.status(rec) or "TODO", "title": s("title"),
+                      "sprint": s("sprint")}
+    return found, max(0, len(refs) - cap)
+
+
 def sprint_left(tw, task, project, tasks, extra, cands, oqs, github):
     """The active sprint's tasks that are not DONE, in the sprint file's order, each with the
     facts that stand in its way (`problems`, empty = no blockers). A task belongs to the sprint
@@ -418,6 +456,10 @@ def sprint_left(tw, task, project, tasks, extra, cands, oqs, github):
              and t["sprint"].isdigit() and int(t["sprint"]) == sp["number"]]
     mine = [t for t in mine if t["status"] != "DONE"]
     ids = {t["id"] for t in mine}
+    away, unread = branch_records(tw, task, project)
+    here = lambda s: s.isdigit() and int(s) == sp["number"]  # noqa: E731
+    only = [dict(id=i, **{k: r[k] for k in ("title", "status", "branch")}) for i, r in sorted(
+        away.items(), key=lambda kv: tw._num(kv[0])) if i not in by_id and (i in sp["tasks"] or here(r["sprint"]))]
     par = _load("tw-parallel")
     # the sprint's own open tasks and whatever is in work outside it: these can collide now
     shared = par.overlaps_of({t["id"]: par.seam_paths((extra.get(t["id"]) or {}).get("seam"))
@@ -433,7 +475,11 @@ def sprint_left(tw, task, project, tasks, extra, cands, oqs, github):
     for t in mine:
         tid = t["id"]
         issue, pr = queue.get(tid), prs.get(tid)
+        # a task worked in another worktree is already read from its branch
+        br = away.get(tid) if not t.get("in_worktree") else None
         row = {"id": tid, "title": t["title"], "status": t["status"], "priority": t["priority"],
+               "branch_status": {"branch": br["branch"], "status": br["status"]}
+               if br and br["status"] != t["status"] else None,
                "in_work": in_work(t), "in_sprint_file": not sp["tasks"] or tid in sp["tasks"],
                "blocked_on": t["blocked_on"],
                "waits_for": [d for d in t["depends_on"] if d not in by_id or by_id[d]["status"] != "DONE"],
@@ -470,7 +516,8 @@ def sprint_left(tw, task, project, tasks, extra, cands, oqs, github):
     return {"sprint": str(sp["number"]), "path": sp["path"], "github_checked": bool(github.get("checked")),
             "github_applicable": bool(github.get("applicable")),
             "count": sum(is_open(t) for t in mine), "open_tasks": rows,
-            "no_record": [i for i in sp["tasks"] if i not in by_id]}
+            "branch_only": only, "branches_skipped": unread,
+            "no_record": [i for i in sp["tasks"] if i not in by_id and i not in away]}
 
 
 def _pct(t):
@@ -489,13 +536,17 @@ def human_sprint(r):
     rows = [t for t in rows if t["in_work"]] + [t for t in rows if not t["in_work"]]
     for n, t in enumerate(rows, 1):
         lines.append("  %d. %s: %s. %s. %s%s" % (
-            n, t["id"], t["title"], t["status"], "; ".join(p["text"] for p in t["problems"]) or "No blockers",
+            n, t["id"], t["title"], t["status"] + (
+                " (%(status)s on %(branch)s)" % t["branch_status"] if t["branch_status"] else ""), "; ".join(p["text"] for p in t["problems"]) or "No blockers",
             "" if t["in_sprint_file"] else " (not in %s)" % a["path"]))
     for t in a["open_tasks"]:
         if t["status"] == "DEFERRED":
             lines.append("  - %s: DEFERRED%s" % (t["id"], ", continued by " + t["absorbed_by"]
                                                 if t["absorbed_by"] else ""))
+    lines += ["  - %(id)s: %(status)s, only on %(branch)s" % t for t in a["branch_only"]]
     lines += ["  - %s: in %s, no task record" % (i, a["path"]) for i in a["no_record"]]
+    if a["branches_skipped"]:
+        lines.append("  %d older task branch(es) not read" % a["branches_skipped"])
     return "\n".join(lines)
 
 

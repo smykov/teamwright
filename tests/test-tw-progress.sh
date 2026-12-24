@@ -156,4 +156,35 @@ expect_rc "red CI on the task's pull request is a problem, the green check is no
 expect_rc "a failed chain is a problem" "chain failed: Issue #7" "$(row T-7 "['problems'][0]['text']")"
 PATH="$OLD_PATH"
 
+# records that live on unmerged task branches (#92)
+PB="$TMP/pb"; mkdir -p "$PB/docs/sprints"; cd "$PB" || exit 1; git init -q -b main .
+printf '# Sprint 1\n\n## Tasks\n\n| ID | Title |\n|---|---|\n| T-1 | a |\n| T-2 | b |\n| T-3 | c |\n| T-4 | d |\n' > docs/sprints/1.md
+mk T-1 TODO; mk T-2 TODO; mk T-3 TODO
+git add -A; git commit -qm init
+expect_rc "no task branches: no branch_status, T-4 has no record" "True ['T-4'] []" \
+  "$(q "all(t['branch_status'] is None for t in ${A}['open_tasks']), ${A}['no_record'], ${A}['branch_only']" | tr -d '(),' )"
+on() {  # on BRANCH ID STATUS : a branch from main whose record of ID has STATUS
+  git checkout -q -b "$1" main; mk "$2" "$3"; git add -A; git commit -qm "chore(task): $2 $3"; git checkout -q main
+}
+on task/T-1 T-1 NEEDS_REVIEW
+on task/T-4-late T-4 IN_PROGRESS
+on feature/T-3 T-3 IN_PROGRESS
+expect_rc "a status ahead on the task's own branch is carried" "TODO task/T-1 NEEDS_REVIEW" \
+  "$(row T-1 "['status']") $(row T-1 "['branch_status']['branch']") $(row T-1 "['branch_status']['status']")"
+expect_rc "a record found only on a branch is named with it, not as missing" "T-4 task/T-4-late IN_PROGRESS []" \
+  "$(q "' '.join(${A}['branch_only'][0][k] for k in ('id','branch','status'))") $(q "${A}['no_record']")"
+expect_rc "a branch that is not a task branch is not read" None "$(row T-3 "['branch_status']")"
+python3 "$PROG" --project . --sprint > "$TMP/left"
+grep -qF "T-1: task T-1. TODO (NEEDS_REVIEW on task/T-1)." "$TMP/left" && ok "--sprint shows both statuses" || bad "--sprint shows both statuses" "$(cat "$TMP/left")"
+grep -qF -- "- T-4: IN_PROGRESS, only on task/T-4-late" "$TMP/left" && ok "--sprint names the branch-only task" || bad "--sprint names the branch-only task" "$(cat "$TMP/left")"
+# squash-merged, then moved on: the old branch says nothing new
+git merge -q --squash task/T-1 >/dev/null; git commit -qm "T-1 (#1)"; mk T-1 CODE_COMPLETE; git add -A; git commit -qm "chore(task): T-1 CODE_COMPLETE"
+expect_rc "a squash-merged branch adds nothing" "CODE_COMPLETE None" "$(row T-1 "['status']") $(row T-1 "['branch_status']")"
+# a branch known only from the remote, already fetched
+git update-ref refs/remotes/origin/task/T-2 "$(git checkout -q -b tmp main; mk T-2 IN_PROGRESS; git add -A; git commit -qm t2; git rev-parse HEAD; git checkout -q main; git branch -q -D tmp)"
+expect_rc "a fetched remote task branch is read" "origin/task/T-2 IN_PROGRESS" \
+  "$(row T-2 "['branch_status']['branch']") $(row T-2 "['branch_status']['status']")"
+expect_rc "under the cap: nothing left unread" 0 "$(q "${A}['branches_skipped']")"
+expect_rc "over the cap: the number left unread is reported" 1 "$(TEAMWRIGHT_PROGRESS_BRANCHES=2 q "${A}['branches_skipped']")"
+
 finish
