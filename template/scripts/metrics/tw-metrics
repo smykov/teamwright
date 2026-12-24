@@ -798,9 +798,32 @@ def transcript_dirs(repo, explicit):
     return out
 
 
-def scan_transcripts(paths, id_rx, gap_s):
+# why a done task has no token data, in the order the report names them
+TOKEN_MISSING = {"before_data": "done before the first session read",
+                 "shared_session": "only in sessions over several tasks",
+                 "no_session": "named by no session read"}
+
+
+def token_missing_text(s):
+    miss = s.get("task_token_missing") or {}
+    return ", ".join("%d %s" % (miss[k], text) for k, text in TOKEN_MISSING.items() if miss.get(k))
+
+
+def session_id_of(path, d):
+    """The session a transcript line belongs to: its `sessionId`, else the file name
+    (<session>.jsonl, <session>/subagents/<agent>.jsonl)."""
+    if d.get("sessionId"):
+        return str(d["sessionId"])
+    parent = os.path.dirname(path)
+    if os.path.basename(parent) == "subagents":
+        return os.path.basename(os.path.dirname(parent))
+    return os.path.splitext(os.path.basename(path))[0]
+
+
+def scan_transcripts(paths, id_rx, gap_s, owner):
     """Facts from Claude Code transcripts. Token usage is taken once per message id (a
-    streamed message repeats it on every content block; the last copy wins)."""
+    streamed message repeats it on every content block; the last copy wins). The task is the
+    one the session's git branch names, else the journal's: owner(session, ts)."""
     files = []
     for p in paths:
         if os.path.isfile(p):
@@ -812,6 +835,7 @@ def scan_transcripts(paths, id_rx, gap_s):
     events = []          # (ts, task, kind, value): tool, error, interrupt, role:<type>
     active = []          # (ts, task, seconds)
     first = last = None
+    sessions = set()
     for f in sorted(files):
         stamps = []
         try:
@@ -836,7 +860,9 @@ def scan_transcripts(paths, id_rx, gap_s):
                 except ValueError:
                     continue
                 m = id_rx.search(str(d.get("gitBranch") or ""))
-                task = m.group(0) if m else None
+                sid = session_id_of(f, d)
+                sessions.add(sid)
+                task = m.group(0) if m else owner(sid, ts)
                 stamps.append((ts, task))
                 first = ts if first is None or ts < first else first
                 last = ts if last is None or ts > last else last
@@ -874,15 +900,52 @@ def scan_transcripts(paths, id_rx, gap_s):
     for ts, task, model, u in msgs.values():
         usage.append((ts, task, model, {k: int(v or 0) for k, v in u.items()}))
     return {"files": len(files), "first": first, "last": last, "usage": usage,
-            "events": events, "active": active}
+            "events": events, "active": active, "sessions": sessions}
 
 
 # ---------------------------------------------------------------- journal
+
+class SessionTasks:
+    """Which task a session was on, from the journal: the tasks of its `Batch:` lines and of
+    the roles it started. One task: the whole session is that task's. Several: from the moment
+    a role was started for a task until the next one - roles run one after another. Before the
+    first, or after a role started for several tasks at once: nobody's."""
+
+    def __init__(self, recs, id_rx):
+        self.named, self.starts = defaultdict(set), defaultdict(list)
+        valid = lambda ids: [str(t) for t in ids if id_rx.fullmatch(str(t))]  # noqa: E731
+        for r in recs:
+            sid = r["session"]
+            if not sid or not r["ts"]:
+                continue
+            if isinstance(r["raw"].get("batch"), list):
+                self.named[sid].update(valid(r["raw"]["batch"]))
+            if r["event"] == "pre" and r["tool"] in ("Agent", "Task"):
+                ids = set(valid(r["task_ids"]))
+                if len(ids) == 1:
+                    self.named[sid] |= ids
+                if ids:
+                    self.starts[sid].append((r["ts"], ids.pop() if len(ids) == 1 else None))
+        for v in self.starts.values():
+            v.sort(key=lambda x: x[0])
+
+    def at(self, sid, ts):
+        named = self.named.get(sid) or ()
+        if len(named) == 1:
+            return next(iter(named))
+        task = None
+        for t, tid in self.starts.get(sid, ()):
+            if t > ts:
+                break
+            task = tid
+        return task
+
 
 def journal_facts(eng, opt, id_rx):
     files, recs, _bad = eng.load_journal(opt)
     if not files:
         return None
+    st = SessionTasks(recs, id_rx)
     usage, events = [], []
     by_session = defaultdict(list)
     escalated = set()
@@ -892,38 +955,44 @@ def journal_facts(eng, opt, id_rx):
         by_session[r["session"]].append(r)
         tids = [t for t in r["task_ids"] if id_rx.fullmatch(str(t))]
         task = tids[0] if len(tids) == 1 else None
+        sid = r["session"]
         if r["event"] == "pre":
-            events.append((r["ts"], task, "tool", 1))
+            events.append((r["ts"], task, "tool", 1, sid))
             if r["tool"] in ("Agent", "Task"):
-                events.append((r["ts"], task, "role:" + (r["subagent_type"] or "general-purpose"), 1))
+                events.append((r["ts"], task, "role:" + (r["subagent_type"] or "general-purpose"), 1, sid))
         elif r["event"] == "failure":
-            events.append((r["ts"], task, "error", 1))
+            events.append((r["ts"], task, "error", 1, sid))
         elif r["event"] == "Stop":
             oc = str(r["outcome"] or "")
             if oc == "interrupted":
-                events.append((r["ts"], task, "interrupt", 1))
+                events.append((r["ts"], task, "interrupt", 1, sid))
             elif oc == "escalate":
                 # one question to the owner per session and task, not one per Stop turn: a
                 # long-running session that ends every turn with escalate is counted once
                 if not r["session"] and not task:
-                    events.append((r["ts"], task, "escalation_unattributed", 1))
+                    events.append((r["ts"], task, "escalation_unattributed", 1, sid))
                 elif (r["session"], task) not in escalated:
                     escalated.add((r["session"], task))
-                    events.append((r["ts"], task, "escalation", 1))
+                    events.append((r["ts"], task, "escalation", 1, sid))
     for sid, rs in by_session.items():
         stops = [r for r in rs if r["event"] in ("Stop", "SubagentStop")]
         if not stops:
             continue
-        end = max(r["ts"] for r in stops)
-        batch = []
-        for r in stops:
-            b = r["raw"].get("batch")
-            if isinstance(b, list):
-                batch = [x for x in b if id_rx.fullmatch(str(x))] or batch
-        task = batch[0] if len(batch) == 1 else None
-        for model, t in eng.session_tokens(rs).items():
-            usage.append((end, task, model, t))
-    return {"files": len(files), "usage": usage, "events": events}
+        # one task: the session as a whole. Several: each agent apart, by the role it was
+        # started for; the main thread's own tokens (cumulative) stay nobody's.
+        if len(st.named.get(sid) or ()) == 1:
+            parts = [(st.at(sid, stops[0]["ts"]), stops)]
+        else:
+            agents = defaultdict(list)
+            for r in stops:
+                agents[r["agent_id"] if r["event"] == "SubagentStop" else None].append(r)
+            parts = [(st.at(sid, min(r["ts"] for r in part)) if agent else None, part)
+                     for agent, part in agents.items()]
+        for task, part in parts:
+            end = max(r["ts"] for r in part)
+            for model, t in eng.session_tokens(part).items():
+                usage.append((end, task, model, t, sid))
+    return {"files": len(files), "usage": usage, "events": events, "sessions": st}
 
 
 # ---------------------------------------------------------------- CI
@@ -1011,11 +1080,11 @@ def facts_in(rows, a, b):
 
 def facts_summary(usage, events, active, prices, unpriced):
     tok = {}
-    for _, _, model, t in usage:
+    for _, _, model, t in (u[:4] for u in usage):
         add_tokens(tok, model, t)
     ev = Counter()
     roles = Counter()
-    for _, _, kind, v in events:
+    for _, _, kind, v in (e[:4] for e in events):
         if kind.startswith("role:"):
             roles[kind[5:]] += v
         else:
@@ -1122,9 +1191,9 @@ def render_md(rep, max_weeks):
         rows += [("Tokens", "{:,}".format(s["tokens"])),
                  ("≈ cost, list prices of %s (subscription: notional)" % rep["params"]["prices_as_of"],
                   "$%.2f" % s["cost_usd_est"]),
-                 ("Cost per done task with tokens", "%s; %d of %d done tasks have token data" % (
+                 ("Cost per done task with tokens", "%s; %d of %d done tasks have token data%s" % (
                      fmt_dist(s.get("task_cost_usd")), (s.get("task_cost_usd") or {}).get("n", 0),
-                     s["tasks_done"])),
+                     s["tasks_done"], " (%s)" % token_missing_text(s) if token_missing_text(s) else "")),
                  ("Active hours (gaps ≤ %d min)" % rep["params"]["active_gap_minutes"], s["active_h"]),
                  ("Interrupts / escalations (once per session and task)", "%d / %d%s" % (
                      s["interrupts"], s["escalations"],
@@ -1251,7 +1320,8 @@ def parse_args(argv):
     a("--transcripts", action="append", default=[], help="transcript file or directory "
       "(repeatable; default: this repository's under the Claude Code config dir)")
     a("--no-transcripts", action="store_true", help="do not read transcripts")
-    a("--logs", action="append", default=[], help="hook journal file or directory (repeatable)")
+    a("--logs", action="append", default=[], help="hook journal file or directory (repeatable; "
+      "replaces the default .teamwright/logs - name it too when adding a CI runner's)")
     a("--ci", action="store_true", help="ask an authenticated gh for workflow runs")
     a("--max-weeks", type=int, default=12, help="weeks in the Markdown table (default 12)")
     a("--compare", help="JSON snapshot of another run or project (tw-metrics --format json): "
@@ -1332,18 +1402,25 @@ def main(argv=None):
         warnings.append({"code": code, "message": msg})
 
     tr = None
+    jr = journal_facts(eng, opt, id_rx)
+    owner = jr["sessions"].at if jr else lambda sid, ts: None
     if not ns.no_transcripts:
         dirs = transcript_dirs(top, ns.transcripts or cfg.get("transcripts") or [])
         if dirs:
-            tr = scan_transcripts(dirs, id_rx, gap_min * 60)
+            tr = scan_transcripts(dirs, id_rx, gap_min * 60, owner)
             if not tr["usage"] and not tr["events"]:
                 tr = None
-    jr = journal_facts(eng, opt, id_rx)
     if tr:
         usage, fev, active = tr["usage"], list(tr["events"]), tr["active"]
-        if jr:   # escalations exist only in the journal
-            fev += [e for e in jr["events"] if e[2].startswith("escalation")]
         facts_from = tr["first"]
+        if jr:
+            # escalations exist only in the journal; the rest of it counts for the sessions
+            # that have no transcript here (a CI runner's, or one already removed)
+            other = lambda sid: sid and sid not in tr["sessions"]  # noqa: E731
+            more = [u for u in jr["usage"] if other(u[4])]
+            usage = usage + more
+            fev += [e for e in jr["events"] if e[2].startswith("escalation") or other(e[4])]
+            facts_from = min([facts_from] + [u[0] for u in more])
     elif jr:
         usage, fev, active = jr["usage"], jr["events"], []
         stamps = [u[0] for u in usage] + [e[0] for e in fev]
@@ -1368,7 +1445,7 @@ def main(argv=None):
         evs = sorted(by_task[tid], key=lambda e: (e["date"], e["order"]))
         cc = next((e["date"] for e in evs if e["to"] == "CODE_COMPLETE"), None)
         tok = {}
-        for ts, task, model, u in usage:
+        for ts, task, model, u in (x[:4] for x in usage):
             if task == tid:
                 add_tokens(tok, model, u)
         # a duration between two transitions committed together (or under a minute apart) is
@@ -1468,6 +1545,11 @@ def main(argv=None):
         summary["task_cost_usd"] = dist(t["cost_usd_est"] for t in done if t["cost_usd_est"] is not None)
         summary["task_tokens"] = dist(t["tokens"] for t in done if t["tokens"] is not None)
         summary["task_token_coverage"] = share(sum(1 for t in done if t["tokens"] is not None), len(done))
+        shared = set().union(*jr["sessions"].named.values()) if jr else set()
+        why = Counter("before_data" if facts_from and t["done"] < facts_from else
+                      "shared_session" if tid in shared else "no_session"
+                      for tid, t in tasks.items() if t["tokens"] is None and t["done"] and p0 <= t["done"] < p1)
+        summary["task_token_missing"] = {k: why.get(k, 0) for k in TOKEN_MISSING}
     else:
         summary.update({"tokens": None, "cost_usd_est": None, "roles": {}})
     if ci is not None:
@@ -1567,6 +1649,11 @@ def main(argv=None):
     elif facts_from and weekly and facts_from > week_start(dates[0]) + dt.timedelta(days=14):
         warn("transcripts-retention", "Transcripts start on %s: earlier weeks have no token data "
              "(Claude Code removes old transcripts, see cleanupPeriodDays)." % facts_from.strftime("%Y-%m-%d"))
+    cov = summary.get("task_token_coverage") or {}
+    if cov.get("n") and cov["num"] * 2 < cov["n"]:
+        warn("token-coverage", "%d of %d done tasks have token data (%s): the cost per task describes "
+             "those only. Sessions of a CI runner count when their journal is passed with --logs."
+             % (cov["num"], cov["n"], token_missing_text(summary)))
     nb = summary.get("batched") or 0
     if nb:
         warn("batched", "%d done task(s) had their transitions committed together (under %d s "

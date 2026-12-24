@@ -243,6 +243,61 @@ printf '{"min_sample": 2}\n' > .teamwright/tw-metrics.json
 python3 "$M" > "$TMP/md" 2>&1
 has "min_sample lowers the threshold" "$TMP/md" "(n=2)"
 
+# cost per task without a task branch (#47): the journal says which task a session was on
+Z="$TMP/costs"; mkdir -p "$Z/.teamwright/logs" "$TMP/ci-logs" && cd "$Z" || exit 1
+git init -q -b main .
+for n in 1 2 3 4 5; do
+  c "2026-03-0${n}T09:00:00" "chore(task): T-$n TODO→IN_PROGRESS"
+  c "2026-03-0${n}T12:00:00" "chore(task): T-$n CODE_COMPLETE→DONE"
+done
+ZT="$TMP/costs-transcripts"; mkdir -p "$ZT"
+msg() {  # msg SESSION TIME ID TOKENS
+  printf '{"type":"assistant","timestamp":"%s","sessionId":"%s","gitBranch":"main","message":{"id":"%s","model":"claude-test-model","usage":{"input_tokens":%s,"output_tokens":0},"content":[]}}\n' \
+    "$2" "$1" "$3" "$4" >> "$ZT/$1.jsonl"
+}
+spawn() {  # spawn FILE SESSION TIME ID
+  printf '{"ts":"%s","event":"pre","session_id":"%s","tool":"Agent","subagent_type":"developer","task_ids":["%s"]}\n' "$3" "$2" "$4" >> "$1"
+}
+ZL=.teamwright/logs/tools.jsonl
+# one session on main: before any role, then T-2, then T-3
+msg flow 2026-03-02T08:00:00Z z0 7
+spawn "$ZL" flow 2026-03-02T09:00:00Z T-2; msg flow 2026-03-02T09:10:00Z z1 100
+spawn "$ZL" flow 2026-03-03T09:00:00Z T-3; msg flow 2026-03-03T09:10:00Z z2 1000
+# the same session's Stop carries the same tokens: not counted again
+printf '{"ts":"2026-03-03T10:00:00Z","event":"Stop","session_id":"flow","batch":["T-2","T-3"],"tokens":{"claude-test-model":{"input":1107}}}\n' > .teamwright/logs/outcomes.jsonl
+# a runner's journal: a stage session on T-4, and a two-task session with a role on T-5
+spawn "$TMP/ci-logs/tools.jsonl" ci1 2026-03-04T09:00:00Z T-4
+spawn "$TMP/ci-logs/tools.jsonl" ci2 2026-03-05T08:00:00Z T-4
+spawn "$TMP/ci-logs/tools.jsonl" ci2 2026-03-05T09:00:00Z T-5
+{ printf '{"ts":"2026-03-04T10:00:00Z","event":"Stop","session_id":"ci1","batch":["T-4"],"tokens":{"claude-test-model":{"input":20000}}}\n'
+  printf '{"ts":"2026-03-05T09:30:00Z","event":"SubagentStop","session_id":"ci2","agent_id":"a5","tokens":{"claude-test-model":{"input":300000}}}\n'
+  printf '{"ts":"2026-03-05T10:00:00Z","event":"Stop","session_id":"ci2","batch":["T-4","T-5"],"tokens":{"claude-test-model":{"input":5}}}\n'
+} > "$TMP/ci-logs/outcomes.jsonl"
+per_task() { q "' '.join('%s=%s' % (t['id'], t['tokens']) for t in d['tasks'])"; }
+
+python3 "$M" --format json --raw-ids --transcripts "$ZT" > "$J" 2>"$TMP/err"; expect_rc "costs: json run exits 0" 0 "$?"
+expect_rc "a session on main: tokens go to the task its last role was started for" \
+  "T-1=None T-2=100 T-3=1000 T-4=None T-5=None" "$(per_task)"
+expect_rc "a session in both sources is counted once, tokens before any role stay in the total" 1107 "$(q "d['summary']['tokens']")"
+expect_rc "done tasks without tokens: why" "1 0 2" \
+  "$(q "' '.join(str(d['summary']['task_token_missing'][k]) for k in ('before_data','shared_session','no_session'))")"
+expect_rc "low coverage is warned" True "$(q "any(w['code']=='token-coverage' for w in d['warnings'])")"
+python3 "$M" --transcripts "$ZT" > "$TMP/md" 2>&1
+has "markdown: the reasons stand next to the number" "$TMP/md" "1 done before the first session read, 2 named by no session read"
+
+python3 "$M" --format json --raw-ids --transcripts "$ZT" --logs .teamwright/logs --logs "$TMP/ci-logs" > "$J" 2>"$TMP/err"
+expect_rc "a runner's journal adds its sessions to the local transcripts" \
+  "T-1=None T-2=100 T-3=1000 T-4=20000 T-5=300000" "$(per_task)"
+expect_rc "the total has every session once" 321112 "$(q "d['summary']['tokens']")"
+expect_rc "covered well enough: no warning" False "$(q "any(w['code']=='token-coverage' for w in d['warnings'])")"
+
+# a session over two tasks with no role started: shared, not guessed
+printf '{"ts":"2026-03-04T10:00:00Z","event":"Stop","session_id":"both","batch":["T-4","T-5"],"tokens":{"claude-test-model":{"input":9}}}\n' > "$TMP/both.jsonl"
+python3 "$M" --format json --raw-ids --transcripts "$ZT" --logs "$TMP/both.jsonl" > "$J" 2>"$TMP/err"
+expect_rc "a session over several tasks gives none of them its tokens" "None None 2" \
+  "$(q "' '.join([str(t['tokens']) for t in d['tasks'] if t['id'] in ('T-4','T-5')] + [str(d['summary']['task_token_missing']['shared_session'])])")"
+cd "$R" || exit 1
+
 # config errors are loud
 printf '{"windw_days": 3}\n' > .teamwright/tw-metrics.json
 python3 "$M" >/dev/null 2>&1; expect_rc "an unknown config key is an error" 2 "$?"

@@ -27,7 +27,7 @@ Without `--format`, the output is Markdown. For your own reading of the numbers,
 ## 2. Report — in the owner's language (`language` in `.teamwright/config.yml`)
 
 1. **Sources** — one line: which of git, hook journal, transcripts and CI were read. A source that is `no` makes its numbers `no data`; say that, never `0`.
-2. **Summary** — the script's table as it is; add at most one sentence per row that needs it.
+2. **Summary** — the script's table as it is; add at most one sentence per row that needs it. Cost per task: always with its coverage and the reasons in the brackets. Many tasks "named by no session read" in a project with the autonomous chain → say that the runner's journal can be added (`docs/usage.md`, *Weekly snapshot*); do not download it unasked.
 3. **Trend** — the last weeks from the weekly table: what moved (cycle time, rework, tests, cost) and over how many tasks (`n`). Under 10 tasks a median is an anecdote: say so. A cell `n=…, too few` has no median on purpose (`min_sample`); never compute one by hand.
 4. **Events** — each before/after row with the script's wording: **correlation, not causation**. Never write "X made us N % faster".
 5. **First release** — the script's section: days to the tag `release/first` (or "not released"), day 0, the bookkeeping share against its target with `profile: fast`, the slowest gate area, FR own / after release / inherited. With `--compare`: the side-by-side table as it is, labelled baseline / this; name the baseline only as the owner named it.
