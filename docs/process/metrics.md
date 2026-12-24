@@ -252,6 +252,12 @@ current branch; without `gh` or its login the CI columns are left out with a war
 | | interventions | interrupts by a person, escalations (journal: once per session and task, not per `Stop` turn; records with no session and no task are reported apart, not counted), tool errors per 100 calls |
 | Process | events | `--event NAME=DATE`, plus the first commit adding `CLAUDE.md`/`AGENTS.md`, `.claude/`, `scripts/hooks/`, `.teamwright/` and each kit version recorded in `.teamwright/installed.json`; windows of `--window-days` (28) on each side. Kit versions installed less than `event_merge_days` (3) apart get one row (`kit-0.12.0–0.13.1`); each commit that changes `process.verify.acceptance_rounds` is an `acceptance-rule` event; each commit that changes which model provider runs the stages (`llm.provider`, `llm.stages`) is a `model-provider` event; each commit that changes `process.profile` is a `profile-<name>` event (`profile-fast`, back to `profile-standard`). Follow-up lines marked `[post-release]` are counted like the rest and also as `open_post_release_end`; adding or dropping the mark keeps the line the same item. A model provider's `llm.providers.<name>.prices` join the price table; its models without a price stay unpriced |
 
+**Incidents** (`incidents` in the JSON), from the task records with `type: incident` at the revision
+read: how many were detected in the period and by severity, time to restore (`detected_at` →
+`restored_at`, median, p75, n), and the share of closed ones whose postmortem names a principle
+(`P-NNN`). The times are written by hand, so they are as good as the alert or log they were taken
+from; an incident nobody recorded is not here. A project with no incident record gets `no data`, not 0.
+
 **Security checks** (`security` in the JSON), from the lines `scripts/tw-sec` adds to
 `.teamwright/logs/sec.jsonl`, one per run with counts and hashed finding keys. Over the tasks done in
 the period: how many have a recorded run; for the dependency audit and the static analysis apart, new

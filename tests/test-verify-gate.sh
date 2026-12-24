@@ -416,4 +416,29 @@ branches T-75 "$H" '| a | t | the guard dropped | killed |' "$APP"
 out="$(validate T-75 PASS "${VAL[@]}")"; expect_allow "a row that names no area asks for nothing" "$out"
 if [ -n "$CFG_SAVE" ]; then printf '%s\n' "$CFG_SAVE" > "$P/.teamwright/config.yml"; else rm -f "$P/.teamwright/config.yml"; fi
 out="$(printf '{bad' | bash "$GATE")"; expect_allow "garbage input fails open" "$out"
+# an incident closes with its times, cause and postmortem (#61)
+ivt() {  # ivt ID EXTRA-FRONT-MATTER POSTMORTEM
+  vtask "$1" CODE_COMPLETE none false
+  python3 - "$(tf "$1")" "$2" "$3" <<'PY'
+import sys
+p, front, pm = sys.argv[1:]
+s = open(p).read().replace("type: bug\n", "type: incident\n" + front.replace("|", "\n") + "\n")
+open(p, "w").write(s + ("\n## Postmortem\n\n" + pm.replace("|", "\n") + "\n" if pm else ""))
+PY
+  validate "$1" PASS "${VAL[@]}" >/dev/null
+}
+FRONT='detected_at: "2026-01-31T14:05Z"|restored_at: "2026-01-31T15:35+00:00"|severity: high|caused_by: T-1'
+PM='- **Timeline**: 14:05 alert, 15:35 rolled back|- **Cause**: a null header|- **Why the gates missed it**: no test sent one|- **Follow-up**: F-007, P-031'
+printf '| ID | Date |\n|---|---|\n| F-001 | <YYYY-MM-DD> |\n| F-007 | 2026-01-31 |\n' > "$P/docs/failures.md"
+ivt T-61 "$FRONT" "$PM"
+expect_allow "an incident with its times, cause and postmortem closes" "$(to T-61 CODE_COMPLETE DONE)"
+ivt T-62 "$FRONT" ""
+expect_deny "no postmortem: not DONE" "$(to T-62 CODE_COMPLETE DONE)" "**Why the gates missed it**"
+ivt T-63 "${FRONT/restored_at: \"2026-01-31T15:35+00:00\"/restored_at: \"\"}" "$PM"
+expect_deny "no restoration time: not DONE" "$(to T-63 CODE_COMPLETE DONE)" "restored_at"
+ivt T-64 "${FRONT/15:35/13:35}" "$PM"
+expect_deny "restored before it was detected: not DONE" "$(to T-64 CODE_COMPLETE DONE)" "earlier than"
+ivt T-65 "$FRONT" "${PM/F-007/F-001}"
+expect_deny "the template row of failures.md is not an entry" "$(to T-65 CODE_COMPLETE DONE)" "F-NNN"
+
 finish

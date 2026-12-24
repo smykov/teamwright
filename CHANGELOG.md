@@ -2,6 +2,18 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.40.0] - 2026-12-24
+
+### Added
+- **Incidents** (#61). `type: incident` with `detected_at`, `restored_at`, `severity` and `caused_by`, and `/teamwright:incident`, which records one, helps the owner restore first and hands the root cause to the normal lifecycle.
+  - While an incident is on (P0 or P1, not restored) its task may change code without an analysis. It goes to review only restored and analysed, and a task in work under another type cannot become an incident.
+  - The router puts an incident that is on before everything else, as the owner's decision.
+  - The verify gate refuses `DONE` without the times, the severity, the cause and a postmortem that names an entry of `docs/failures.md`.
+- `tw-metrics` reports incidents: count, severity, time to restore, and how many led to a principle.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.39.0] - 2026-12-24
 
 ### Added

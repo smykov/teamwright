@@ -782,4 +782,14 @@ printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\nprocess:\n  releas
 expect_rc "day counted from the first commit; early in the budget: no scope cut" "1 False" \
   "$(j | python3 -c 'import json,sys; r=json.load(sys.stdin)["release"]; print(r["day"], r["scope_cut"])')"
 
+# ---- an incident that is on (#61) ----
+fresh incident
+mk T-1 IN_PROGRESS "stage: implement"; mk T-2 TODO "priority: P0"; mk T-3 TODO "priority: P0" 'detected_at: "2026-01-31T14:05Z"' 'restored_at: ""'
+sed -i.bak 's/^type: feature/type: incident/' docs/tasks/T-3.md; rm -f docs/tasks/T-3.md.bak; commit_all
+expect "an incident that is on comes before everything, as a decision" decide T-3
+expect_rc "a headless run does not take it: it goes on with other work" "T-1" "$(field '["headless"]["task"]')"
+sed -i.bak 's/^restored_at: .*/restored_at: "2026-01-31T15:00Z"/; s/^status: TODO/status: ANALYSIS/' docs/tasks/T-3.md; rm -f docs/tasks/T-3.md.bak; commit_all
+expect_rc "restored: an ordinary task in analysis" "analyze" \
+  "$(j | python3 -c 'import json,sys; d=json.load(sys.stdin); print([a["stage"] for a in [d]+d["alternatives"] if a["task"]=="T-3"][0])')"
+
 finish

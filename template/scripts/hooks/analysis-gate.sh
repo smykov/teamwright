@@ -46,6 +46,9 @@
 #     not accepted for `type: rca`;
 #   * `type: rca` tasks need their own block: root_cause, evidence, decision
 #     (TEAMWRIGHT_RCA_FIELDS) - declaring a task rca is not a way around analysis;
+#   * `type: incident`, still on (detected_at set, P0/P1, restored_at empty): IN_PROGRESS
+#     and code edits without an analysis, entered at either stage, until `restored_at` is
+#     set; it goes to review only restored and analysed;
 #   * cannot prove the root cause yet -> BLOCKED with `blocked_on: <reason>`.
 #
 # SAFETY: fail-open on any internal error; silent on allow.
@@ -141,6 +144,12 @@ if m and rel.startswith("docs/tasks/"):
     if after is None:
         sys.exit(0)
     rb, ra = task.parse(before or ""), task.parse(after)
+    incident = getattr(task, "is_incident", lambda _r: False)
+    restoring = getattr(task, "restoring", lambda _r: False)
+    if incident(ra) and rb and not incident(rb) and task.status(rb) not in ("", "TODO"):
+        io.deny("ANALYSIS GATE: %s is already in work as `type: %s`; it does not become an incident "
+                "to skip its analysis. Something is broken in production -> a new record "
+                "(/teamwright:incident)." % (m.group(1), rb.get("type") or "?"), "analysis-gate")
     if task.status(ra) == "IN_PROGRESS" and task.status(rb) != "IN_PROGRESS":
         missing = task.analysis_missing(ra)
         if missing:
@@ -167,18 +176,25 @@ if m and rel.startswith("docs/tasks/"):
         elif entering and not sa:
             why = "a task entering IN_PROGRESS sets its stage in the same edit: `stage: red-tests` " \
                   "(a send-back from review or verification may set `stage: implement`)"
-        elif entering and stb in ("", "TODO", "ANALYSIS", "VERIFY_FAIL") and sa != "red-tests":
+        elif entering and stb in ("", "TODO", "ANALYSIS", "VERIFY_FAIL") and sa != "red-tests" \
+                and not restoring(ra):
             why = "a task leaving %s enters `stage: red-tests` - the red tests come before " \
                   "the implementation" % (stb or "a new record")
         elif stb == "IN_PROGRESS" and sta == "IN_PROGRESS" and sb and not sa:
             why = "the `stage:` field of an IN_PROGRESS task is not removed; set the stage the " \
                   "task is at (red-tests | implement)"
         elif sta == "IN_PROGRESS" and sa == "implement" and (sb != "implement" or entering) \
-                and not tests(after):
+                and not tests(after) and not restoring(ra):
             why = "`stage: implement` needs the red tests written down: `## Tests` is empty " \
                   "(the red-tests stage fills it and sets the stage in the same edit)"
         elif stb == "IN_PROGRESS" and sta == "NEEDS_REVIEW":
-            if not (sb == "implement" or (not sb and sa == "implement")):
+            if incident(ra) and not (ra.get("restored_at") or "").strip():
+                why = "an incident goes to review after the service is back: set `restored_at:`, then " \
+                      "the root cause (`status: ANALYSIS`)"
+            elif incident(ra) and task.analysis_missing(ra):
+                why = "an incident goes to review with its root cause: the `analysis:` block lacks %s" \
+                      % ", ".join(task.analysis_missing(ra))
+            elif not (sb == "implement" or (not sb and sa == "implement")):
                 why = "only the implement stage moves a task to NEEDS_REVIEW; this task is at " \
                       "`stage: %s` (%s)" % (sb or "<none>", "commit the red tests with `stage: implement` "
                                              "first" if sb == "red-tests" else "a task started before "

@@ -324,4 +324,35 @@ rm -f "$P/.teamwright/config.yml"
 # fail-open
 out="$(printf 'not json' | bash "$GATE")"; expect_allow "garbage input fails open" "$out"
 out="$(printf '' | bash "$GATE")";         expect_allow "empty input fails open" "$out"
+# incidents (#61): restore first, root cause second
+inc() {  # inc STATUS PRIORITY DETECTED RESTORED [ANALYSIS] [STAGE]
+  task_file "$T" T-1 "$1" incident "${5:-none}"
+  sedi "s/^status: .*/status: $1\\
+stage: ${6:-}\\
+priority: $2\\
+detected_at: \"$3\"\\
+restored_at: \"$4\"/" "$T"
+}
+enter() { run Edit s1 "file_path=$T" "old_string=status: TODO
+stage: " "new_string=status: IN_PROGRESS
+stage: $1"; }
+NOW=2026-01-31T14:05Z
+inc TODO P0 "$NOW" ""; expect_allow "an incident that is on enters IN_PROGRESS without an analysis" "$(enter implement)"
+inc TODO P2 "$NOW" ""; expect_deny "a P2 incident is not that urgent: analysis first" "$(enter implement)" "root_cause"
+inc TODO P0 "soon" ""; expect_deny "without a detection time it is not on" "$(enter implement)" "root_cause"
+inc TODO P0 "$NOW" 2026-01-31T15:00Z; expect_deny "restored: the analysis is due" "$(enter red-tests)" "root_cause"
+inc TODO P0 "$NOW" 2026-01-31T15:00Z trivial; expect_deny "skipped:trivial does not apply to an incident" "$(enter red-tests)" "root_cause"
+printf 'T-1\n' > "$P/.teamwright/current-task" 2>/dev/null || { mkdir -p "$P/.teamwright"; printf 'T-1\n' > "$P/.teamwright/current-task"; }
+inc IN_PROGRESS P0 "$NOW" "" none implement
+expect_allow "code is edited while the incident is on" "$(run Edit s1 "file_path=$P/src/a.py" "old_string=a" "new_string=b")"
+to_review() { run Edit s1 "file_path=$T" "old_string=status: IN_PROGRESS" "new_string=status: NEEDS_REVIEW"; }
+expect_deny "an incident that is on does not go to review" "$(to_review)" "restored_at"
+inc IN_PROGRESS P0 "$NOW" 2026-01-31T15:00Z none implement
+expect_deny "after restored_at code waits for the analysis" "$(run Edit s1 "file_path=$P/src/a.py" "old_string=a" "new_string=b")" "root_cause"
+expect_deny "a restored incident without its analysis does not go to review" "$(to_review)" "root cause"
+expect_allow "restored: back to ANALYSIS" "$(run Edit s1 "file_path=$T" "old_string=status: IN_PROGRESS" "new_string=status: ANALYSIS")"
+task_file "$T" T-1 ANALYSIS bug none
+expect_deny "a task in work does not become an incident" "$(run Edit s1 "file_path=$T" "old_string=type: bug" "new_string=type: incident")" "does not become an incident"
+rm -f "$P/.teamwright/current-task"
+
 finish
