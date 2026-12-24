@@ -34,6 +34,7 @@ Template: `docs/tasks/_task-template.md`.
 | `surface` | always | What verification must exercise: `api` · `ui` · `both` · `none` (section 7). Left empty, the task cannot reach `VERIFIED` or `DONE` |
 | `verify_exception` | optional | One line: why the change cannot be checked by an api/ui test; the only thing that allows a `kind: manual` verify record. Reviewed like code |
 | `design_ref` | when created from a spec | Link to the spec/plan section the task implements (relative path + anchor) |
+| `feature` | optional | The spec tool's feature the task belongs to (its directory name, `001-login`), when `design_ref` does not already point into it. The progress report counts by it; a `design_ref` that names items (`specs/001-login/tasks.md#T033`) makes the record stand for them |
 | `class` | optional | Defect class, kebab-case (`input-parsing`, `auth-session`); set by whoever creates the task or the investigator; tasks of one class are recurrence candidates, metrics count tasks per class, `/arch-review` groups by it |
 | `recurrence_of` | when detected | Earlier tasks that fixed the same class of defect |
 | `escaped_from` | optional, on a bug | Id of the task whose delivered work this defect escaped from; no gate reads it, metrics count it ([metrics.md](metrics.md#4-acceptance-cost-and-escapes)) |
