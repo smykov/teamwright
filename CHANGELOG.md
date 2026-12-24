@@ -2,6 +2,18 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.44.0] - 2026-12-24
+
+### Added
+- **Evals as a gate for areas that call a model** (#58). An area with `eval_command` and `eval_paths` is evaluated by `scripts/tw-eval <area>`: any runner that prints JSON lines, each case run several times, a threshold, a baseline, budgets for p95 latency and cost per case. In `enforce` the review gate refuses `APPROVE` of a change under `eval_paths` without a passing result of exactly these files.
+- `scripts/tw-eval <area> --models a,b,c` writes a comparison table to `docs/evals/`.
+- A run without a key or a model exits 3, "not evaluated", and never counts as a pass.
+- `tw-metrics`: pass rate, latency and cost per case over the committed results, per area.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- To use it: add `eval_command` and `eval_paths` to the area (`/teamwright:reconfigure`). Without them nothing changes.
+
 ## [0.43.0] - 2026-12-24
 
 ### Added

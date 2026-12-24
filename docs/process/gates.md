@@ -334,6 +334,10 @@ rca_task: T-050             # required with REJECT_RECURRENCE
    refuses it too — an audit that did not run is not a pass, the reviewer writes
    `ESCALATE`. A task that changes no manifest or lockfile is not audited. No
    `scripts/tw-sec`, exit 2 or a timeout (`TW_SEC_GATE_TIMEOUT`, 45 s): not checked.
+10. **An `APPROVE` of a prompt change without its eval.** When the task changed a file under
+   an area's `eval_paths`, `scripts/tw-eval --check --for-task <ID>` must find a recorded
+   result of exactly the present files that passes ([Evals](#evals-tw-eval)). It runs no
+   eval itself. No `scripts/tw-eval` or exit 2: not checked.
 
 **Human review.** A person reviewing outside Claude Code writes the record with
 `reviewer: human:<name>` and commits it. The gate accepts that record only when no agent
@@ -699,6 +703,37 @@ forever.
 slower run lets the gate through, so the developer and the reviewer run `tw-sec` themselves
 and CI runs it with `--for-diff`. A rule pack fetched from a registry (`p/default`) changes
 under the project: pin a local rules file in `security.sast_command` for repeatable runs.
+
+## Evals (tw-eval)
+
+`scripts/tw-eval`, the review gate, the state guard · T3
+
+**Incident it prevents.** A prompt edit, a model swap or a provider change lowers quality, slows
+the answer or multiplies its cost. Unit tests mock the model and stay green, and a reviewer
+cannot judge a prompt by its diff.
+
+**An area that calls a model** has `eval_command` and `eval_paths` in the config (prompts, tool
+schemas, model config, the cases and the runner itself). `scripts/tw-eval <area>` runs the
+project's own suite `eval_repeats` times through `scripts/tw-run`. The runner prints a line per
+case, `{"case", "passed", "latency_ms", "cost_usd"}`. A case passes at `eval_case_share` of its
+runs, so one odd answer is not a regression.
+
+**It fails** (exit 1) when the pass rate is under `eval_threshold`, or more than
+`eval_tolerance` below the accepted baseline, when a case of the baseline is gone, or when a
+budget (`latency_p95_ms`, `cost_per_case_usd`) is exceeded or not reported. Exit 2: could not
+run. **Exit 3: not evaluated** — a variable of `eval_env` is missing, or the runner has no model.
+It is never a pass.
+
+**Files.** `docs/evals/<area>.result.json` is committed with the change: case ids, numbers and a
+fingerprint of the files under `eval_paths`; no prompt, no answer. Any later edit there makes it
+stale. `docs/evals/<area>.baseline.json` is set by `tw-eval <area> --accept`; an agent may accept
+only a result that passes and is not below the present baseline. The state guard refuses agent
+writes to both. `tw-eval <area> --models a,b,c` writes a comparison table to `docs/evals/`: the
+record of why a model was chosen.
+
+**Limits.** The runner is the project's code: one that prints `passed: true` for everything
+passes. Keep it and the cases under `eval_paths` and review their changes as tests. An eval costs money
+and time; the gate only reads the record. Case ids are committed, so keep customer data out of them.
 
 ## CLAUDE.md budget
 

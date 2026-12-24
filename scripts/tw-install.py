@@ -165,6 +165,10 @@ def load_config(path):
                 errors.append("areas[%s].image is required with e2e_ui_runner: docker" % n)
             if runner == "docker" and not str(a.get("image") or "").strip():
                 errors.append("areas[%s].image is required with runner: docker" % n)
+            try:
+                _config.eval_settings(a)
+            except ValueError as e:
+                errors.append(str(e))
             cache = a.get("cache")
             if cache is not None and not (isinstance(cache, list) and all(isinstance(c, str) for c in cache)):
                 errors.append("areas[%s].cache must be a list of directories" % n)

@@ -327,7 +327,8 @@ id_hashed, status, done, cycle_h, to_code_complete_h, rounds, returned, status_h
 cost_usd_est, active_h}], events: [{name, date, source, before, after}], warnings: [{code,
 message}], first_release: {profile, tag, start, released, days_to_release, day0_closed,
 day0_days, bookkeeping_share, gate, requirements, follow_ups_open_at_release},
-compare?: [{metric, baseline, this}]}`. Markdown: the summary, the last `--max-weeks` (12) weeks, the events and a
+evals?: {area: {evals, points: [{date, pass_rate, cases, latency_p95_ms, cost_per_case_usd}]}} (the committed
+results of `scripts/tw-eval`), compare?: [{metric, baseline, this}]}`. Markdown: the summary, the last `--max-weeks` (12) weeks, the events and a
 **Limitations** section built from the warnings: short history, few tasks, no task transitions,
 a trailer-coverage break, the trailer switched off in Claude Code settings
 (`includeCoAuthoredBy: false` or an empty `attribution.commit`), weeks with agent sessions but

@@ -335,6 +335,7 @@ Example with every field: `template/.teamwright/config.example.yml`.
 | `areas[].cache` | list | no | cache directories persisted between docker runs (relative = in `$HOME`) |
 | `areas[].workdir` | string | no | repo-relative directory the commands run in (no `..`) |
 | `areas[].stack`, `conventions`, `test_framework`, `test_dirs`, `test_helpers`, `gate_command` | string / list | no | optional per-area placeholders |
+| `areas[].eval_command`, `eval_paths`, `eval_threshold`, `eval_repeats`, `eval_case_share`, `eval_tolerance`, `latency_p95_ms`, `cost_per_case_usd`, `eval_env` | string, lists, numbers | no; `eval_paths` with `eval_command` | the evals of an area that calls a model, run by `scripts/tw-eval` and required by the review gate when a file under `eval_paths` changed ([gates.md](gates.md#evals-tw-eval)). Defaults: threshold 0.9, 3 repeats, a case passes at 0.66 of its runs, tolerance 0.02 below the baseline, no budgets |
 | `gate_command` | string | yes in practice | aggregate gate, `{{GATE_COMMAND}}` |
 | `version_check`, `verify_environments` | string | no | task-validator placeholders |
 | `tools.<capability>` | provider name \| `none` | no | capabilities: `spec`, `context`, `docs`, `ui_verify`, `api_verify`, `sca`, `sast`; adapter `providers/<capability>/<provider>.md` |

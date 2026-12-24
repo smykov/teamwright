@@ -245,6 +245,20 @@ def sec_audit(tid):
         return None if p.returncode != 0 else (0, "")
     return (p.returncode, (p.stdout + p.stderr).strip()[-1500:])
 
+def eval_check(tid):
+    """(exit, output) of `scripts/tw-eval --check --for-task <ID>` (reads the recorded result,
+    runs no eval); None as in sec_audit."""
+    import subprocess
+    tool = os.path.join(root, "scripts", "tw-eval")
+    if not os.path.isfile(tool):
+        return None
+    try:
+        p = subprocess.run([sys.executable or "python3", tool, "--check", "--for-task", tid], cwd=root,
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return (p.returncode, (p.stdout + p.stderr).strip()[-1500:]) if p.returncode in (1, 3) else None
+
 ACCEPTED_RE = re.compile(r"accepted:?\s*(?:docs/)?decisions\.md\s*#\s*(\d+)", re.I)
 
 
@@ -397,6 +411,18 @@ if m and rel.startswith("docs/tasks/"):
             io.deny("REVIEW GATE: a security check of %s did not run:\n%s\nA check that "
                     "did not run is not a pass. Ask the owner (ESCALATE): install the tool, or "
                     "set `tools.sca` / `tools.sast: none`." % (tid, sec[1]), "review-gate")
+    if verdict == "APPROVE":
+        # 11. a prompt, tool schema or model config changed: the eval of exactly these files
+        # is recorded and passes (scripts/tw-eval)
+        ev = eval_check(tid)
+        if ev and ev[0] == 1:
+            io.deny("REVIEW GATE: the eval of what %s changed does not pass:\n%s\nWrite "
+                    "REQUEST_CHANGES. Lowering eval_threshold or accepting a worse baseline is the "
+                    "owner's decision (ESCALATE)." % (tid, ev[1]), "review-gate")
+        if ev and ev[0] == 3:
+            io.deny("REVIEW GATE: %s changes files under eval_paths and has no eval of them:\n%s\n"
+                    "An eval that did not run is not a pass. Write REQUEST_CHANGES (the developer runs "
+                    "it), or ESCALATE when the key or the model is missing." % (tid, ev[1]), "review-gate")
     prior_rc = changes_in_a_row([rec for r, rec in task.review_rounds(root, tid) if r < n])
     if verdict not in ("ESCALATE", "REJECT_RECURRENCE") and prior_rc >= ESCALATE_AFTER:
         io.deny("REVIEW GATE: %s already has %d review round(s) with REQUEST_CHANGES in a "

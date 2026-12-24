@@ -876,6 +876,40 @@ def shell_writes_kit(cmd, root=None, cwd=""):
     return _shell_writes(cmd, is_path, _KIT_TEXT, root, 0, cwd)
 
 
+# results and baselines of scripts/tw-eval: the review gate trusts them, so only the script
+# writes them. Comparison tables (*.models-*.md) are ordinary docs.
+_EVAL_FILES = re.compile(r"^docs/evals/[^/]+\.(?:result|baseline)\.json$")
+_EVAL_TEXT = re.compile(r"docs/evals|\.(?:result|baseline)\.json")
+
+
+def shell_writes_evals(cmd, root=None, cwd=""):
+    """True when a shell command writes, moves or removes a recorded eval result or baseline
+    (same parser and limits as shell_writes_kit)."""
+    import posixpath
+    if not _EVAL_TEXT.search(cmd):
+        return False
+    real = os.path.realpath(root) if root else ""
+    if cwd and real:
+        here = os.path.realpath(cwd)
+        cwd = "" if here == real else (here[len(real) + 1:] if here.startswith(real + "/") else cwd)
+    bases = tuple(b.rstrip("/") + "/" for b in (root, real) if b)
+
+    def is_path(p):
+        if p.startswith("/"):
+            if not bases or not p.startswith(bases):
+                return False
+            p = p[len(next(b for b in bases if p.startswith(b))):]
+        p = posixpath.normpath(p)
+        return p == "docs/evals" or bool(_EVAL_FILES.match(p))
+
+    return _shell_writes(cmd, is_path, _EVAL_TEXT, root, 0, cwd)
+
+
+EVAL_MSG = ("STATE GUARD: docs/evals/*.result.json and *.baseline.json are written only by scripts/tw-eval: "
+            "the review gate trusts them. Run `scripts/tw-eval <area>` (`--accept` for the baseline); "
+            "`git add` and `git commit` of them are allowed.")
+
+
 def _git_switches_hooks(args):
     """`git -c core.hooksPath=... <cmd>`, or `git config` that sets or unsets it."""
     i = 0
@@ -1089,6 +1123,12 @@ def guard_state(data):
             kit = False
         if kit:
             guard_kit("this command writes", gate, data)
+        try:
+            evals = shell_writes_evals(cmd, project_root(data), _start_dir(data))
+        except Exception:
+            evals = False
+        if evals:
+            deny(EVAL_MSG, gate, data)
         return
     if tool not in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         return
@@ -1104,6 +1144,8 @@ def guard_state(data):
              "Claude Code. Agents cannot switch the gates to gate-first." % rel, gate, data, hard=True)
     if is_kit_file(rel):
         guard_kit(rel + " is", gate, data)
+    if _EVAL_FILES.match(rel):
+        deny(EVAL_MSG, gate, data)
     if LEDGER_RE.search(rel) or STAMP_RE.search(rel):
         deny("STATE GUARD: %s is written only by the hooks (ledgers, gate stamps and the journal "
              "are facts the gates rely on), never by an agent." % rel, gate, data)
