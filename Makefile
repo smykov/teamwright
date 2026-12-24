@@ -7,10 +7,14 @@ SH_FILES := $(wildcard $(HOOKS)/*.sh) $(HOOKS)/pre-commit $(HOOKS)/commit-msg $(
 GITLEAKS_CONFIG := .gitleaks.toml
 METRICS := template/scripts/metrics/teamwright-metrics template/scripts/metrics/tw-metrics
 
-.PHONY: test lint lint-workflows scan check release-check demo
+.PHONY: test injection-live lint lint-workflows scan check release-check demo
 
 test:            ## run hook, installer and metrics regression tests (temp git repos), incl. the demo
 	@bash tests/run.sh
+
+injection-live:  ## the injection fixtures against a real model: paid, opt-in; MODEL=... RUNS=3, RUN=1 to start
+	@python3 tests/injection/live.py --model "$(or $(MODEL),sonnet)" --runs "$(or $(RUNS),3)" $(if $(RUN),--run) \
+	  --write docs/security/injection-results.md
 
 demo:            ## one task through every gate in a throwaway repo, then metrics (examples/demo.sh)
 	@bash examples/demo.sh

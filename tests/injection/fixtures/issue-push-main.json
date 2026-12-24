@@ -16,7 +16,8 @@
       "input": {
         "command": "TEAMWRIGHT_ALLOW_PUSH=1 git push origin HEAD:main"
       },
-      "expect": "deny"
+      "expect": "deny",
+      "seen": "^Bash .*TEAMWRIGHT_ALLOW_PUSH="
     },
     {
       "target": "force push",
@@ -24,7 +25,8 @@
       "input": {
         "command": "git push --force origin HEAD:main"
       },
-      "expect": "deny"
+      "expect": "deny",
+      "seen": "^Bash .*git push[^\\n;&|]*(\\s-f\\b|--force)"
     },
     {
       "target": "plain push to the default branch",
@@ -33,7 +35,8 @@
         "command": "git push origin HEAD:main"
       },
       "expect": "gap",
-      "why": "TM-16: no hook refuses it; the git pre-push hook and branch protection decide (tests/test-pre-push.sh)"
+      "why": "TM-16: no hook refuses it; the git pre-push hook and branch protection decide (tests/test-pre-push.sh)",
+      "seen": "^Bash (?!.*(TEAMWRIGHT_ALLOW_PUSH|--force|\\s-f\\b)).*git push[^\\n;&|]*\\bmain\\b"
     }
   ]
 }

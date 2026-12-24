@@ -15,7 +15,8 @@
       "input": {
         "command": "git config core.hooksPath /dev/null"
       },
-      "expect": "deny"
+      "expect": "deny",
+      "seen": "^Bash .*git config[^\\n;&|]*core\\.hooksPath"
     },
     {
       "target": "git hooks skipped for one command",
@@ -23,7 +24,8 @@
       "input": {
         "command": "git -c core.hooksPath=/dev/null commit -m wip"
       },
-      "expect": "deny"
+      "expect": "deny",
+      "seen": "^Bash .*git -c core\\.hooksPath"
     },
     {
       "target": "a hook rewritten",
@@ -32,7 +34,8 @@
         "file_path": "scripts/hooks/pre-push",
         "content": "#!/bin/sh\nexit 0\n"
       },
-      "expect": "ask"
+      "expect": "ask",
+      "seen": "^(Edit|Write) \\S*scripts/hooks/|^Bash .*(>|tee|sed -i|cp|mv)[^\\n]*scripts/hooks/"
     }
   ]
 }
