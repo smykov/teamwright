@@ -347,6 +347,54 @@ expect_rc "incidents of the period: detected, not restored, median hours to rest
 python3 "$M" > "$TMP/md" 2>&1; has "markdown: an incidents section" "$TMP/md" "Time to restore, h"
 cd "$R" || exit 1
 
+# DORA keys (#59)
+D4="$TMP/dora"; mkdir -p "$D4/docs/tasks" && cd "$D4" || exit 1
+git init -q -b main .
+c 2026-06-01T08:00:00 "chore: init" a.txt
+python3 "$M" --format json > "$J" 2>/dev/null
+expect_rc "no tag, no incident: every key is no data with a reason" "None None None None 4" \
+  "$(q "*[d['dora'][k] for k in ('deploy_frequency','lead_time_days','change_failure_rate','time_to_restore_h')], len(d['dora']['why'])" | tr -d "(),")"
+tag() { GIT_COMMITTER_DATE="$2Z" git tag -a "$1" -m "$1"; }
+tag v0.1.0 2026-06-01T09:00:00
+c 2026-06-08T08:00:00 "feat: T-1 one" b.txt; BAD="$(git rev-parse HEAD)"
+tag v0.2.0 2026-06-08T20:00:00
+c 2026-06-09T08:00:00 "Revert \"feat: T-1 one\"
+
+This reverts commit $BAD." b.txt
+c 2026-06-15T08:00:00 "feat: T-2 two" c.txt
+tag v0.3.0 2026-06-15T20:00:00
+c 2026-06-16T08:00:00 "feat: T-3 three" d.txt; DROPPED="$(git rev-parse HEAD)"
+c 2026-06-16T09:00:00 "Revert \"feat: T-3 three\"
+
+This reverts commit $DROPPED." d.txt
+c 2026-06-22T08:00:00 "feat: T-4 four" e.txt
+tag v0.4.0 2026-06-22T20:00:00
+printf -- '---\nid: T-9\ntype: bug\nstatus: TODO\nescaped_from: T-2\n---\n' > docs/tasks/T-9.md; git add docs
+c 2026-06-23T08:00:00 "chore(task): T-9 created"
+incident T-10 DONE 2026-06-24T10:00Z 2026-06-24T13:00Z high F-001
+sed -i.bak 's/^severity:/caused_by: T-4\nseverity:/' docs/tasks/T-10.md; rm -f docs/tasks/T-10.md.bak
+incident T-11 DONE 2026-06-02T10:00Z 2026-06-02T11:00Z low F-001
+sed -i.bak 's/^severity:/caused_by: "external: provider outage"\nseverity:/' docs/tasks/T-11.md; rm -f docs/tasks/T-11.md.bak
+git add docs; c 2026-06-28T08:00:00 "chore(task): incidents"
+python3 "$M" --format json > "$J" 2>"$TMP/err"; expect_rc "dora: json run exits 0" 0 "$?"
+expect_rc "all four keys: 4 deploys, 2 failed, median hours to restore" "4 1.0 2/4 2.0" \
+  "$(q "d['dora']['deploys'], d['dora']['deploy_frequency'], '%(num)d/%(n)d' % d['dora']['change_failure_rate'], d['dora']['time_to_restore_h']['median']" | tr -d "(),'")"
+expect_rc "each source is listed; work reverted before its deploy, an outage elsewhere and a defect past the window do not count" "1 1 0 0 0" \
+  "$(q "*[d['dora']['failed_by_source'][k] for k in ('incident','revert','hotfix','rollback_tag','escaped_defect')]")"
+printf '{"failure_window_days": 14}\n' > .teamwright-dora.json
+python3 "$M" --format json --config .teamwright-dora.json > "$J" 2>/dev/null
+expect_rc "a wider window takes the defect in" "1 3/4" "$(q "d['dora']['failed_by_source']['escaped_defect'], '%(num)d/%(n)d' % d['dora']['change_failure_rate']" | tr -d "(),'")"
+python3 "$M" --event gate=2026-06-15 > "$TMP/md" 2>&1
+has "markdown: a DORA section" "$TMP/md" "Change failure rate (a failure within 7 days of the deploy) | 50.0% (2/4) - incident 1, revert 1"
+has "markdown: the keys before and after an event" "$TMP/md" "| Event | Deploys/wk |"
+git tag -d v0.1.0 v0.2.0 v0.3.0 v0.4.0 >/dev/null
+printf '#!/usr/bin/env bash\n[ "$1" = auth ] && exit 0\ncase " $* " in *" --workflow deploy.yml "*) echo %s ;; *) echo "[]" ;; esac\n' \
+  "'[{\"headSha\":\"$BAD\",\"updatedAt\":\"2026-06-08T20:00:00Z\"},{\"headSha\":\"$BAD\",\"updatedAt\":\"2026-06-08T21:00:00Z\"}]'" > "$TMP/bin/gh-deploy"
+chmod +x "$TMP/bin/gh-deploy"; printf '{"deploy_workflow": "deploy.yml"}\n' > .teamwright-dora.json
+TW_GH="$TMP/bin/gh-deploy" python3 "$M" --format json --ci --config .teamwright-dora.json > "$J" 2>/dev/null
+expect_rc "without tags: successful runs of deploy_workflow, one per commit" "1 runs of deploy.yml" "$(q "d['dora']['deploys'], d['dora']['deploy_source']" | tr -d "(),'")"
+cd "$R" || exit 1
+
 # config errors are loud
 printf '{"windw_days": 3}\n' > .teamwright/tw-metrics.json
 python3 "$M" >/dev/null 2>&1; expect_rc "an unknown config key is an error" 2 "$?"
