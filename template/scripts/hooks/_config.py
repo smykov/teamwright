@@ -603,6 +603,57 @@ def risky_kind(cfg, path):
     return None
 
 
+# Evals of an area that calls a model (scripts/tw-eval).
+EVAL_KEYS = ("eval_command", "eval_paths", "eval_threshold", "eval_repeats", "eval_case_share", "eval_tolerance",
+             "latency_p95_ms", "cost_per_case_usd", "eval_env")
+
+
+def eval_settings(area):
+    """The eval settings of one area, None without `eval_command`; ValueError names a bad key."""
+    if not isinstance(area, dict) or not any(area.get(k) not in (None, "") for k in EVAL_KEYS):
+        return None
+    name = area.get("name")
+
+    def bad(key, what):
+        raise ValueError("areas[%s].%s %s" % (name, key, what))
+
+    def num(key, default, lo, hi, whole=False):
+        v = area.get(key)
+        if v in (None, ""):
+            return default
+        try:
+            x = float(v)
+        except (TypeError, ValueError):
+            x = None
+        if isinstance(v, bool) or x is None or not lo <= x <= hi or (whole and x != int(x)):
+            bad(key, "must be a %snumber from %s to %s" % ("whole " if whole else "", lo, hi))
+        return int(x) if whole else x
+
+    command = str(area.get("eval_command") or "").strip()
+    if not command:
+        bad("eval_command", "is required with the other eval keys")
+    if command.startswith("scripts/tw-run"):
+        bad("eval_command", "must be the bare command; tw-run is applied automatically")
+    paths = area.get("eval_paths")
+    if not (isinstance(paths, list) and paths and all(isinstance(p, str) and p.strip() for p in paths)):
+        bad("eval_paths", "must list the prompts, tool schemas, model config, cases and the runner: "
+                          "a change there makes the eval required")
+    env = area.get("eval_env") or []
+    if not (isinstance(env, list) and all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(e)) for e in env)):
+        bad("eval_env", "must list names of environment variables, never their values")
+    return {"command": command, "paths": [p.strip() for p in paths], "env": [str(e) for e in env],
+            "threshold": num("eval_threshold", 0.9, 0, 1), "repeats": num("eval_repeats", 3, 1, 50, whole=True),
+            "case_share": num("eval_case_share", 0.66, 0.01, 1), "tolerance": num("eval_tolerance", 0.02, 0, 1),
+            "latency_p95_ms": num("latency_p95_ms", None, 0, 1e9), "cost_per_case_usd": num("cost_per_case_usd", None, 0, 1e6)}
+
+
+def eval_path_hit(settings, path):
+    """Is this file under the area's eval_paths? The results themselves never are."""
+    if path.startswith("docs/evals/"):
+        return False
+    return any(_glob_hit(path, p) or path.startswith(p.rstrip("/") + "/") for p in settings["paths"])
+
+
 # Dependency audit (scripts/tw-sec). `tools.sca` names the provider; `security.sca_command`
 # (with `{dir}`, the directory holding the lockfiles) and `security.sca_format` (osv: the
 # OSV-Scanner JSON; lines: `<id><TAB><severity><TAB><package>` per finding) run any other.

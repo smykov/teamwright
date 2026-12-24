@@ -91,6 +91,7 @@ Configured by teamwright from `.teamwright/config.yml` (spec=spec-kit, context=s
 - **Bug / rca:** the test reproduces the defect exactly (the input that broke) and fails before the fix.
 - **Test the invariant, not the known cases.** Prefer a property ("no log field contains the canary") over enumerating known bad forms.
 - **Assert on state** (database, file, sent message, returned structure), not on display text.
+- **An area with `eval_command` (it calls a model):** what the model must do goes into eval cases — input, expected behaviour, the condition that fails it — not into a unit test with a mocked answer. Confirm that `scripts/tw-eval <area>` fails on the new case for the right reason. The code around the model (parsing, retries, limits) keeps ordinary tests.
 - **Failure branches:** timeouts, invalid input, dependency down, limits exceeded, partial writes.
 - **Would it bite?** For each test, name the implementation line whose removal turns it red. If none — the test is toothless; rewrite it.
 - **Fake data only**: `example.com`, documentation IP ranges, obviously fake tokens. No real services.

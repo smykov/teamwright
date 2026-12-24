@@ -1308,6 +1308,30 @@ def dependency_tasks(repo, rev, id_rx, a, b):
     return tasks
 
 
+def eval_block(repo, rev, a, b):
+    """{area: {points: [{date, pass_rate, latency_p95_ms, cost_per_case_usd}], ...}} from the
+    committed results of scripts/tw-eval; None without any."""
+    files = [f for f in (git(repo, "ls-tree", "-r", "--name-only", rev, "docs/evals/") or "").splitlines()
+             if f.endswith(".result.json")]
+    out = {}
+    for f in files:
+        points = []
+        for line in reversed((git(repo, "log", "-n", "200", "--format=%H %cI", rev, "--", f) or "").splitlines()):
+            sha, _, day = line.partition(" ")
+            when = dt.datetime.fromisoformat(day).astimezone(UTC)
+            try:
+                d = json.loads(git(repo, "show", "%s:%s" % (sha, f)) or "")
+                rate = d["pass_rate"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if a <= when < b and isinstance(rate, (int, float)):
+                points.append({"date": when.strftime("%Y-%m-%d"), "pass_rate": rate, "cases": len(d.get("cases") or {}),
+                               "latency_p95_ms": d.get("latency_p95_ms"), "cost_per_case_usd": d.get("cost_per_case_usd")})
+        if points:
+            out[os.path.basename(f)[:-len(".result.json")]] = {"evals": len(points), "points": points}
+    return out or None
+
+
 def security_block(repo, rev, recs, id_rx, done_ids, a, b, today):
     """New findings per done task, how many a gate stopped and how long until they were gone.
     From the `sec` lines of the journal (tw-sec, one per run); None when it never ran."""
@@ -1720,6 +1744,13 @@ def render_md(rep, max_weeks):
               "| By severity | %s |" % (", ".join("%s %d" % kv for kv in inc["by_severity"].items()) or "-"),
               "| Time to restore, h: median / p75 (n) | %s |" % fmt_dist(inc["restore_h"]),
               "| Closed incidents whose follow-up is a principle | %s |" % fmt_share(inc["with_principle"])]
+    if rep.get("evals"):
+        L += ["", "## Evals (scripts/tw-eval)", "", "Committed results, first → last in the period.", "",
+              "| Area | Results | Pass rate | p95, ms | Cost per case, $ |", "|---|---|---|---|---|"]
+        for name, e in sorted(rep["evals"].items()):
+            first, last = e["points"][0], e["points"][-1]
+            L.append("| %s | %d | %s |" % (name, e["evals"], " | ".join(
+                "%s → %s" % (fmt(first[k]), fmt(last[k])) for k in ("pass_rate", "latency_p95_ms", "cost_per_case_usd"))))
     sec = rep.get("security")
     if sec:
         ex = sec.get("exceptions") or {}
@@ -2235,7 +2266,7 @@ def main(argv=None):
         "sources": {"git": True, "hooks": bool(jr), "transcripts": bool(tr), "ci": ci is not None},
         "summary": summary, "weekly": weekly, "tasks": task_rows, "events": ev_out,
         "warnings": warnings, "first_release": fr_block,
-        "security": sec, "incidents": incident_block(incidents, p0, p1), "dora": dora_in(p0, p1),
+        "security": sec, "evals": eval_block(top, ns.rev, p0, p1), "incidents": incident_block(incidents, p0, p1), "dora": dora_in(p0, p1),
     }
     if ns.compare:
         base = read_json(ns.compare)

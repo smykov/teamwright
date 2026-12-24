@@ -281,7 +281,7 @@ def allowed_in_run(area, code):
     if a is None:
         return False
     norm = " ".join(code.split())
-    for k in ("lint_command", "generate_command", "api_test_command", "e2e_ui_command"):
+    for k in ("lint_command", "generate_command", "api_test_command", "e2e_ui_command", "eval_command"):
         c = " ".join(str(a.get(k) or "").split())
         if c and (norm == c or norm.startswith(c + " ")):
             return True

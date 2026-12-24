@@ -34,6 +34,14 @@ areas:                         # one or more code areas; developer/test-writer r
     # ci_gate: "ci.yml"                    # optional: a CI workflow that runs this area's full gate; its green run at HEAD
     #                                        #   stands in for scripts/tw-gate (clean tree, .github/workflows as on main)
     stack: "Dart, Flutter"
+  # - name: assistant          # an area that calls a model: its evals are a gate (scripts/tw-eval)
+  #   eval_command: "python evals/run.py"     # any runner: JSON lines {case, passed, latency_ms, cost_usd}
+  #   eval_paths: ["prompts/**", "src/llm/**", "evals/**"]   # a change here makes the eval required
+  #   eval_threshold: 0.9                     # share of cases that must pass
+  #   eval_repeats: 3                         # model answers vary: each case runs N times
+  #   latency_p95_ms: 4000                    # optional budgets
+  #   cost_per_case_usd: 0.02
+  #   eval_env: [MODEL_API_KEY]               # names only; one missing = not evaluated, never a pass
 gate_command: "make check"     # aggregate gate, {{GATE_COMMAND}}; not wrapped: chain scripts/tw-run calls or a Makefile target
 version_check: "GET /version returns the deployed commit"   # optional: {{VERSION_CHECK}}
 verify_environments: "local, staging"                        # optional: {{VERIFY_ENVIRONMENTS}}
