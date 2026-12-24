@@ -1078,6 +1078,40 @@ def security_block(repo, rev, recs, id_rx, done_ids, a, b, today):
     return out if runs else None
 
 
+# ---------------------------------------------------------------- incidents
+
+def incident_block(repo, rev, a, b):
+    """Incidents detected in [a, b), from the records with `type: incident` at `rev`. None
+    when the project never recorded one: that is no data, not zero incidents."""
+    task = hook_module(repo, "_task")
+    if not task or not hasattr(task, "postmortem"):
+        return None
+    out = git(repo, "grep", "-lE", r"^type:[[:space:]]*incident[[:space:]]*$", rev, "--", "docs/tasks") or ""
+    rows = []
+    for line in out.splitlines():
+        path = line.split(":", 1)[1]
+        if not task.is_task_file(os.path.basename(path)):
+            continue
+        text = git(repo, "show", "%s:%s" % (rev, path)) or ""
+        rec = task.parse(text)
+        if not task.is_incident(rec):
+            continue
+        s = lambda k: rec.get(k) if isinstance(rec.get(k), str) else ""  # noqa: E731,B023
+        rows.append({"detected": task.when(s("detected_at")), "restored": task.when(s("restored_at")),
+                     "severity": s("severity").strip().lower() or "unknown", "done": task.status(rec) == "DONE",
+                     "principle": bool(re.search(r"\bP-\d+\b", task.postmortem(text).get("Follow-up", "")))})
+    if not rows:
+        return None
+    mine = [r for r in rows if r["detected"] and a <= r["detected"] < b]
+    closed = [r for r in mine if r["done"]]
+    return {"detected": len(mine), "not_restored": sum(1 for r in mine if not r["restored"]),
+            "undated": sum(1 for r in rows if not r["detected"]),
+            "by_severity": dict(Counter(r["severity"] for r in mine).most_common()),
+            "restore_h": dist(hours(r["detected"], r["restored"]) for r in mine
+                              if r["restored"] and r["restored"] >= r["detected"]),
+            "with_principle": share(sum(1 for r in closed if r["principle"]), len(closed))}
+
+
 # ---------------------------------------------------------------- CI
 
 def ci_runs(repo, branch):
@@ -1362,6 +1396,15 @@ def render_md(rep, max_weeks):
             rows.append(("Gate time", NO_DATA + " (no scripts/tw-gate run in the logs)"))
         for k, v in rows:
             L.append("| %s | %s |" % (k, v))
+    inc = rep.get("incidents")
+    if inc:
+        L += ["", "## Incidents", "", "| Metric | Value |", "|---|---|",
+              "| Detected in the period (not restored yet) | %d (%d)%s |" % (
+                  inc["detected"], inc["not_restored"],
+                  "; %d without a detection time, not counted" % inc["undated"] if inc["undated"] else ""),
+              "| By severity | %s |" % (", ".join("%s %d" % kv for kv in inc["by_severity"].items()) or "-"),
+              "| Time to restore, h: median / p75 (n) | %s |" % fmt_dist(inc["restore_h"]),
+              "| Closed incidents whose follow-up is a principle | %s |" % fmt_share(inc["with_principle"])]
     sec = rep.get("security")
     if sec:
         ex = sec.get("exceptions") or {}
@@ -1803,7 +1846,7 @@ def main(argv=None):
         "sources": {"git": True, "hooks": bool(jr), "transcripts": bool(tr), "ci": ci is not None},
         "summary": summary, "weekly": weekly, "tasks": task_rows, "events": ev_out,
         "warnings": warnings, "first_release": fr_block,
-        "security": sec,
+        "security": sec, "incidents": incident_block(top, ns.rev, p0, p1),
     }
     if ns.compare:
         base = read_json(ns.compare)

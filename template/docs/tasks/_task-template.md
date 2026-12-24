@@ -2,7 +2,8 @@
 # Comments must be on their own lines: hooks read values literally, inline "# ..." would become part of the value.
 id: T-NNN
 title: <observable outcome in one line>
-# type: feature | bug | rca | chore  (rca = root-cause analysis)
+# type: feature | bug | rca | chore | incident  (rca = root-cause analysis; incident = broken in production now:
+# /teamwright:incident adds detected_at, restored_at, severity, caused_by)
 type: feature
 # TODO → ANALYSIS → IN_PROGRESS → NEEDS_REVIEW → CODE_COMPLETE → DEPLOYED → VERIFIED → DONE
 # side: BLOCKED | DEFERRED (+ absorbed_by) | VERIFY_FAIL (→ ANALYSIS)

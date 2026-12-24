@@ -327,6 +327,26 @@ has "markdown: a security section" "$TMP/md" "## Security checks (scripts/tw-sec
 has "markdown: static analysis that never ran is no data" "$TMP/md" "no data (never ran)"
 cd "$R" || exit 1
 
+# incidents (#61)
+I="$TMP/inc"; mkdir -p "$I/docs/tasks" && cd "$I" || exit 1
+git init -q -b main .
+c 2026-05-01T08:00:00 "chore: init" readme.txt
+python3 "$M" --format json > "$J" 2>/dev/null
+expect_rc "no incident record: no data" None "$(q "d['incidents']")"
+incident() {  # incident ID STATUS DETECTED RESTORED SEVERITY FOLLOW-UP
+  printf -- '---\nid: %s\ntype: incident\nstatus: %s\ndetected_at: "%s"\nrestored_at: "%s"\nseverity: %s\n---\n\n## Postmortem\n\n- **Follow-up**: %s\n' "$@" > "docs/tasks/$1.md"
+}
+incident T-1 DONE 2026-05-02T10:00Z 2026-05-02T12:00Z high "F-001, P-030"
+incident T-2 DONE "2026-05-03 10:00" 2026-05-03T14:00Z low F-002
+incident T-3 IN_PROGRESS 2026-05-03T10:00Z "" high "-"
+incident T-4 DONE 2026-04-01T10:00Z 2026-04-01T11:00Z high F-003
+git add docs; c 2026-05-03T20:00:00 "chore(task): incidents"
+python3 "$M" --format json --since 2026-04-27 > "$J" 2>"$TMP/err"
+expect_rc "incidents of the period: detected, not restored, median hours to restore, with a principle" "3 1 3.0 1/2" \
+  "$(q "d['incidents']['detected'], d['incidents']['not_restored'], d['incidents']['restore_h']['median'], '%(num)d/%(n)d' % d['incidents']['with_principle']" | tr -d "(),'")"
+python3 "$M" > "$TMP/md" 2>&1; has "markdown: an incidents section" "$TMP/md" "Time to restore, h"
+cd "$R" || exit 1
+
 # config errors are loud
 printf '{"windw_days": 3}\n' > .teamwright/tw-metrics.json
 python3 "$M" >/dev/null 2>&1; expect_rc "an unknown config key is an error" 2 "$?"

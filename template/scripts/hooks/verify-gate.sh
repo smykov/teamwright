@@ -514,6 +514,11 @@ def acceptance_check():
     if why:
         deny("%s cannot become DONE: acceptance %s." % (tid, why))
 
+gaps = task.incident_gaps(root, ra, after) if sa == "DONE" and hasattr(task, "incident_gaps") else []
+if gaps:
+    deny("%s is an incident and cannot become DONE yet. Missing: %s. The form is in "
+         "docs/process/lifecycle.md (Incidents)." % (tid, "; ".join(gaps)))
+
 surface = w(ra, "surface")
 deploys_false = w(ra, "deploys").lower() == "false"
 if surface not in SURFACES:

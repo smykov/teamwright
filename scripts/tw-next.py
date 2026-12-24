@@ -579,6 +579,9 @@ def load_tasks(project, task, only=None):
             "acceptance_items": len(re.findall(r"(?m)^\s*-\s*\[[ xX]\]", task.section(text, "Acceptance")))
             if hasattr(task, "section") else 0,
             "title": rec.get("title") if isinstance(rec.get("title"), str) else "",
+            # an incident nobody has marked restored: a person restores, not a stage
+            "incident_on": rec.get("type") == "incident" and not str(rec.get("restored_at") or "").strip()
+            and (task.status(rec) or "TODO") in ("TODO", "ANALYSIS", "IN_PROGRESS"),
             "status": task.status(rec) or "TODO",
             "priority": (rec.get("priority") or "P2").strip() if isinstance(rec.get("priority"), str) else "P2",
             "depends_on": _list(rec.get("depends_on")),
@@ -1157,6 +1160,14 @@ def candidates(tasks, st, oqs=None, after="verified", own=None, sprint=None):
     for c in out:
         t = tasks.get(c["task"]) if c["task"] else None
         c["stage"] = stage_of(t)[0] if t and c["action"] in WORK else None
+    # an incident that is still on comes before everything: production first. No stage takes
+    # it (an investigation now would only delay the rollback)
+    on = [t for t in _sorted(ts) if t.get("incident_on") and (not own or t["id"] == own)]
+    if on:
+        ids = {t["id"] for t in on}
+        out = [_d("decide", t["id"], "incident %s is not restored: /teamwright:incident %s (restore first, "
+                  "root cause after)" % (t["id"], t["id"]), ask=True) for t in on] + \
+              [c for c in out if c["task"] not in ids]
     return out
 
 

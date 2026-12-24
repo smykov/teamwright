@@ -32,7 +32,8 @@ Without `--format`, the output is Markdown. For your own reading of the numbers,
 4. **Events** — each before/after row with the script's wording: **correlation, not causation**. Never write "X made us N % faster".
 5. **First release** — the script's section: days to the tag `release/first` (or "not released"), day 0, the bookkeeping share against its target with `profile: fast`, the slowest gate area, FR own / after release / inherited. With `--compare`: the side-by-side table as it is, labelled baseline / this; name the baseline only as the owner named it.
 6. **Security checks** — the script's section, when present: findings per task, what the gate stopped, time to fix, exceptions. "never ran" is a gap to name, not a clean result; expired exceptions are the owner's to renew or drop.
-7. **Limitations** — every warning, in the script's order. The agent-share warnings (`trailer-break`, `trailer-off`, `trailer-missing`) go first when present: the agent share is then a broken measurement, not less agent work.
+7. **Incidents** — the script's section, when present. None recorded is "no data", not "no incidents".
+8. **Limitations** — every warning, in the script's order. The agent-share warnings (`trailer-break`, `trailer-off`, `trailer-missing`) go first when present: the agent share is then a broken measurement, not less agent work.
 
 Task ids are hashed in the output; keep them that way in the report. Use `--raw-ids` only when the owner asks, and only for a local reading.
 

@@ -99,6 +99,87 @@ def is_rca(rec):
     return bool(rec) and (rec.get("type") or "").strip() == "rca"
 
 
+def _str(rec, key):
+    v = rec.get(key) if rec else None
+    return v.strip() if isinstance(v, str) else ""
+
+
+def is_incident(rec):
+    return _str(rec, "type") == "incident"
+
+
+def when(value):
+    """A record's time (`2026-01-31T14:05Z`, an offset, or no zone = UTC) as an aware
+    datetime; None when it is not a date with a time."""
+    import datetime
+    v = (value or "").strip().replace(" ", "T", 1)
+    if not re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d", v):
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(re.sub(r"Z$", "+00:00", v))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)
+
+
+def restoring(rec):
+    """An incident that is still on: detected, P0 or P1, not restored. Only then may its
+    task be IN_PROGRESS and its code be edited without an analysis: the service comes back
+    first. A filled `restored_at` (whatever it says) ends it."""
+    return (is_incident(rec) and when(_str(rec, "detected_at")) is not None
+            and _str(rec, "priority").upper() in ("P0", "P1") and not _str(rec, "restored_at"))
+
+
+POSTMORTEM = ("Timeline", "Cause", "Why the gates missed it", "Follow-up")
+
+
+def postmortem(text):
+    """{field: text} of the record's `## Postmortem` (`- **Cause**: ...`)."""
+    out, cur = {}, None
+    names = {n.lower(): n for n in POSTMORTEM}
+    for line in section(text, "Postmortem").splitlines():
+        m = re.match(r"^\s*(?:[-*]\s+)?\*\*([^*]+?):?\*\*\s*:?\s*(.*)$", line)
+        if m:
+            cur = names.get(m.group(1).strip().lower())
+            if cur:
+                out[cur] = m.group(2).strip()
+        elif cur and line.strip():
+            out[cur] = (out[cur] + " " + line.strip()).strip()
+    return out
+
+
+def incident_gaps(root, rec, text):
+    """What an incident still lacks before DONE; [] for any other task."""
+    if not is_incident(rec):
+        return []
+    gaps = []
+    a, b = when(_str(rec, "detected_at")), when(_str(rec, "restored_at"))
+    if a is None:
+        gaps.append("`detected_at:` (date and time, e.g. 2026-01-31T14:05Z)")
+    if b is None:
+        gaps.append("`restored_at:` (date and time)")
+    if a and b and b < a:
+        gaps.append("`restored_at:` is earlier than `detected_at:`")
+    if _str(rec, "severity").lower() not in ("critical", "high", "medium", "low"):
+        gaps.append("`severity:` critical | high | medium | low")
+    cause = _str(rec, "caused_by")
+    if not cause or PLACEHOLDER.match(cause):
+        gaps.append("`caused_by:` (a task id, a commit, `external: <what>` or `unknown: <why>`)")
+    pm = postmortem(text)
+    lack = [n for n in POSTMORTEM if not pm.get(n) or PLACEHOLDER.match(pm[n])]
+    if lack:
+        gaps.append("`## Postmortem`: " + ", ".join("**%s**" % n for n in lack))
+    if "Follow-up" not in lack:
+        try:
+            with open(os.path.join(root, "docs", "failures.md"), encoding="utf-8", errors="replace") as fh:
+                rows = {m.group(1) for m in (re.match(r"^\|\s*(F-\d+)\s*\|", ln) for ln in fh if "<" not in ln) if m}
+        except OSError:
+            rows = set()
+        if not rows & set(re.findall(r"\bF-\d+\b", pm["Follow-up"])):
+            gaps.append("**Follow-up** names no `F-NNN` that is a filled row of docs/failures.md")
+    return gaps
+
+
 def required_fields(rec):
     return REQUIRED_RCA if is_rca(rec) else REQUIRED_ANALYSIS
 
@@ -106,12 +187,15 @@ def required_fields(rec):
 def analysis_missing(rec):
     """List of missing analysis fields; [] when complete or legitimately exempt.
 
-    `analysis: skipped:trivial` is the only exemption, and never for an rca task
-    (declaring a task rca must not be a way around the analysis)."""
+    `analysis: skipped:trivial` is the only exemption, and never for an rca task or an
+    incident (declaring a task rca must not be a way around the analysis). An incident that
+    is still on has none missing yet: it is asked for once `restored_at` is set."""
+    if restoring(rec):
+        return []
     a = rec.get("analysis")
     fields = required_fields(rec)
     if (isinstance(a, str) and a.replace(" ", "").startswith("skipped:trivial")
-            and not is_rca(rec)):
+            and not is_rca(rec) and not is_incident(rec)):
         return []
     if not isinstance(a, dict):
         return list(fields)

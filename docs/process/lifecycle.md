@@ -25,7 +25,7 @@ Template: `docs/tasks/_task-template.md`.
 |---|---|---|
 | `id` | always | `T-NNN`, monotonic, never reused or renumbered (ids live in commits and links) |
 | `title` | always | One line, observable outcome |
-| `type` | always | `feature` · `bug` · `rca` (root-cause analysis) · `chore` |
+| `type` | always | `feature` · `bug` · `rca` (root-cause analysis) · `chore` · `incident` (broken in production; see *Incidents* below) |
 | `status` | always | See the status machine below |
 | `sprint` | always | Sprint the task was **created** in; never changes |
 | `priority` | always | `P0`…`P3` by observable effect, not by importance to the author |
@@ -37,6 +37,8 @@ Template: `docs/tasks/_task-template.md`.
 | `class` | optional | Defect class, kebab-case (`input-parsing`, `auth-session`); set by whoever creates the task or the investigator; tasks of one class are recurrence candidates, metrics count tasks per class, `/arch-review` groups by it |
 | `recurrence_of` | when detected | Earlier tasks that fixed the same class of defect |
 | `escaped_from` | optional, on a bug | Id of the task whose delivered work this defect escaped from; no gate reads it, metrics count it ([metrics.md](metrics.md#4-acceptance-cost-and-escapes)) |
+| `detected_at`, `restored_at` | on an incident | Date and time (`2026-01-31T14:05Z`; no zone = UTC): when a person or an alert first saw it, and when users had the service back |
+| `severity`, `caused_by` | on an incident | `critical` · `high` · `medium` · `low`; the task id or commit that caused it, `external: <what>` or `unknown: <why>` |
 | `absorbed_by` | when deferred into a root task | Id of the `rca` task that now owns this scope |
 | `blocked_on` | optional | Soft hold: free text (waiting for evidence or a person), or open-question ids (`OQ-02`, `OQ-02, OQ-05`) when the task must not be analysed before they are answered — a sentence in the body is not enough, the router reads only this field. Free text holds until cleared to `""`; OQ ids hold until each is resolved in `docs/open-questions.md` (its Status starts with `answered` or `dropped`; `closed`, `resolved` and `done` are read the same way) |
 | `ci_wait` | while a stage waits for CI | `<workflow file>@<sha>`: the CI run a headless stage pushed for and did not wait on (`sessions.md` §9). While that run is alive the router does not offer the task; when it has ended the task returns to its stage with the result, and the stage removes the field |
@@ -54,6 +56,7 @@ Rules:
 - `invariant` states what must stay true after the change, phrased so a test can check it.
 - A `chore` with no degrees of freedom may write `analysis: skipped:trivial` — anything touching behaviour may not.
 - `type: rca` is not an exemption: the investigation fills the analysis block (`root_cause`, `evidence`, `decision`) first, and code under an `rca` task is edited only after it is complete. For exits (b) and (c), `decision` holds the owner's decision, not the investigator's recommendation, before the task enters `IN_PROGRESS`.
+- An incident that is still on (below) enters `IN_PROGRESS` without an analysis; it owes one as soon as `restored_at` is set, and `skipped:trivial` does not apply to it.
 - Entering `IN_PROGRESS` makes the task the active one: the analysis gate writes its id to `.teamwright/current-task`, and code edits are checked against that task.
 - New tasks go into the **active** sprint only (section 8).
 
@@ -98,6 +101,24 @@ stateDiagram-v2
 - `DEPLOYED` means pushed during DRAIN. Whether anything was deployed is checked by the smoke in verification (section 7), not by the pipeline's status; no hook reads the pipeline.
 - When a root task reaches `DONE`, tasks it absorbed are **re-checked**, not auto-closed: close them only if their reproduction no longer fires.
 
+### Incidents
+
+`type: incident` is for something users feel in production; `/teamwright:incident` creates and works it. **Restore first, root cause second:**
+
+- While it is on — `detected_at` set, priority `P0` or `P1`, `restored_at` empty — the task may enter `IN_PROGRESS` at either stage and code may be edited without an analysis (analysis gate). The router offers it before everything else as an owner decision and gives it to no stage. Review, verification and the push gate do not relax: unreviewed code goes out only with the owner's `tail_code: ratified`.
+- Restored → `restored_at` and `status: ANALYSIS` in one edit; from there the task runs the normal lifecycle to a durable fix. It reaches `NEEDS_REVIEW` only restored and analysed.
+- A task already in work under another type does not become an incident.
+- `DONE` needs `detected_at`, `restored_at`, `severity`, `caused_by` and the postmortem (verify gate):
+
+```markdown
+## Postmortem
+
+- **Timeline**: detected, what was tried, restored
+- **Cause**: root cause, and what set it off
+- **Why the gates missed it**: the check that should have caught it, or that there was none
+- **Follow-up**: F-012 (a filled row of docs/failures.md); P-030 when the rule is new
+```
+
 ## 3. Definition of Done per status
 
 | Leaving… | …requires |
@@ -117,6 +138,7 @@ Per type, in addition:
 | `bug` | Reproduction recorded before the fix; the new test fails on the old code |
 | `feature` | Acceptance criteria from `docs/requirements.md` each mapped to a test or a verify step; created from a spec → `design_ref` set |
 | `rca` | Root cause written; the chosen exit (section 6) recorded; decision appended to `docs/decisions.md` (and the area file if any); failure entry in `docs/failures.md`; follow-up tasks created |
+| `incident` | Restored, root cause written, postmortem with an `F-NNN` entry; a principle at T0/T1 when the rule is new |
 | `chore` | Gate green; if it changed a contract or config, the runtime actually reads the new value |
 
 ## 4. Readiness rule

@@ -196,6 +196,7 @@ root cause cost a full review round; the same seam was reopened five times in a 
 | Root cause cannot be proven with current evidence | `ANALYSIS → BLOCKED` with `blocked_on: <reason>` (what evidence or person it waits for) |
 | Instance of a known root | `absorbed_by: <rca task>` + `DEFERRED` |
 | The task *is* the investigation | `type: rca` with root cause + evidence + decision |
+| Production is broken now | `type: incident` with `detected_at`, `P0`/`P1` and an empty `restored_at`: `IN_PROGRESS` and code edits without an analysis until `restored_at` is set; no review before both exist ([lifecycle](lifecycle.md#incidents)) |
 | A red test turns out wrong during implement | `stage: red-tests` in the same edit as the note why; the test-writer rewrites it |
 | No red tests are possible (rca exit (b)/(c), no code) | `## Tests: none — <why>` and `stage: implement` |
 
