@@ -460,6 +460,46 @@ expect_rc "compare rows carry numbers only" True "$(q "all(isinstance(r['baselin
 printf 'not json' > "$TMP/bad.json"
 python3 "$M" --no-transcripts --compare "$TMP/bad.json" >/dev/null 2>&1; expect_rc "--compare with a file that is not a snapshot exits 2" 2 "$?"
 
+# ---- --portfolio (#52): one row per repository, totals only over those that have the source ----
+mkdir -p "$TMP/secret-shop" "$TMP/plain" "$TMP/notrepo"
+( cd "$TMP/secret-shop" && git init -q -b main . && c 2026-03-02T08:00:00 "feat: start" a.py
+  for i in 1 2 3 4 5; do
+    c "2026-03-03T0$i:00:00" "chore(task): T-$i TODO→IN_PROGRESS"
+    c "2026-03-03T1$i:00:00" "chore(task): T-$i IN_PROGRESS→NEEDS_REVIEW"
+    c "2026-03-04T0$i:00:00" "chore(task): T-$i NEEDS_REVIEW→CODE_COMPLETE"
+    c "2026-03-04T1$i:00:00" "chore(task): T-$i CODE_COMPLETE→DONE"
+  done )
+( cd "$TMP/plain" && git init -q -b main . && as_agent c 2026-03-02T08:00:00 "feat: x" a.py; c 2026-03-03T08:00:00 "feat: y" a.py )
+cd "$R" || exit 1
+P=("$R" "$TMP/secret-shop" "$TMP/plain")
+python3 "$M" --repo "$TMP/notrepo" --portfolio "${P[@]}" --no-transcripts --format json > "$J" 2>"$TMP/err"
+expect_rc "portfolio: exits 0, also outside a repository" 0 "$?"
+pm() { q "(d['repositories'][$1]['metrics']['$2'] or {}).get('$3')"; }
+pt() { q "(d['total']['$1'] or {}).get('$2')"; }
+one() { python3 "$M" --repo "$1" --no-transcripts --format json 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin)['summary']; print($2)"; }
+expect_rc "portfolio: rows named by directory" "widget secret-shop plain" "$(q "' '.join(r['name'] for r in d['repositories'])")"
+expect_rc "portfolio: a row equals the repository's own snapshot" "$(one "$R" "d['tasks_done'], d['cycle_h']['median'], d['agent_share']['num']")" \
+  "$(pm 0 tasks_done value) $(pm 0 cycle_h value) $(pm 0 agent_share num)"
+expect_rc "portfolio: no task records is no data, not 0" None "$(pm 2 tasks_done value)"
+expect_rc "portfolio: a total only over the repositories that have it" 2 "$(pt tasks_done repos)"
+expect_rc "portfolio: total tasks" "$(( $(pm 0 tasks_done value) + 5 ))" "$(python3 -c "print(int($(pt tasks_done value)))")"
+expect_rc "portfolio: a median over all tasks, not over medians" "$(( $(pm 0 cycle_h n) + $(pm 1 cycle_h n) ))" "$(pt cycle_h n)"
+expect_rc "portfolio: a share adds its counts, without the unreliable ones" True \
+  "$(q "(lambda ok: d['total']['agent_share']['n'] == sum(c['n'] for c in ok) and d['total']['agent_share']['repos'] == len(ok))([c for c in (r['metrics']['agent_share'] for r in d['repositories']) if not c['unreliable']])")"
+python3 "$M" --portfolio "${P[@]}" "$TMP/notrepo" --no-transcripts --anonymize > "$TMP/md" 2>"$TMP/err"
+expect_rc "portfolio: one unreadable repository does not stop the table" 0 "$?"
+has "portfolio: the unreadable one is a row without numbers" "$TMP/md" "| Repository 4 | not read | no data |"
+has "portfolio: a partial total says so" "$TMP/md" "[2 of 4]"
+has "portfolio: different periods are named" "$TMP/md" "The periods differ"
+python3 "$M" --portfolio "${P[@]}" "$TMP/notrepo" --no-transcripts --anonymize --format json >> "$TMP/md" 2>>"$TMP/err"
+cat "$TMP/err" >> "$TMP/md"
+grep -qE "secret-shop|widget|notrepo|$TMP" "$TMP/md" && bad "portfolio: --anonymize leaves no name or path" || ok "portfolio: --anonymize leaves no name or path"
+python3 "$M" --portfolio "$TMP/notrepo" --no-transcripts >/dev/null 2>&1; expect_rc "portfolio: nothing could be read exits 1" 1 "$?"
+python3 "$M" --portfolio "${P[@]}" --compare x.json >/dev/null 2>&1; expect_rc "portfolio: options of one repository are refused" 2 "$?"
+printf '{"portfolio": ["../plain", "../secret-shop"]}' > "$TMP/pf.json"
+python3 "$M" --config "$TMP/pf.json" --portfolio --no-transcripts --format json > "$J" 2>&1
+expect_rc "portfolio: the list from the config, relative to this repository" "plain secret-shop" "$(q "' '.join(r['name'] for r in d['repositories'])")"
+
 # shipped files
 python3 -m json.tool "$KIT/template/scripts/metrics/tw-metrics.example.json" >/dev/null; expect_rc "example config is JSON" 0 "$?"
 [ -x "$M" ] && ok "tw-metrics is executable" || bad "tw-metrics is executable"

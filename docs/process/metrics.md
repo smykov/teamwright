@@ -347,6 +347,23 @@ unpriced cost, no test pattern matched, a skipped CI.
 
 **`--compare <snapshot.json>`** reads another `tw-metrics --format json` output — an earlier run, or another project's — and puts its numbers next to this run's (`compare` in the JSON, "Compared with a baseline snapshot" in Markdown): days to release, day 0, bookkeeping share, slowest gate, follow-ups at the release, own FR and NFR, tasks done, review rounds, first-pass, rework, cycle time. Only numbers are read from it — no name, subject, path or id — so a snapshot of a project that must not be named can be compared. A file that is not a snapshot exits 2.
 
+**`--portfolio <repo> <repo> …`** runs the snapshot in each repository, with that repository's own
+options, journal and transcripts, and prints one table: a row per repository and a total. Without
+arguments it takes the list `portfolio` from `.teamwright/tw-metrics.json` (paths relative to this
+repository). Columns: work commits, agent share, tasks done, cycle time, review rounds, first-pass,
+rework, tokens, cost, cost per task, share of check roles.
+
+- The total covers only the repositories that have the number; `[2 of 3]` marks a partial one
+  (`repos` in the JSON). Shares add their counts, medians are taken over all tasks, not over the
+  repositories' medians. An agent share marked `unreliable` stays out of the total.
+- `--anonymize` prints `Repository 1`, `Repository 2` … in the order given. The table never holds a path; the
+  numbers themselves stay, so check that they may be published.
+- Give `--since` and `--until`: without them each row covers its own history, and the report says so.
+- A repository that cannot be read is a row of `no data`; exit 1 when none could be read.
+- JSON: `{schema_version, generated_at, anonymized, repositories: [{name, read, period, sources,
+  warnings, metrics}], total}`. `--write` saves `docs/metrics/portfolio-<date>.<format>`: with
+  `--anonymize` when this repository may be read by people who must not know the others.
+
 **A baseline first.** Without a "before", later numbers cannot be read. The git history gives
 the retrospective weeks for a project that adopts the kit late; tokens cannot be recovered
 once transcripts are gone. teamwright has no scheduler: take a snapshot with `--write` when the
