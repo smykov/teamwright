@@ -277,6 +277,21 @@ def read_jsonl(path):
     return out
 
 
+_OWNER_CHOICE = re.compile(r"^\W*(fix|cut scope|ship as is)\b", re.I)
+
+
+def owner_choice(root, tid):
+    """The owner's last fix / cut scope / ship as is answer to a question naming the task
+    (owner-answer.sh), lower-case; '' when none was recorded in this checkout. The answer must
+    start with the choice: "Do not ship as is" is not one."""
+    last = ""
+    for r in read_jsonl(os.path.join(root, ".teamwright", "sessions", "owner-answers.jsonl")):
+        m = _OWNER_CHOICE.match(str(r.get("answer") or "")) if isinstance(r, dict) else None
+        if m and tid in (r.get("tasks") or []):
+            last = m.group(1).lower()
+    return last
+
+
 def now():
     import datetime
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

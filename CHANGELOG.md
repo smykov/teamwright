@@ -2,6 +2,15 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.36.0] - 2026-12-24
+
+### Changed
+- **"Ship as is" needs the owner's own answer** (#94). The review gate counted `accepted: decisions.md #<n>` on a row the session writes itself, so an agent could accept its own finding. A new hook, `scripts/hooks/owner-answer.sh`, records what the person chose in AskUserQuestion when the question names a task; the gate now also needs the owner's last answer about the task to be *Ship as is*. A later *Fix* or *Cut scope* withdraws it. A call that already carries `answers` is refused. Agents cannot write the ledger; it is local, so a fresh checkout asks again. Critical findings and the always-blocking categories block as before.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- A task whose finding the owner already accepted, with the next review still to come: ask the owner once more with AskUserQuestion, naming the task.
+
 ## [0.35.0] - 2026-12-23
 
 ### Added

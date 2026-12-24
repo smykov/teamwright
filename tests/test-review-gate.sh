@@ -224,11 +224,22 @@ printf 'version: 1\nprocess:\n  review:\n    blocking: high\n' > "$P/.teamwright
 mkdir -p "$P/docs"; printf '| # | Date | Task | Question | Was | Decided | Why | Proposed by | Decided by |\n|---|---|---|---|---|---|---|---|---|\n| 4 | 2026-12-19 | T-40 | export | fix / cut / ship | **ship as is** | release first | agent | owner |\n| 5 | 2026-12-19 | T-99 | other | - | **ship** | - | agent | owner |\n' > "$P/docs/decisions.md"
 rv_acc() { printf -- '---\ntask: T-40\nround: 1\nreviewer: code-reviewer\nverdict: APPROVE\n---\n\n## Findings\n\n| # | Severity | Category | Where | Finding | Required change |\n|---|---|---|---|---|---|\n| 1 | %s | %s | a.py:1 | x | %s |\n' "$1" "$2" "$3"; }
 wacc() { run Write "$S" "file_path=$(rd T-40)/1.md" "content=$(rv_acc "$@")" "${REV[@]}"; }
+answer() {  # answer ID TEXT : the person's answer to a question naming ID, through owner-answer.sh
+  python3 -c 'import json,sys; q=sys.argv[1]+": fix, cut scope or ship as is?"; print(json.dumps({"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","session_id":"s","tool_input":{},"tool_response":{"answers":{q:sys.argv[2]}}}))' "$1" "$2" | bash "$HOOKS/owner-answer.sh"
+}
+expect_deny "a decision row alone, no answer from the owner: the High still blocks (#94)" "$(wacc High correctness 'accepted: decisions.md #4')" "no answer"
+answer T-99 "Ship as is"
+expect_deny "the owner's answer about another task does not count" "$(wacc High correctness 'accepted: decisions.md #4')" "naming T-40"
+answer T-40 "Do not ship as is"
+expect_deny "an answer that only mentions the choice does not count" "$(wacc High correctness 'accepted: decisions.md #4')" "blocking finding"
+answer T-40 "Ship as is (Recommended)"
 expect_allow "a High the owner accepted for this task (decisions.md #4) does not block" "$(wacc High correctness 'accepted: decisions.md #4')"
 expect_deny "a decision row of another task does not accept it" "$(wacc High correctness 'accepted: decisions.md #5')" "blocking finding"
 expect_deny "a missing decision row does not accept it" "$(wacc High correctness 'accepted: decisions.md #9')" "blocking finding"
 expect_deny "an always-blocking category cannot be shipped as is" "$(wacc High security 'accepted: decisions.md #4')" "blocking finding"
 expect_deny "a Critical cannot be shipped as is" "$(wacc Critical correctness 'accepted: decisions.md #4')" "blocking finding"
+answer T-40 "Fix"
+expect_deny "a later answer 'fix' withdraws the acceptance" "$(wacc High correctness 'accepted: decisions.md #4')" "blocking finding"
 rm -f "$P/docs/decisions.md"
 out="$(wr T-40 1 APPROVE "Minor|correctness")"
 expect_deny "an unknown severity is refused" "$out" "Severity Critical"

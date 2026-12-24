@@ -68,6 +68,12 @@
         "hooks": [
           { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/sensitive-guard.sh\"" }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/owner-answer.sh\"" }
+        ]
       }
     ],
     "PostToolUse": [
@@ -83,6 +89,12 @@
           { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/analysis-gate.sh\"" },
           { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/review-gate.sh\"" },
           { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/verify-gate.sh\"" }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/owner-answer.sh\"" }
         ]
       }
     ],
