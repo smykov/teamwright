@@ -144,6 +144,8 @@ assert any("analysis-gate.sh" in c for c in cmds) and any("verify-gate.sh" in c 
 assert any("test-guard.sh" in h["command"] for g in s["hooks"]["PreToolUse"] if g.get("matcher") == "Bash" for h in g["hooks"])
 assert "Bash(git stash *)" in s["permissions"]["deny"]
 assert any("sensitive-guard.sh" in h["command"] for g in s["hooks"]["PreToolUse"] if g.get("matcher") == "Read|Grep|Bash" for h in g["hooks"])
+for ev in ("PreToolUse", "PostToolUse"):
+    assert any("owner-answer.sh" in h["command"] for g in s["hooks"][ev] if g.get("matcher") == "AskUserQuestion" for h in g["hooks"])
 PY
 [ -x "$G/scripts/hooks/sensitive-guard.sh" ] && ok "sensitive-guard.sh installed executable" || bad "sensitive-guard.sh installed executable"
 python3 - "$G" <<'PY' && ok ".mcp.json gets both adapter servers" || bad ".mcp.json gets both adapter servers"

@@ -248,6 +248,9 @@ def sec_audit(tid):
 ACCEPTED_RE = re.compile(r"accepted:?\s*(?:docs/)?decisions\.md\s*#\s*(\d+)", re.I)
 
 
+UNPROVEN = []   # decision rows that say the owner decided, with no recorded answer behind them
+
+
 def owner_accepted(line, sev, cat, tid):
     m = ACCEPTED_RE.search(line or "")
     if not m or str(sev).strip().lower() == "critical" or str(cat).strip().lower() in _config.ALWAYS_BLOCKING:
@@ -259,7 +262,14 @@ def owner_accepted(line, sev, cat, tid):
     for row in text.splitlines():
         cells = [c.strip() for c in row.strip().strip("|").split("|")]
         if len(cells) >= 9 and cells[0] == m.group(1):
-            return cells[2] == tid and cells[8].strip("* ").lower() == "owner"
+            if cells[2] != tid or cells[8].strip("* ").lower() != "owner":
+                return False
+            # the session writes that row, so the row alone proves nothing: the owner's own
+            # answer, recorded from Claude Code by owner-answer.sh, does
+            if hasattr(io, "owner_choice") and io.owner_choice(root, tid) != "ship as is":
+                UNPROVEN.append(m.group(1))
+                return False
+            return True
     return False
 
 
@@ -327,8 +337,9 @@ if m and rel.startswith("docs/tasks/"):
         except TypeError:   # an older _task.py
             full = [(sv, c, "") for sv, c in task.findings(after)]
         # a finding the owner shipped as is after an escalation: `accepted: decisions.md #N`
-        # in its row, and row N of docs/decisions.md is the owner's for this task. Never a
-        # Critical one, never an always-blocking category.
+        # in its row, row N of docs/decisions.md is the owner's for this task, and the
+        # owner's last recorded answer about the task is "ship as is". Never a Critical one,
+        # never an always-blocking category.
         rows = [(sv, c) for sv, c, ln in full if not owner_accepted(ln, sv, c, tid)]
         bad_sev = sorted({sv for sv, _ in rows if sv.lower() not in ("critical", "high", "medium", "low")})
         if bad_sev:
@@ -338,9 +349,14 @@ if m and rel.startswith("docs/tasks/"):
         if verdict == "APPROVE" and blocking:
             io.deny("REVIEW GATE: APPROVE with %d blocking finding(s) (%s) under threshold %r: "
                     "a finding at or above the threshold, Critical, or of category %s returns "
-                    "the task - write REQUEST_CHANGES." % (
+                    "the task - write REQUEST_CHANGES.%s" % (
                         len(blocking), ", ".join("%s/%s" % (sv, c or "-") for sv, c in blocking), th,
-                        "/".join(_config.ALWAYS_BLOCKING)), "review-gate")
+                        "/".join(_config.ALWAYS_BLOCKING),
+                        " decisions.md #%s says the owner accepted it, but this checkout has no answer "
+                        "\"ship as is\" from the owner as the last one about %s: the main session asks with "
+                        "AskUserQuestion, naming %s in the question, options `Fix`, `Cut scope`, `Ship as "
+                        "is`." % (", #".join(sorted(set(UNPROVEN))), tid, tid) if UNPROVEN else ""),
+                    "review-gate")
         if verdict == "REQUEST_CHANGES" and not blocking:
             io.deny("REVIEW GATE: REQUEST_CHANGES without a blocking finding under threshold "
                     "%r (process.review.blocking): findings below it are follow-ups, not a "

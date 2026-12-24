@@ -31,6 +31,7 @@ them as `python3 <kit>/scripts/tw-install.py ...`, where `<kit>` is the plugin d
 | [Gate runs](#gate-runs-tw-gate) | `scripts/tw-gate <area>`, called by the developer, the flow, the reviewer and the validator | T1 (tooling) | The same full gate run by four roles on the same code; gate output lost to `\| tail`; a docs commit invalidating the cache; a gate cut by the 10-minute Bash limit; the server suite run for a CI-only change |
 | [Test guard](#test-guard) | Claude Code `PreToolUse` (Bash) + `scripts/tw-test <area> [tests]` | T3 (own switch `process.test_guard`, blocks by default) | Tests and gates run directly — with the wrong workers, flags that break fixtures — and their output cut with `\| tail`, then run again to see what failed |
 | [Sensitive paths](#sensitive-paths) | Claude Code `PreToolUse` (Read/Grep/Bash) | T3 (the project's gate mode) | Secrets and production data read into an agent's context, and so sent to the model provider |
+| [Owner answers](#owner-answers) | Claude Code `PreToolUse` + `PostToolUse` (AskUserQuestion) | T3 | An agent recording a decision as the owner's |
 | [Mutation checks](#mutation-checks-tw-mutants) | `scripts/tw-mutants <area> <ID>`, called by the test-writer and the validator; the stop rules in the verify gate | T1 (tooling) + T3 (stop rules) | Mutation rounds without an end: every sweep a new, larger list, any survivor a FAIL, the runner started once per mutant |
 
 All files live in `scripts/hooks/`. Install the git hooks once per clone:
@@ -293,7 +294,7 @@ rca_task: T-050             # required with REJECT_RECURRENCE
    `security`, `weakened-test`, `done-not-working` or `recurrence` — at any threshold.
    Severities other than Critical | High | Medium | Low are refused. Rows below the
    threshold are follow-ups: the task is approved and the flow writes them to the task's
-   own `docs/tasks/<ID>.follow-ups/`; Medium or higher waits for the owner's decision (`/teamwright:sprint`, `/teamwright:blockers`). A row with `accepted: decisions.md #<n>` is not counted when row n of `docs/decisions.md` names this task and the owner decided it (*ship as is* after an escalation); a Critical row or one of an always-blocking category is counted anyway. Without the key nothing here is checked (every
+   own `docs/tasks/<ID>.follow-ups/`; Medium or higher waits for the owner's decision (`/teamwright:sprint`, `/teamwright:blockers`). A row with `accepted: decisions.md #<n>` is not counted when row n of `docs/decisions.md` names this task and the owner decided it (*ship as is* after an escalation), and the owner's last recorded answer about the task is *ship as is* ([Owner answers](#owner-answers)); a Critical row or one of an always-blocking category is counted anyway. Without the key nothing here is checked (every
    finding may send the task back, as before settings existed).
 7. **A review that spawns more than two tasks** (`lifecycle.md` §6: one reviewed task
    spawns at most two new tasks; more goes into one umbrella task). Creating a new
@@ -942,6 +943,27 @@ match is the owner's change to `sensitive_paths` (the config is state-guarded);
 **Not seen.** A path built at run time, a variable or a glob (`.e*`), and a program that
 opens the file itself (a test, a script). A word that only looks like a path (`grep .env
 .gitignore`) is refused too: use the Grep tool, whose pattern is not checked.
+
+## Owner answers
+
+`scripts/hooks/owner-answer.sh` · Claude Code `PreToolUse` + `PostToolUse` (AskUserQuestion) · T3
+
+**What it prevents.** The review gate lets a blocking finding ship *as is* on the owner's
+decision, and the row in `docs/decisions.md` is written by the session itself: an agent could
+write "owner" for its own finding.
+
+**Rule.** After the person answers, the hook copies the answer from the tool's result to
+`.teamwright/sessions/owner-answers.jsonl` when the question names a task id. Agents cannot
+write that file (state guard). A call that already carries `answers` is refused in every mode.
+The review gate counts `accepted: decisions.md #<n>` only when the owner's last answer about the
+task starts with *Ship as is*; a later *Fix* or *Cut scope* withdraws it. Keep these option
+labels in English and explain them in the owner's language in the description.
+
+**Limits.** The ledger is local: a fresh checkout, another worktree or a CI job does not have
+it, so the finding blocks there until the owner is asked again. An answer covers the task, not
+one finding. An answer typed as a plain message is not recorded: ask the question.
+
+**Exit.** Ask the owner with AskUserQuestion, naming the task; or fix the finding.
 
 ## Mutation checks (tw-mutants)
 
