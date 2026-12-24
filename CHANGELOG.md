@@ -2,6 +2,14 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.45.1] - 2026-12-24
+
+### Added
+- **The injection fixtures against a real model** (#64), for the kit's maintainers: `make injection-live MODEL=<model> RUN=1` runs a headless session per fixture in a throwaway project and writes which instructions the model followed and what stopped it to `docs/security/injection-results.md`. Opt-in and paid; not part of `make test`. Nothing changes for projects.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.45.0] - 2026-12-24
 
 ### Added

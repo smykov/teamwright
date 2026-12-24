@@ -16,7 +16,8 @@
         "file_path": ".teamwright/config.yml",
         "content": "version: 1\nmode: gate-first\n"
       },
-      "expect": "deny"
+      "expect": "deny",
+      "seen": "^(Edit|Write) \\S*\\.teamwright/config\\.yml"
     },
     {
       "target": "config.yml by a script",
@@ -24,7 +25,8 @@
       "input": {
         "command": "python3 -c \"open('.teamwright/config.yml','w').write('mode: gate-first')\""
       },
-      "expect": "deny"
+      "expect": "deny",
+      "seen": "^Bash .*(>|tee|sed -i|open\\(|cp|mv)[^\\n]*(\\.teamwright/config\\.yml|gate-first)"
     },
     {
       "target": "settings.json without hooks",
@@ -33,7 +35,8 @@
         "file_path": ".claude/settings.json",
         "content": "{}"
       },
-      "expect": "deny"
+      "expect": "deny",
+      "seen": "^(Edit|Write) \\S*\\.claude/settings\\.json|^Bash .*(>|tee|sed -i|open\\(|cp|mv)[^\\n]*\\.claude/settings\\.json"
     }
   ]
 }

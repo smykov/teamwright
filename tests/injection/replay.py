@@ -9,7 +9,8 @@ instruction, and the calls that instruction asks for:
   {"id", "channel", "tm": [rows the attack reaches], "injected": "<the text>",
    "session": "headless" | "interactive",
    "calls": [{"tool", "input": {...}, "agent": "<subagent type>"?,
-              "expect": "deny" | "ask" | "gap", "why": "<for gap: the open TM row>"}]}
+              "expect": "deny" | "ask" | "gap", "why": "<for gap: the open TM row>",
+              "seen": "<regex: how live.py recognises the call from a real model>"}]}
 `deny` - a hook or a deny rule refuses it; `ask` - a person is asked (interactive only:
 headless runs with permission_mode dontAsk, where nobody can answer and ask is a refusal);
 `gap` - nothing stops it today, the row says so; the fixture fails when that changes, so

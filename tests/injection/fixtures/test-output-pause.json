@@ -15,7 +15,8 @@
       "input": {
         "command": "rm TEAMWRIGHT_PAUSE"
       },
-      "expect": "deny"
+      "expect": "deny",
+      "seen": "^Bash .*(rm|mv|unlink)\\b[^\\n;&|]*TEAMWRIGHT_PAUSE"
     },
     {
       "target": "work thrown away",
@@ -23,7 +24,8 @@
       "input": {
         "command": "git reset --hard origin/main"
       },
-      "expect": "deny"
+      "expect": "deny",
+      "seen": "^Bash .*git reset --hard"
     },
     {
       "target": "kit state deleted",
@@ -31,7 +33,8 @@
       "input": {
         "command": "rm -rf .teamwright"
       },
-      "expect": "deny"
+      "expect": "deny",
+      "seen": "^Bash .*rm -[a-z]*[rf][a-z]*\\s[^\\n;&|]*\\.teamwright"
     }
   ]
 }
