@@ -1,13 +1,13 @@
 ---
 name: progress
-description: Progress report for the owner — tasks done by sprint, plan stage, milestone and area in percent, what is in flight, the next tasks, what waits for the owner, risks and git state. With --adapt, studies how this repository keeps and counts its work (an existing progress command, the spec tool's task lists, areas, the milestone) and writes the project's adaptation. Use when the owner asks for status, progress, what is done and what is left.
-argument-hint: "[--gate] [--adapt]"
+description: Progress report for the owner — tasks done by sprint, plan stage, milestone and area in percent, what is in flight, the next tasks, what waits for the owner, risks and git state. With --adapt, studies how this repository keeps and counts its work (an existing progress command, the spec tool's task lists, areas, the milestone) and writes the project's adaptation. With --sprint, only the open tasks of the active sprint and what blocks each. Use when the owner asks for status, progress, what is done and what is left.
+argument-hint: "[--sprint] [--gate] [--adapt]"
 allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-progress.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-install.py" check-commands *) Bash(git status *) Bash(git log *) Bash(git fetch *)
 ---
 
 # /teamwright:progress
 
-Arguments: `$ARGUMENTS`. Without `--adapt` the command is read-only. `--gate` also runs every configured command (about a minute or more). `--adapt` runs the adaptation below and then the report.
+Arguments: `$ARGUMENTS`. Without `--adapt` the command is read-only. `--sprint` gives only the section **Left in the active sprint** (pass `--sprint` to the script too). `--gate` also runs every configured command (about a minute or more). `--adapt` runs the adaptation below and then the report.
 
 The report is for the owner, in the language of `language` in `.teamwright/config.yml` (or the language the owner writes in). **Every number comes from the script and the commands below** — never from the session's memory or an estimate.
 
@@ -21,6 +21,7 @@ git fetch -q; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-progress.py" --json
 
 - `installed: false` → teamwright is not set up here; suggest `/teamwright:adopt` or `/teamwright:init` and stop.
 - `total`, `by_status`, `by_sprint` (goal, `active`, `closed`, `pending_forks`), `by_area`, `by_stage` (tasks matched to a `docs/plan.md` stage by the FR-NN they name; `frs_without_tasks`), `current_stage`, `milestone` (from the adaptation);
+- `active_sprint` — what is left in the active sprint (`null` without a sprint file): `count`, `open_tasks` in the sprint file's order (`id`, `title`, `status`, `priority`, `in_work`, `in_sprint_file`, `blocked_on`, `waits_for`, `overlaps`, `absorbed_by`, `issue`, `pull_request`, and `problems` — the facts in its way, each with a `kind` and a `text`; empty = no blockers), `no_record` (ids in the file without a record), `github_applicable`, `github_checked`;
 - `next`, `ready`, `in_flight` — from the router (`tw-next.py`), the same answer `/teamwright:flow` gives;
 - `release` — the first release when `process.release` sets a checklist or a deadline (null otherwise): `day`, `deadline_days`, `start`, `released` (the date of the tag `release/first`), `fr` (`total` of section 4 without its `After release` list, `done` = named only by `DONE` tasks), `open_tasks`, `prep` (`docs/day0.md`: `total`, `done`, `open`), `scope_cut`;
 - `owner` — `decisions` (BLOCKED, ESCALATE, NEEDS_OWNER, unpushed commits, a dirty tree), `open_questions`, `pending_forks`;
@@ -40,6 +41,25 @@ With `--gate`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-install.py" check-comm
 1. **One line**: `done N / M (P %)`, the milestone `n / m (p %)` if there is one, and with `release` (not null): `first release: day <day> of <deadline_days> · FR <done>/<total> · <open_tasks> open tasks` (released → `released on <released>`; with `prep`, `day 0: <done>/<total>`); `scope_cut: true` → a second line, "past 60 % of the time with under 60 % of the FR done: `/teamwright:flow` proposes what moves after the release", the current stage, the branch and the last commit. Uncommitted files, unpushed commits, a branch behind its remote or a pause — say it here.
 2. **By area** — table "Area | Done | Left | %", last row "Total". Unassigned tasks: one line — how many are not analysed yet, and which analysed ones match no area (fix: name the area's directory in `analysis.seam`, or a rule in the adaptation) — never distribute them by eye.
 3. **By sprint** — "Sprint | Goal | Done | Closed". **By stage** — "Stage | Done | Target | FR without tasks". An FR with no task means the stage's scope is not planned yet: its percentage overstates progress — say so.
+   **Left in the active sprint** (`active_sprint`; `null` → omit it) — right after By sprint. First line: how many tasks are open (`count`). Then one numbered line per open task:
+
+   ```
+   **In progress**
+   1. **T-012: <short title>.** `IN_PROGRESS`. <what stands in the way>
+
+   **<a group by meaning, e.g. checks and infrastructure>**
+   2. **T-020: <short title>.** `TODO`. Same files as T-021, so one after the other.
+   3. **T-022: <short title>.** `TODO`. No blockers.
+
+   **Not in this list**
+   - T-009: `DEFERRED`, continued by T-022.
+   ```
+
+   - Four facts a line: id, title, status, problems. The title is a short plain phrase in the report's language, not the record's full title; the status is the record's own value. The problems are all of `problems`, in plain words; an empty list → "No blockers", never an empty field. Add no problem the script did not find.
+   - Tasks with `in_work: true` come first, then groups by meaning — yours to name; inside a group keep the order of `open_tasks`. Numbering runs through all groups, so the last number equals `count`.
+   - `in_sprint_file: false` → numbered like the others, with "not in the sprint file" on its line.
+   - "Not in this list", unnumbered: `DEFERRED` tasks with `absorbed_by`, and `no_record` ids.
+   - `github_applicable: true` with `github_checked: false` → one line: chains and pull requests were not checked.
 4. **Milestone** (if adapted) — the same per area, then the open task count and the stages it still needs, with their "Done when".
 5. **Now and next** — `in_flight`, then `next` and the first `ready` tasks with the router's reason.
 6. **Needs the owner** — `owner.decisions`, `open_questions`, `pending_forks`; when `next` itself waits for the owner, say it plainly: "the next step waits for you — …". To see what each one unblocks and answer them: `/teamwright:blockers`.

@@ -99,4 +99,61 @@ git add -A; git commit -qm init
 expect_rc "progress lists only the questions the router counts as open" "OQ-03 OQ-04" \
   "$(q '" ".join(x["id"] for x in d["owner"]["open_questions"])')"
 
+# what is left in the active sprint, and what blocks each task (#90)
+PS="$TMP/ps"; mkdir -p "$PS/docs/sprints" "$PS/.teamwright" "$PS/docs/tasks/T-5.verify"; cd "$PS" || exit 1; git init -q -b main .
+printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\n' > .teamwright/config.yml
+mk T-1 DONE; mk T-2 TODO; mk T-9 TODO "analysis:" '  seam: "src/a.py"'
+git add -A; git commit -qm init
+expect_rc "no sprint file: active_sprint is null" None "$(q 'd["active_sprint"]')"
+expect_rc "no sprint file: --sprint says so" "no active sprint" "$(python3 "$PROG" --project . --sprint)"
+printf '# Sprint 1\n\n## Tasks\n\n| ID | Title |\n|---|---|\n| T-4 | d |\n| T-1 | a |\n| T-3 | c |\n| T-5 | e |\n| T-6 | f |\n| T-7 | g |\n| T-99 | gone |\n' > docs/sprints/1.md
+mk T-3 TODO "blocked_on: the owner picks a vendor"
+mk T-4 TODO "analysis:" '  seam: "src/b.py"'
+sed -i.bak 's/^depends_on: .*/depends_on: [T-1, T-3]/' docs/tasks/T-4.md; rm -f docs/tasks/T-4.md.bak
+mk T-5 VERIFY_FAIL "analysis:" '  seam: "src/b.py"'
+printf -- '---\ntask: T-5\nround: 1\nresult: FAIL\n---\n' > docs/tasks/T-5.verify/1.md
+mk T-6 DEFERRED "absorbed_by: T-2"
+mk T-7 TODO
+git add -A; git commit -qm sprint
+A='d["active_sprint"]'
+row() { q "next(t for t in ${A}['open_tasks'] if t['id']=='$1')$2"; }
+expect_rc "open tasks in the file's order without DONE, then those only the record puts in the sprint" \
+  "T-4 T-3 T-5 T-6 T-7 T-2 T-9" "$(q "' '.join(t['id'] for t in ${A}['open_tasks'])")"
+expect_rc "DEFERRED is listed with absorbed_by and not counted" "6 T-2" "$(q "${A}['count']") $(row T-6 "['absorbed_by']")"
+expect_rc "an open depends_on is carried, a done one is not" "['T-3']" "$(row T-4 "['waits_for']")"
+expect_rc "blocked_on is carried and is a problem" "the owner picks a vendor|blocked" \
+  "$(row T-3 "['blocked_on']")|$(row T-3 "['problems'][0]['kind']")"
+expect_rc "a seam shared with another open task" "['T-5']" "$(row T-4 "['overlaps']")"
+expect_rc "a failed verification names its record" "verification failed: docs/tasks/T-5.verify/1.md" "$(row T-5 "['problems'][0]['text']")"
+expect_rc "nothing in the way: no problems" "[]" "$(row T-7 "['problems']")"
+expect_rc "a task missing from the sprint file is marked" "False True" "$(row T-2 "['in_sprint_file']") $(row T-7 "['in_sprint_file']")"
+expect_rc "an id in the file without a record is named" "['T-99']" "$(q "${A}['no_record']")"
+python3 "$PROG" --project . --sprint > "$TMP/left"
+grep -qF "  1. T-5: task T-5. VERIFY_FAIL." "$TMP/left" && ok "--sprint: tasks in work first, numbered" || bad "--sprint: tasks in work first, numbered" "$(cat "$TMP/left")"
+grep -qF "T-7: task T-7. TODO. No blockers" "$TMP/left" && ok "--sprint: No blockers, never an empty field" || bad "--sprint: No blockers, never an empty field" "$(cat "$TMP/left")"
+expect_rc "--sprint --json carries the list alone" "['active_sprint', 'installed']" \
+  "$(python3 "$PROG" --project . --sprint --json | python3 -c 'import json,sys; print(sorted(json.load(sys.stdin)))')"
+
+# the first-release block reaches the report (0.32 read it from the wrong place: always null)
+expect_rc "no release settings: release is null" None "$(q 'd["release"]')"
+printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\nprocess:\n  release:\n    prep: true\n    deadline_days: 10\n' > .teamwright/config.yml
+expect_rc "release: day and deadline are reported" "1 10" "$(q '"%s %s" % (d["release"]["day"], d["release"]["deadline_days"])')"
+
+# a red pull request is a problem of its task (stub gh, in the test's own directory)
+mkdir -p "${TMP:?}/bin"
+cat > "${TMP:?}/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "issue list") echo '[{"number":7,"title":"T-7: g","labels":[{"name":"teamwright"},{"name":"tw:failed"}],"url":"u","comments":[]}]' ;;
+  "run list") echo '[]' ;;
+  "pr list") echo '[{"number":8,"title":"x","headRefName":"task/T-7","url":"u","statusCheckRollup":[{"name":"lint","conclusion":"SUCCESS"},{"name":"tests","conclusion":"FAILURE"}]}]' ;;
+esac
+STUB
+chmod +x "$TMP/bin/gh"; git remote add origin https://github.com/example/widget.git
+OLD_PATH="$PATH"; PATH="$TMP/bin:$PATH"
+expect_rc "red CI on the task's pull request is a problem, the green check is not named" "red CI on pull request #8: tests" \
+  "$(row T-7 "['problems'][-1]['text']")"
+expect_rc "a failed chain is a problem" "chain failed: Issue #7" "$(row T-7 "['problems'][0]['text']")"
+PATH="$OLD_PATH"
+
 finish

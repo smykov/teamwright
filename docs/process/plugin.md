@@ -170,13 +170,21 @@ the area's `generated` outputs (or runs `generate_command` when its inputs chang
 
 ## tw-progress.py: the progress report
 
-`python3 scripts/tw-progress.py [--project PATH] [--json]` is read-only. It counts task records
+`python3 scripts/tw-progress.py [--project PATH] [--json] [--sprint]` is read-only. It counts task records
 by status, by `sprint:` (with the goal and pending forks of `docs/sprints/<N>.md`), by plan stage
 (a task belongs to a stage of the `docs/plan.md` Stages table when it names one of the stage's
 FR-NN; FRs no task names are listed) and by area (the configured area whose `source_dirs`,
 `test_dirs` or `workdir` the task's `analysis.seam` names, longest directory first; unmatched
 tasks are listed, not guessed). Done means `DONE`; `DEFERRED` is left out of percentages. The
 next action, the ready queue and the owner decisions are the router's (`tw-next.py`).
+
+`active_sprint` lists what is left in the active sprint: every task that names it in `sprint:` or
+stands in its file's `## Tasks` table and is not `DONE`, with `problems` — an unresolved
+`blocked_on`, `depends_on` tasks that are not `DONE`, a failed verification, seams shared with
+another open task of the sprint or one in work outside it, a stalled, failed or stopped chain,
+red CI on its pull request, a step the router gives the owner. `DEFERRED` tasks are listed with
+`absorbed_by` and not counted. `--sprint` prints only this list. Records are read from this
+checkout and its worktrees, not from other branches.
 
 The optional, committed `.teamwright/progress.json` adapts it to a project: per-task `areas`,
 `area_rules` (regex over the seam, then the task text), a `milestone` (named list of plan
