@@ -123,7 +123,7 @@ Verification (VERIFY session) runs committed tests against the running system; i
    scripts/tw-mutants <area> <ID> --tree "$copy/tree" || rc=$?
    ```
    Never `mktemp -d /tmp/...`: when the area's tests run in a container started by the host's Docker (`runner: docker`, or a project wrapper), a hardcoded `/tmp` inside the agent's own container is a path the host cannot see, and the test container gets an empty directory.
-   **Mutations of existing code go into the catalog** `docs/tasks/<ID>.mutants/` (a bug's or characterization test's mutations here, the checker sweep and the failure-branch mutations of the second spawn): one file per mutant, `<NN>-<slug>.mutant`, an exact replacement that `scripts/tw-mutants` applies and the validator re-runs every round: A task whose mutants need two areas' runners (each area has its own runner and packages) keeps one catalog per area, `docs/tasks/<ID>.<area>.mutants/`, run as `scripts/tw-mutants <area> <ID>` once per area; `tw-mutants` uses `<ID>.<area>.mutants/` when it exists, else `<ID>.mutants/`, and names the task's other catalogs.
+   **Mutations of existing code go into the catalog** `docs/tasks/<ID>.mutants/` (a bug's or characterization test's mutations here, the checker sweep and the failure-branch mutations of the second spawn): one file per mutant, `<NN>-<slug>.mutant`, an exact replacement that `scripts/tw-mutants` applies and the validator re-runs every round: A task whose mutants need two areas' runners (each area has its own runner and packages) keeps one catalog per area, `docs/tasks/<ID>.<area>.mutants/`, run as `scripts/tw-mutants <area> <ID>` once per area; `tw-mutants` uses `<ID>.<area>.mutants/` when it exists, else `<ID>.mutants/`, and names the task's other catalogs. When the failure branches touch two areas, both per-area catalogs are required: the verify gate refuses an acceptance PASS without one (the shared `<ID>.mutants/` serves a one-area task).
    ```
    guarantee: <the Acceptance/DoD line it breaks, e.g. "AC-2: empty header -> 400">  (`-` if none)
    file: <path from the project root>
@@ -160,7 +160,7 @@ The first spawn runs before the implementation exists, so it cannot break the co
    |---|---|---|---|
    | <line> | <file::test> | <file::symbol — what was broken> | killed · killed after rewrite · not runnable locally: <why> |
    ```
-   A UI row adds the state in the Test cell: `<file::test> — waits for <state>`. Write each row so the validator can repeat it.
+   Start the Mutation cell with the file's path from the project root: the verify gate reads the row's area from it (or from an `Area` column, when you add one). A UI row adds the state in the Test cell: `<file::test> — waits for <state>`. Write each row so the validator can repeat it.
 
 The copy carries the uncommitted implementation; the working tree is never touched. One script, cleaned up whatever happens:
 ```sh

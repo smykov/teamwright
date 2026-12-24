@@ -438,7 +438,12 @@ may be empty).
    `process.verify.acceptance_rounds: N` (off by default) a `FAIL` needs
    `defect: behaviour — <observation>` (the code does the wrong thing, or an Acceptance
    failure branch is not met), and after N `FAIL` rounds (since the last `NEEDS_OWNER`)
-   the next verdict must be `PASS` or `NEEDS_OWNER`. See
+   the next verdict must be `PASS` or `NEEDS_OWNER`. A `PASS` on a task whose
+   `### Failure branches` rows touch two or more areas needs a mutant catalog for each,
+   `docs/tasks/<ID>.<area>.mutants/`; the refusal names the missing area and the
+   `tw-mutants` command. The area is the row's `Area` column, else the owner of the file
+   its Mutation cell starts with (`source_dirs`, `test_dirs`, `workdir`; the longest match).
+   Rows marked `not runnable locally`, and rows that name no area, ask for nothing. See
    [Mutation checks](#mutation-checks-tw-mutants).
 
 **Deliberate exits** (all stay visible in the task file)
@@ -967,7 +972,8 @@ arXiv 2102.11378).
    corrupts data (sync, recovery after a restore, data deletion).
 3. **Catalog in the repository**, `docs/tasks/<ID>.mutants/` — or one per area,
    `docs/tasks/<ID>.<area>.mutants/`, when the mutants need two areas' runners (each runs
-   with `tw-mutants <area> <ID>`, which names the others): one `<NN>-<slug>.mutant`
+   with `tw-mutants <area> <ID>`, which names the others; required per area by the verify
+   gate, check 6, when the failure branches touch two): one `<NN>-<slug>.mutant`
    file per mutant — `guarantee:` (`-` for none), `file:`, `added_by:`, optional `test:`
    and `equivalent: <why>`, then the exact replacement between `--- old`, `--- new` and
    `--- end` (the old text must occur exactly once) — and `test-command`, the command

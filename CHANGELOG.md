@@ -2,6 +2,15 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.34.0] - 2026-12-23
+
+### Changed
+- **A mutant catalog for every area the failure branches touch** (#84). The verify gate refuses an acceptance `PASS` when the rows of `### Failure branches` belong to two or more areas and one of them has no `docs/tasks/<ID>.<area>.mutants/` with an entry; the refusal names the area, its branch and the `scripts/tw-mutants <area> <ID>` command. Before, a second area's branches could go unbroken and nothing said so. A row's area is its `Area` column, else the owner of the file its Mutation cell starts with. A one-area task keeps the shared `docs/tasks/<ID>.mutants/`; rows marked `not runnable locally` and rows that name no area ask for nothing.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- A two-area task in flight with only the shared catalog: move its entries into `docs/tasks/<ID>.<area>.mutants/`, one directory per area, each with its own `test-command`.
+
 ## [0.33.0] - 2026-12-19
 
 ### Added
