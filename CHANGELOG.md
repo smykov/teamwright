@@ -2,6 +2,16 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.38.0] - 2026-12-24
+
+### Added
+- **Cost per task covers more tasks** (#47). `tw-metrics` ties a session whose branch names no task to its task through the hook journal: the only task it worked on, or, in a session over several, the task a role was last started for (an estimate, by order of work). Sessions without a transcript on this machine count from the journal, so a CI runner's journal passed with `--logs` adds the stage sessions of the autonomous chain; a session in both sources is counted once.
+- The report says why the other done tasks have no token data (`task_token_missing`) and warns when fewer than half have it. The example workflow in `docs/usage.md` uploads the runner's journal.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- With the autonomous chain: add the "Journal for the metrics" step from `docs/usage.md` to your workflow. Cost numbers rise after the update because more sessions are attributed; do not compare them with older snapshots as a trend.
+
 ## [0.37.0] - 2026-12-24
 
 ### Added

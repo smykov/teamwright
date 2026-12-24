@@ -128,6 +128,14 @@ jobs:
           fi
           git push origin HEAD:wip/teamwright
           gh workflow run teamwright-stage.yml
+      - name: Journal for the metrics      # sessions of this runner: outcomes, tokens; no prompts or code
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: teamwright-journal
+          path: .teamwright/logs/*.jsonl
+          include-hidden-files: true       # .teamwright is a dot directory
+          if-no-files-found: ignore
       - name: Nothing to run
         if: steps.route.outputs.run != 'true'
         env: { REASON: "${{ steps.route.outputs.reason }}" }
@@ -397,3 +405,12 @@ python3 scripts/metrics/tw-metrics --event gates-on=2026-02-02 --window-days 21
 Throughput, cycle time (median, p75, n), review rounds, rework, fix share, test functions per week, agent share, tokens and notional cost per task from Claude Code transcripts, and windows before and after process events — the first commit of `CLAUDE.md`, `.claude/`, the hooks, each kit version, and any `--event` you name. Before/after is correlation, not causation; the report says so. Task ids are hashed; authors are counted as human, agent or bot. Options per project (test patterns for your stack, the price table and its date): `.teamwright/tw-metrics.json`, format in `scripts/metrics/tw-metrics.example.json`.
 
 Take the first snapshot when you adopt the process: the git history fills in the weeks before it, but token numbers exist only while Claude Code still keeps the transcripts. teamwright has no scheduler; for a snapshot every week, run it by hand or from a job your project owns, for example a weekly CI job that runs `python3 scripts/metrics/tw-metrics --write` and opens a pull request with the file. Such a job has no transcripts of your machine, so its snapshots carry git and journal numbers only.
+
+Cost per task covers the sessions the snapshot can read. Stage sessions of the autonomous chain run on a CI runner; bring their journal over and pass it next to your own:
+
+```bash
+gh run download <run id of the last stage> -n teamwright-journal -D .teamwright/logs/ci
+python3 scripts/metrics/tw-metrics --logs .teamwright/logs --logs .teamwright/logs/ci
+```
+
+The runner's journal is kept between jobs, so the last run's artifact usually holds the earlier ones too. It has tool names, file paths, task ids and token counts, no prompts or file contents; in a public repository anyone signed in can download an artifact.
