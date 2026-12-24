@@ -1,0 +1,198 @@
+{
+  "title": "teamwright",
+  "uid": "teamwright-example",
+  "schemaVersion": 39,
+  "tags": [
+    "teamwright"
+  ],
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "loki",
+        "type": "datasource",
+        "query": "loki",
+        "label": "Loki"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Cost per task, $ (list prices)",
+      "type": "bargauge",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(20, sum by (tw_task) (sum_over_time({service_name=\"teamwright\"} | event_name=\"teamwright.usage\" | unwrap cost_usd_est [$__range])))",
+          "legendFormat": "{{tw_task}}",
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Cost per role, $ (list prices)",
+      "type": "bargauge",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(20, sum by (tw_role) (sum_over_time({service_name=\"teamwright\"} | event_name=\"teamwright.usage\" | unwrap cost_usd_est [$__range])))",
+          "legendFormat": "{{tw_role}}",
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Output tokens per stage",
+      "type": "bargauge",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (tw_stage) (sum_over_time({service_name=\"teamwright\"} | event_name=\"teamwright.usage\" | unwrap output_tokens [$__range]))",
+          "legendFormat": "{{tw_stage}}",
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Cost over time, $ per hour",
+      "type": "timeseries",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (tw_role) (sum_over_time({service_name=\"teamwright\"} | event_name=\"teamwright.usage\" | unwrap cost_usd_est [1h]))",
+          "legendFormat": "{{tw_role}}",
+          "queryType": "range"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Gate refusals by reason",
+      "type": "bargauge",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(20, sum by (tw_gate, tw_reason_code) (count_over_time({service_name=\"teamwright\"} | event_name=\"teamwright.gate\" | tw_decision=\"deny\" [$__range])))",
+          "legendFormat": "{{tw_gate}}: {{tw_reason_code}}",
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Escalations",
+      "type": "timeseries",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (tw_task) (count_over_time({service_name=\"teamwright\"} | event_name=\"teamwright.outcome\" | tw_outcome=\"escalate\" [$__interval]))",
+          "legendFormat": "{{tw_task}}",
+          "queryType": "range"
+        }
+      ]
+    }
+  ]
+}

@@ -1171,6 +1171,18 @@ def guard_kit(what, gate, data):
     deny(reason, gate, data, ask=ask)
 
 
+def _task_named(data, reason):
+    """The task a gate decision is about: the first id in its reason, else the active task."""
+    m = re.search(r"\b[A-Z][A-Z0-9]*-\d+\b", re.sub(r"\bTM-\d+\b", "", reason or ""))
+    if m:
+        return m.group(0)
+    try:
+        with open(os.path.join(project_root(data), ".teamwright", "current-task"), encoding="utf-8") as fh:
+            return (fh.read().split() or [""])[0][:40]
+    except OSError:
+        return ""
+
+
 def deny(reason, gate, data=None, hard=False, mode=None, warn_note=None, ask=False):
     """Block (enforce) or warn (gate-first). hard=True blocks in every mode; mode
     ('enforce' | 'warn') overrides the project's gate mode for a gate with its own switch
@@ -1200,7 +1212,7 @@ def deny(reason, gate, data=None, hard=False, mode=None, warn_note=None, ask=Fal
             "ts": now(), "event": "gate", "gate": gate, "decision": "warn" if mode == "warn" else ("ask" if ask else "deny"),
             "session_id": who.get("session_id", ""), "agent_id": who.get("agent_id", ""),
             "agent_type": who.get("agent_type", ""), "tool": src.get("tool_name") or "",
-            "reason": reason.splitlines()[0][:200]})
+            "task": _task_named(src, reason), "reason": reason.splitlines()[0][:200]})
     except Exception:
         pass
     log = os.environ.get("TEAMWRIGHT_GATE_LOG")

@@ -2,6 +2,17 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.45.0] - 2026-12-24
+
+### Added
+- **Live telemetry over OpenTelemetry** (#62), off by default. With `TEAMWRIGHT_OTLP_ENDPOINT` set, `scripts/tw-otel` sends the journal's gate decisions, session outcomes, verify records and token use per task, role, stage and area to an OTLP/HTTP collector. No prompt, file content, command or path; the text of a refusal only with `TEAMWRIGHT_OTLP_REASONS=1`.
+- `scripts/tw-otel attrs` gives a stage session's task, stage and area to Claude Code's own telemetry. Settings for both streams: `docs/usage.md`, *Live telemetry*.
+- An example Grafana dashboard: `examples/grafana-teamwright.json`.
+- A gate decision in the journal names its task.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.44.0] - 2026-12-24
 
 ### Added
