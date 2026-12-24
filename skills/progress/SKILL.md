@@ -21,7 +21,7 @@ git fetch -q; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-progress.py" --json
 
 - `installed: false` → teamwright is not set up here; suggest `/teamwright:adopt` or `/teamwright:init` and stop.
 - `total`, `by_status`, `by_sprint` (goal, `active`, `closed`, `pending_forks`), `by_area`, `by_stage` (tasks matched to a `docs/plan.md` stage by the FR-NN they name; `frs_without_tasks`), `current_stage`, `milestone` (from the adaptation);
-- `active_sprint` — what is left in the active sprint (`null` without a sprint file): `count`, `open_tasks` in the sprint file's order (`id`, `title`, `status`, `priority`, `in_work`, `in_sprint_file`, `blocked_on`, `waits_for`, `overlaps`, `absorbed_by`, `issue`, `pull_request`, and `problems` — the facts in its way, each with a `kind` and a `text`; empty = no blockers), `no_record` (ids in the file without a record), `github_applicable`, `github_checked`;
+- `active_sprint` — what is left in the active sprint (`null` without a sprint file): `count`, `open_tasks` in the sprint file's order (`id`, `title`, `status`, `priority`, `in_work`, `in_sprint_file`, `blocked_on`, `waits_for`, `overlaps`, `absorbed_by`, `issue`, `pull_request`, `branch_status` — branch and status when the task's own unmerged branch says something else, and `problems` — the facts in its way, each with a `kind` and a `text`; empty = no blockers), `no_record` (ids in the file without a record), `branch_only` (tasks of the sprint whose record exists only on an unmerged `task/<ID>` or `tw/<ID>` branch), `branches_skipped` (older task branches not read), `github_applicable`, `github_checked`;
 - `next`, `ready`, `in_flight` — from the router (`tw-next.py`), the same answer `/teamwright:flow` gives;
 - `release` — the first release when `process.release` sets a checklist or a deadline (null otherwise): `day`, `deadline_days`, `start`, `released` (the date of the tag `release/first`), `fr` (`total` of section 4 without its `After release` list, `done` = named only by `DONE` tasks), `open_tasks`, `prep` (`docs/day0.md`: `total`, `done`, `open`), `scope_cut`;
 - `owner` — `decisions` (BLOCKED, ESCALATE, NEEDS_OWNER, unpushed commits, a dirty tree), `open_questions`, `pending_forks`;
@@ -58,7 +58,9 @@ With `--gate`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-install.py" check-comm
    - Four facts a line: id, title, status, problems. The title is a short plain phrase in the report's language, not the record's full title; the status is the record's own value. The problems are all of `problems`, in plain words; an empty list → "No blockers", never an empty field. Add no problem the script did not find.
    - Tasks with `in_work: true` come first, then groups by meaning — yours to name; inside a group keep the order of `open_tasks`. Numbering runs through all groups, so the last number equals `count`.
    - `in_sprint_file: false` → numbered like the others, with "not in the sprint file" on its line.
-   - "Not in this list", unnumbered: `DEFERRED` tasks with `absorbed_by`, and `no_record` ids.
+   - `branch_status` → show both statuses: "`TODO` here, `NEEDS_REVIEW` on `task/T-012`".
+   - "Not in this list", unnumbered: `DEFERRED` tasks with `absorbed_by`, `branch_only` tasks with their branch, and `no_record` ids.
+   - `branches_skipped` above 0 → one line: that many older task branches were not read.
    - `github_applicable: true` with `github_checked: false` → one line: chains and pull requests were not checked.
 4. **Milestone** (if adapted) — the same per area, then the open task count and the stages it still needs, with their "Done when".
 5. **Now and next** — `in_flight`, then `next` and the first `ready` tasks with the router's reason.

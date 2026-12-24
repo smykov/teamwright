@@ -2,6 +2,14 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.37.0] - 2026-12-24
+
+### Added
+- **Task branches in the sprint list** (#92). `/teamwright:progress` reads the task records on unmerged `task/<ID>` and `tw/<ID>` branches, local or already fetched: a task whose branch says another status shows both, and a sprint task recorded only on a branch is named with it instead of "no record". A squash-merged branch adds nothing. The newest 50 branches are read, and the report says when more were left out.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.36.0] - 2026-12-24
 
 ### Changed

@@ -184,7 +184,10 @@ stands in its file's `## Tasks` table and is not `DONE`, with `problems` — an 
 another open task of the sprint or one in work outside it, a stalled, failed or stopped chain,
 red CI on its pull request, a step the router gives the owner. `DEFERRED` tasks are listed with
 `absorbed_by` and not counted. `--sprint` prints only this list. Records are read from this
-checkout and its worktrees, not from other branches.
+checkout and its worktrees; unmerged `task/<ID>` and `tw/<ID>` branches, local or already fetched,
+add `branch_status` when their record says another status and `branch_only` for a task known only
+there. A branch whose record is already in this checkout's history (a squash merge) adds nothing.
+The newest 50 such branches are read (`TEAMWRIGHT_PROGRESS_BRANCHES`); the script fetches nothing.
 
 The optional, committed `.teamwright/progress.json` adapts it to a project: per-task `areas`,
 `area_rules` (regex over the seam, then the task text), a `milestone` (named list of plan
