@@ -78,12 +78,14 @@ analysis:
 implemented_by: ""
 # Review rounds are not a field: the gates count docs/tasks/<ID>.reviews/<n>.md files.
 # After 2 rounds of REQUEST_CHANGES the next verdict is ESCALATE, not another send-back.
-# Exit for a change with no design freedom (typo, version bump, docs only):
+# Exit for a change with no design freedom (typo, version bump, docs only), on the owner's
+# answer "Skip review" (AskUserQuestion naming the task; the review gate checks it):
 #   review: skipped:trivial
 # The line stays in the record and is visible at every later review of the history.
 review: ""
 # `ratified` = the owner accepts pushing this task's code although the task is not in an
 # approved status (CODE_COMPLETE, DEPLOYED, VERIFIED, DONE). Any other value keeps pre-push blocking.
+# An agent writes it only after the owner's answer "Push as is".
 tail_code: ""
 ---
 

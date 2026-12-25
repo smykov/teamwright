@@ -163,7 +163,7 @@ What the kit asks of agents, and how each rule is enforced: *written rule* (T0),
   DENIED by review-gate:
       REVIEW GATE: T-001 cannot become CODE_COMPLETE - no review record in
       docs/tasks/T-001.reviews/. Spawn a fresh code-reviewer subagent for T-001.
-      Exit for trivial changes: `review: skipped:trivial`.
+      Exit for trivial changes, on the owner's answer: `review: skipped:trivial`.
 > developer writes the review record for its own task
   DENIED by review-gate:
       REVIEW GATE: this agent implemented T-001; its review does not count.
@@ -302,7 +302,7 @@ The process is fixed; the tools that serve it are chosen per project, one per ca
 
 ## Known limitations
 
-- `review: skipped:trivial` is written into the task record by whoever edits it, the author included. It stays visible to the validator and in the metrics, but nothing prevents it.
+- `review: skipped:trivial` and `tail_code: ratified` need the owner's answer, recorded by a hook in a local file. A program the agent runs can write that file, and `gate-first` mode only warns.
 - Role limits are written rules: no hook stops the reviewer or the validator from editing code, or an agent from editing `PRINCIPLES.md`.
 - Claude Code gates see Edit/Write and obvious shell rewrites; a script that writes files directly bypasses them. Git hooks and review are the backstop.
 - `git commit --no-verify` / `git push --no-verify` skip the git hooks. The kit installs no CI workflow: add the secret scan and the gate to your CI if you need a backstop.

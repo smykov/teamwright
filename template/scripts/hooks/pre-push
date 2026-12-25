@@ -9,7 +9,9 @@
 #    status CODE_COMPLETE, DEPLOYED, VERIFIED or DONE at the pushed revision
 #    ($TEAMWRIGHT_PUSH_STATUSES). Any other status (TODO, ANALYSIS, IN_PROGRESS,
 #    NEEDS_REVIEW, DEFERRED, BLOCKED, VERIFY_FAIL, ...) refuses the push unless the
-#    task carries `tail_code: ratified` (the owner accepts shipping it as is).
+#    task carries `tail_code: ratified` (the owner accepts shipping it as is). Inside Claude
+#    Code (CLAUDECODE set) the field also needs the owner's recorded answer "Push as is"
+#    (owner-answer.sh, TM-15); in a person's own terminal the field is enough.
 #    Blocking only NEEDS_REVIEW let through code sent back after REQUEST_CHANGES
 #    (task IN_PROGRESS again) and patches left in DEFERRED tasks.
 #
@@ -85,6 +87,10 @@ import os, re, subprocess, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.environ["TEAMWRIGHT_HOOKS_DIR"])
 import _task as task
+try:
+    import _hookio as io
+except Exception:
+    io = None
 
 def git(*a):
     return subprocess.run(("git",) + a, capture_output=True, text=True).stdout
@@ -123,11 +129,16 @@ for sha in sys.stdin.read().split():
 for tid, sha in sorted(owners.items()):
     rec = record(tid)
     st = task.status(rec)
-    if st in approved or (rec.get("tail_code") or "").split()[:1] == ["ratified"]:
+    if st in approved:
         continue
+    if (rec.get("tail_code") or "").split()[:1] == ["ratified"]:
+        if not os.environ.get("CLAUDECODE") or not hasattr(io, "owner_opened") \
+                or io.owner_opened(os.environ["TW_ROOT"], tid, "tail_code"):
+            continue
+        print("pre-push: " + io.exit_ask(tid, "tail_code"), file=sys.stderr)
     print("%s=%s(%s)" % (tid, st or "<none>", sha))
 PY
-  out="$(git rev-list "${range[@]}" 2>/dev/null | LSHA="$lsha" python3 -c "$_tw_py")"
+  out="$(git rev-list "${range[@]}" 2>/dev/null | LSHA="$lsha" TW_ROOT="$ROOT" python3 -c "$_tw_py")"
   blocked="$blocked${out:+ $out}"
 done
 
@@ -135,7 +146,7 @@ if [ -n "$blocked" ]; then
   echo "pre-push: REFUSED (DRAIN rule) - code of tasks not approved for delivery in the unpushed commits:" >&2
   for b in $blocked; do echo "    $b" >&2; done
   echo "  Push only when every task owning code in the tail is: $TEAMWRIGHT_PUSH_STATUSES." >&2
-  echo "  Owner decision to ship anyway: \`tail_code: ratified\` in the task record." >&2
+  echo "  Owner decision to ship anyway: \`tail_code: ratified\` in the task record, on the owner's answer \"Push as is\"." >&2
   echo "  Human override, one-off, own terminal: TEAMWRIGHT_ALLOW_PUSH=1 git push" >&2
   exit 1
 fi

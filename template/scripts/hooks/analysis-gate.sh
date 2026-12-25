@@ -15,7 +15,8 @@
 #      $TEAMWRIGHT_TASK) is not IN_PROGRESS or has an incomplete analysis.
 #   3. A Bash command that creates or replaces a task record docs/tasks/<ID>.md (>, tee,
 #      cp/mv/install onto it - a record written whole, with or without `status:`), or edits
-#      one in place (sed -i, perl -i) and mentions `status`, `stage` or one of their values:
+#      one in place (sed -i, perl -i) and mentions `status`, `stage`, an owner-only field
+#      (`tail_code`, `review:`) or one of their values:
 #      records and their state go through Edit/Write so the gates can see them. Only the
 #      write target counts - a command that reads a record and writes elsewhere, or writes
 #      text that merely names one, passes.
@@ -127,7 +128,7 @@ if io.event(data) != "PreToolUse":
 # ---- 3. status rewrite through the shell -------------------------------------
 if tool == "Bash":
     if io.shell_rewrites_task_record(ti.get("command") or "", io.project_root(data)):
-        io.deny("ANALYSIS GATE: task records are created and their status or stage changed with "
+        io.deny("ANALYSIS GATE: task records are created and their status, stage or owner-only fields changed with "
                 "Edit/Write on docs/tasks/<ID>.md, not through the shell - otherwise the analysis "
                 "and review gates cannot see the transition (or the new record). "
                 + getattr(io, "record_edit_hint", lambda c: "")(ti.get("command") or ""), "analysis-gate")

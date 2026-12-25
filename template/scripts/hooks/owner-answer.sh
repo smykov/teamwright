@@ -10,13 +10,15 @@
 # in .teamwright/sessions/owner-answers.jsonl - {ts, session_id, tasks, question, answer}.
 # Local and gitignored; agents cannot write it (state guard). The review gate reads it
 # (io.owner_choice): `accepted: decisions.md #<n>` counts only with a "ship as is" there.
+# The owner-only fields read it too (io.owner_opened): `tail_code: ratified` needs "Push as is",
+# `review: skipped:trivial` needs "Skip review".
 # Questions that name no task are not kept.
 #
 # REFUSES (PreToolUse, every mode): a call that already carries `answers` - the agent would
 # be answering for the owner.
 #
 # SAFETY: fail-open on any internal error; silent on allow. No answer recorded = the finding
-# keeps blocking.
+# keeps blocking and the owner-only fields stay closed.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export TEAMWRIGHT_HOOKS_DIR="$HERE"

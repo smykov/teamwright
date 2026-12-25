@@ -135,6 +135,7 @@ Ask the owner (AskUserQuestion when available, 2–4 options, the recommended on
 - large work → spec tool first;
 - `ESCALATE`, or a recurrence exit (b) architecture review (`/arch-review`) or (c) process amendment;
 - push (DRAIN);
+- pushing a task's code unapproved (`tail_code: ratified`) — name the task, options `Push as is`, `Keep local`; closing a trivial change without a review (`review: skipped:trivial`) — name the task, options `Skip review`, `Review it`. Labels in English: the gates refuse the field without that answer. Offer them only when the owner raises it or nothing else fits; the default is a review;
 - `NEEDS_OWNER` from the validator, or a `kind: manual` verification that needs a `verify_exception`;
 - anything in `docs/process/sessions.md` §4 (product decision, secrets/auth/money/data deletion/migrations not stated in the task, a dangerous function);
 - switching to `enforce` when `/teamwright:status` says the project is ready;

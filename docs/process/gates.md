@@ -158,8 +158,9 @@ root cause cost a full review round; the same seam was reopened five times in a 
    through Edit/Write so the gates see them.
    Appending (`>>`, `tee -a`) is allowed: it lands after the front matter, where `status:`
    is never read, so a note cannot change the task's state. The same holds for a command
-   that rewrites the `stage:` field — recognised by the keys or by their values
-   (`perl -pi -e 's/red-tests/implement/'`, `sed -i 's/ANALYSIS/IN_PROGRESS/'`).
+   that rewrites the `stage:` field or an owner-only one (`tail_code`, `review:`) —
+   recognised by the keys or by their values (`perl -pi -e 's/red-tests/implement/'`,
+   `sed -i 's/ANALYSIS/IN_PROGRESS/'`).
    Also refused: an old version put back (`git checkout <rev> -- <record>`, `git restore`,
    `git stash pop|apply` or `git apply|am` of changes that touch a record), `dd of=<record>`,
    and interpreter one-liners that name a record and write (after `cd docs/tasks` too) —
@@ -343,9 +344,10 @@ rca_task: T-050             # required with REJECT_RECURRENCE
 `reviewer: human:<name>` and commits it. The gate accepts that record only when no agent
 wrote the round; agents cannot write the marker.
 
-**Deliberate exit:** `review: skipped:trivial` in the task record. Any agent that edits
-the task record can write it, the author included; it stays in the record, the
-validator checks it (acceptance step "Review"), and metrics count tasks that reached
+**Deliberate exit:** `review: skipped:trivial` in the task record, on the owner's answer
+*Skip review* ([Owner answers](#owner-answers)). Without it the gate refuses both the edit
+that adds the line and the move to `CODE_COMPLETE`; with nobody to ask, the task is
+reviewed. The line stays in the record, the validator checks it (acceptance step "Review"), and metrics count tasks that reached
 `CODE_COMPLETE` without a review record.
 
 ## Verify gate
@@ -598,7 +600,9 @@ green are seen before review. Commits that exist on the remote only in wip branc
 still undelivered: the DRAIN range of a later push ignores wip branches.
 
 **Deliberate exits:** `tail_code: ratified` in the task record (owner's decision, stays
-in history); human, one-off, in their own terminal: `TEAMWRIGHT_ALLOW_PUSH=1 git push`
+in history). An agent writes it only after the owner's answer *Push as is*, and a push from
+inside Claude Code checks that answer again ([Owner answers](#owner-answers)); in a person's
+own terminal the field is enough. Human, one-off, in their own terminal: `TEAMWRIGHT_ALLOW_PUSH=1 git push`
 (ignored when `CLAUDECODE` is set, which covers `!` commands inside a session if the
 runtime sets it there: use a terminal of your own). A person also removes the pause file.
 
@@ -995,9 +999,20 @@ The review gate counts `accepted: decisions.md #<n>` only when the owner's last 
 task starts with *Ship as is*; a later *Fix* or *Cut scope* withdraws it. Keep these option
 labels in English and explain them in the owner's language in the description.
 
+Two fields of the task record are the owner's in the same way. The review gate refuses an
+agent's edit that adds one, and the gate that honours it checks again:
+
+| Field | Opens it | Withdraws it | Checked again by |
+|---|---|---|---|
+| `tail_code: ratified` | *Push as is* | *Keep local* | pre-push, inside Claude Code |
+| `review: skipped:trivial` | *Skip review* | *Review it* | the review gate, at `CODE_COMPLETE` |
+
+The last answer about that field decides; answers to other questions about the task do not
+touch it. A record that already carries a field can still be edited.
+
 **Limits.** The ledger is local: a fresh checkout, another worktree or a CI job does not have
-it, so the finding blocks there until the owner is asked again. An answer covers the task, not
-one finding. An answer typed as a plain message is not recorded: ask the question.
+it, so the finding blocks there, and the two fields stay closed, until the owner is asked again. An answer covers the task, not
+one finding or one commit. An answer typed as a plain message is not recorded: ask the question.
 
 **Exit.** Ask the owner with AskUserQuestion, naming the task; or fix the finding.
 
@@ -1244,9 +1259,9 @@ gate is wrong or the process is — record it in `docs/failures.md` and fix the 
   created through the shell is counted when the reviewed task's status leaves
   `NEEDS_REVIEW` (git), not when it is written; the analysis gate refuses shell writes that
   create or replace a task record.
-- `review: skipped:trivial` is declared in the task record by whoever edits it, the
-  author included. It is visible to the validator, to later reviews of the history and
-  to metrics, not prevented.
+- The owner's answers are a local file: a program the agent runs can write it, as every
+  ledger, and `gate-first` mode only warns about the owner-only fields. Outside Claude Code
+  pre-push takes `tail_code: ratified` as it stands.
 - Role limits are written rules, not hooks: the reviewer and the validator have
   Edit/Write and no hook stops them from editing code, and no hook stops an agent from
   editing `PRINCIPLES.md`. Review the diff of every role's work.
