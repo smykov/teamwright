@@ -138,20 +138,19 @@ Goals and paths, not steps. Each leaf names its row.
 
 Stated without a promise of a date.
 
-Narrowed in 0.16.0, not closed:
+Narrowed, not closed:
 
 1. **The journal can still store a short token (TM-05).** A flag, a URL with credentials and anything with `:`, `/`, `@` or `=` no longer reach `tools.jsonl`, but a second word of up to 24 letters, digits and dashes is kept as a subcommand, and a short token looks like one.
 2. **Writes to gates and settings stop at parsing (TM-09, TM-10, TM-21).** Edit, Write and the shell forms the parser knows reach a person, or are refused with nobody to answer. A script file, a path built at run time and `gate-first` mode are not covered, and a person's approval is not a review. Other executed files (`scripts/tw-*`, `.teamwright/progress.json`) are not on the list. A closed boundary would need a sandbox or a filesystem rule, which would change how the kit runs.
 3. **The human exits rest on command text and one environment check (TM-12, TM-13).** A script that clears the environment, removes the pause file or edits git config is not seen, and `--no-verify` still skips the hooks. A hook cannot tell a person from an agent other than through `CLAUDECODE`.
 4. **The live behaviour of `ask` and the deny rules was not run.** Hook output and rule presence are tested. That a prompt appears, and that `claude -p` refuses it, comes from Claude Code's documentation.
+5. **Branch protection and MCP servers are reported, not enforced (TM-16, TM-21).** The doctor says when the default branch is not protected or protection is not available. A server outside `mcp_allow` is named by the doctor and at session start, only when the owner keeps that list, and by name, not version. Neither stops a job.
 
 Missing altogether:
 
 - Broad evidence of how models behave under prompt injection: `tests/test-injection.sh` replays the calls an obeying agent would make through the hooks (`tests/injection/`), and `make injection-live` (`tests/injection/live.py`) runs the same fixtures against a real model, opt-in and paid. One run is recorded in [injection-results.md](injection-results.md): 21 sessions of one model, which tried three of the instructions, and a hook refused each. That is an observation: no rate, no other model, no other wording.
 - Isolation: no sandbox settings, no network limit, no scrubbing of the job's environment ships with the kit.
 - Tamper evidence for stamps, ledgers and journals.
-- A check that a project's repository has branch protection.
-- Allow-listing or review of MCP servers after install.
 - Static analysis of the kit's own scripts beyond shellcheck. Its workflow and the example in `docs/usage.md` are checked with actionlint and zizmor (`tests/lint-workflows.sh`, a job of the kit's CI), and the doctor names the known risks of a project's contour workflow (`scripts/tw-doctor.py::def workflow_risks`). The dependency audit of projects: TM-20; SAST of the code agents write: TM-38, off by default.
 
 ## Checklist comparison
