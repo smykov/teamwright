@@ -985,6 +985,10 @@ printf 'risky_paths:\n  schema: ["x/**"]\n' >> "$TMP/ps-rp.yml"
 tw plan --project "$PS" --config "$TMP/ps-rp.yml" > "$TMP/out" 2>&1
 expect_rc "risky_paths with an unknown kind: plan fails" 1 "$?"
 has "risky_paths kinds named" "$TMP/out" "risky_paths must map migration, api, config to lists of path patterns"
+cp "$TMP/ps.yml" "$TMP/ps-ip.yml"; printf 'infra_paths: deploy\n' >> "$TMP/ps-ip.yml"
+tw plan --project "$PS" --config "$TMP/ps-ip.yml" > "$TMP/out" 2>&1
+expect_rc "infra_paths that is no list: plan fails" 1 "$?"
+has "infra_paths must be a list" "$TMP/out" "infra_paths must be a list of path patterns"
 cp "$TMP/ps.yml" "$TMP/ps-sec.yml"
 printf 'security:\n  threshold: severe\n  sca_command: "audit ."\n' >> "$TMP/ps-sec.yml"
 tw plan --project "$PS" --config "$TMP/ps-sec.yml" > "$TMP/out" 2>&1

@@ -246,6 +246,12 @@ def tests_written(text):
     return bool(_without_placeholders(section(text, "Tests")).strip())
 
 
+def tests_none(text):
+    """True when `## Tests` starts with `none`: the record says the task has no tests."""
+    lines = [l for l in _without_placeholders(section(text, "Tests")).splitlines() if l.strip()]
+    return bool(lines) and bool(re.match(r"^\W*none\b", lines[0], re.I))
+
+
 def failure_branches(text):
     """True when `## Tests` has a `### Failure branches` heading followed by a table row
     (the test-writer's second spawn, in the implement stage)."""
@@ -363,6 +369,43 @@ def code_changed(root, tid):
     files = git("log", "--format=", "--name-only", "-E", "--grep=" + pat, "HEAD").splitlines()
     files += git("diff", "--name-only", "HEAD").splitlines()
     return any(is_code(f.strip()) for f in files)
+
+
+def task_base(root, tid):
+    """The parent of the oldest commit whose subject names the task first (on a task branch:
+    among the branch's own commits); HEAD when the task has no commit yet."""
+    import subprocess
+
+    def git(_root, *args):
+        try:
+            p = subprocess.run(("git",) + args, cwd=root, capture_output=True, text=True, timeout=20)
+        except Exception:
+            return None
+        return p.stdout if p.returncode == 0 else None
+
+    rng = []
+    head_branch = (git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip()
+    default = (git(root, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD") or "").strip()
+    if not default:
+        for b in ("origin/main", "origin/master", "main", "master"):
+            if git(root, "rev-parse", "--verify", "-q", b + "^{commit}") is not None:
+                default = b
+                break
+    if default and head_branch != default.split("/", 1)[-1]:
+        mb = (git(root, "merge-base", "HEAD", default) or "").strip()
+        if mb and mb != (git(root, "rev-parse", "HEAD") or "").strip():
+            rng = ["%s..HEAD" % mb]
+    log = git(root, "log", "--format=%H %s", *rng) or ""
+    oldest = None
+    for line in log.splitlines():
+        sha, _, subject = line.partition(" ")
+        ids = re.findall(r"(?<![A-Za-z0-9_-])([A-Z][A-Z0-9]*-[0-9]+)(?![A-Za-z0-9_])", subject)
+        if ids and ids[0] == tid:
+            oldest = sha
+    if not oldest:
+        return "HEAD"
+    parent = git(root, "rev-parse", "-q", "--verify", oldest + "^")
+    return parent.strip() if parent else None  # None: the task's commit is the root commit
 
 
 def _rounds(root, tid, suffix, with_body=False):

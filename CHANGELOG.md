@@ -2,6 +2,22 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.47.0] - 2026-12-25
+
+### Added
+- **Kinds of change** (#114). A task field `change_kind` names the evidence a task owes where a red test first is the wrong one: `refactor` (covering tests green before and after, not edited), `infra` (lint or plan output, `## Rollback`, always reviewed), `dependency` (manifests and lockfiles only), `docs` (texts only, links resolve). The gates check it against the changed files and refuse a kind that does not fit; files that steer agents, requirements and specs are not `docs`. `docs`, and a patch or minor `dependency` update with a green gate and a clean audit, may close without a review and without the owner's answer, so an autonomous contour can finish them. Without the field a task goes on as before, except for the change below. New settings: `infra_paths`, `process.review.always`. The router passes the field, metrics count tasks by kind.
+
+### Changed
+- `none` in `## Tests` no longer covers a task that changes code: the stage gate refuses it at `NEEDS_REVIEW`, with `analysis: skipped:trivial` too.
+
+### Fixed
+- `scripts/tw-gate --for-task`, `--risky` and `--changed` see the old name of a renamed file too: a file moved out of an area no longer hides from that area's gate.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- A task in work with `none` in `## Tests` and a code change: name the test that covers it (an existing one counts), or set the `change_kind` it is.
+- Dependency updates close without a review only with a dependency audit configured (`tools.sca`). To keep reviewing them, or documentation: `process.review.always: [dependency, docs]`.
+
 ## [0.46.0] - 2026-12-25
 
 ### Changed

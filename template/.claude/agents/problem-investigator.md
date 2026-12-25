@@ -100,6 +100,8 @@ Name the level where the class actually lives — one exit, with the evidence fo
 
 (b) and (c) are owner decisions: you recommend and prepare, you do not decide, and you never edit `PRINCIPLES.md`.
 
+Name the kind of change when a red test is not its evidence: `refactor`, `infra`, `dependency` or `docs` (`change_kind`, `docs/process/lifecycle.md`, Kinds of change). Any change of behaviour in code, however small, has none.
+
 ## Output — the analysis block in the task file
 
 {{PROFILE_RULE_ANALYZE}}

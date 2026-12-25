@@ -261,6 +261,7 @@ def load_config(path):
                 any(not isinstance(v, list) or not all(isinstance(x, str) and x.strip() for x in v) for v in rp.values()):
             errors.append("risky_paths must map %s to lists of path patterns" % ", ".join(_config.RISKY_KINDS))
     for key, what in (("sensitive_paths", "path patterns (e.g. .env, secrets/**); [] turns the guard off"),
+                      ("infra_paths", "path patterns (e.g. deploy/**): what a change_kind: infra task may change"),
                       ("mcp_allow", "MCP server names allowed in .mcp.json")):
         v = cfg.get(key)
         if v is not None and not (isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v)):

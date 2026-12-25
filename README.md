@@ -302,7 +302,7 @@ The process is fixed; the tools that serve it are chosen per project, one per ca
 
 ## Known limitations
 
-- `review: skipped:trivial` and `tail_code: ratified` need the owner's answer, recorded by a hook in a local file. A program the agent runs can write that file, and `gate-first` mode only warns.
+- `review: skipped:trivial` (outside documentation and small dependency updates the gate has checked) and `tail_code: ratified` need the owner's answer, recorded by a hook in a local file. A program the agent runs can write that file, and `gate-first` mode only warns.
 - Role limits are written rules: no hook stops the reviewer or the validator from editing code, or an agent from editing `PRINCIPLES.md`.
 - Claude Code gates see Edit/Write and obvious shell rewrites; a script that writes files directly bypasses them. Git hooks and review are the backstop.
 - `git commit --no-verify` / `git push --no-verify` skip the git hooks. The kit installs no CI workflow: add the secret scan and the gate to your CI if you need a backstop.

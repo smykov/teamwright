@@ -200,7 +200,7 @@ def set_mode(text, mode):
 SEVERITIES = ("low", "medium", "high")
 PRIORITIES = ("P0", "P1", "P2", "P3")
 PROCESS_DEFAULTS = {
-    "review": {"blocking": "low"},
+    "review": {"blocking": "low", "always": []},
     "batch": {"max_tasks": 1, "by_priority": {"P0": 1, "P1": 1, "P2": 3, "P3": 3}, "parallel": 1},
     "autonomy": {"start": "ask", "continue": False},
     # sprint_first: among ready tasks of equal effective priority, those listed in the active
@@ -276,6 +276,9 @@ READY_AFTER = ("verified", "code_complete")
 # The test guard (scripts/hooks/test-guard.sh) has its own switch, independent of `mode`:
 # gate-first projects block direct test runs too unless they say otherwise.
 TEST_GUARD = ("block", "warn", "off")
+# Kinds of change that may go without a review (_kind.py); `process.review.always` names the
+# ones this project reviews anyway. It only makes the table stricter.
+REVIEW_ALWAYS = ("dependency", "docs")
 # Findings that block whatever the threshold: the threshold saves rounds on style and
 # small drift, never on what is dangerous.
 ALWAYS_BLOCKING = ("secret-leak", "security", "weakened-test", "done-not-working", "recurrence")
@@ -330,7 +333,7 @@ def process_errors(cfg):
     if not isinstance(p, dict):
         return ["process must be a mapping"]
     errs = []
-    allowed = {"review": ("blocking",), "batch": ("max_tasks", "by_priority", "parallel"),
+    allowed = {"review": ("blocking", "always"), "batch": ("max_tasks", "by_priority", "parallel"),
                "autonomy": ("start", "continue"), "ready": ("after", "sprint_first"), "test_guard": None,
                "stages": STAGES, "models": STAGES, "router": ("select",),
                "questions": ("closed_patterns",), "flow": ("max_tasks_per_session",),
@@ -358,6 +361,8 @@ def process_errors(cfg):
     s = p.get("review") if isinstance(p.get("review"), dict) else {}
     if "blocking" in s and str(s["blocking"]).lower() not in SEVERITIES:
         errs.append("process.review.blocking must be one of %s" % ", ".join(SEVERITIES))
+    if "always" in s and _review_always(s["always"]) is None:
+        errs.append("process.review.always must be a list of %s" % ", ".join(REVIEW_ALWAYS))
     b = p.get("batch") if isinstance(p.get("batch"), dict) else {}
     if "max_tasks" in b and not (str(b["max_tasks"]).isdigit() and 1 <= int(b["max_tasks"]) <= MAX_BATCH):
         errs.append("process.batch.max_tasks must be 1..%d" % MAX_BATCH)
@@ -429,6 +434,14 @@ def process_errors(cfg):
     return errs
 
 
+def _review_always(v):
+    """The kinds as a list, None when it is not one of known kinds."""
+    v = v if isinstance(v, list) else None
+    if v is None or any(str(x).strip().lower() not in REVIEW_ALWAYS for x in v):
+        return None
+    return [str(x).strip().lower() for x in v]
+
+
 def _patterns(v):
     """A list of valid regular expressions (a single string is a list of one), else None."""
     if isinstance(v, str):
@@ -466,6 +479,11 @@ def process_of(cfg):
     if str(r.get("blocking", "")).lower() in SEVERITIES:
         out["review"]["blocking"] = str(r["blocking"]).lower()
         explicit.append("review.blocking")
+    if _review_always(r.get("always")) is not None:
+        out["review"]["always"] = _review_always(r["always"])
+        explicit.append("review.always")
+    elif "always" in r:
+        out["review"]["always"] = list(REVIEW_ALWAYS)   # unreadable: the strict reading
     if str(b.get("max_tasks", "")).isdigit() and 1 <= int(b["max_tasks"]) <= MAX_BATCH:
         out["batch"]["max_tasks"] = int(b["max_tasks"])
         explicit.append("batch.max_tasks")
@@ -601,6 +619,24 @@ def risky_kind(cfg, path):
         if any(_glob_hit(path, str(p)) for p in pats):
             return kind
     return None
+
+
+# Files a `change_kind: infra` task may change, besides documentation: `infra_paths` in the
+# config replaces the list; what `risky_paths.config` names always counts.
+DEFAULT_INFRA_PATHS = [
+    "**/*.tf", "**/*.tfvars", "**/*.tf.json", "**/terragrunt.hcl", "**/.terraform.lock.hcl",
+    "**/k8s/*.yaml", "**/k8s/*.yml", "**/kubernetes/*.yaml", "**/kubernetes/*.yml", "**/kustomization.y*ml",
+    "**/helm/*.yaml", "**/helm/*.yml", "**/helm/*.tpl", "**/charts/*.yaml", "**/charts/*.yml", "**/charts/*.tpl",
+    "**/ansible/*.yml", "**/ansible/*.yaml", "**/Dockerfile", "**/Dockerfile.*", "**/*.Dockerfile",
+    "**/.dockerignore", "**/docker-compose*.y*ml", "**/compose.y*ml", "**/compose.*.y*ml",
+    ".github/workflows/*", ".github/actions/*", ".gitlab-ci.yml", ".circleci/*", "Jenkinsfile",
+    "azure-pipelines.yml", "bitbucket-pipelines.yml"]
+
+
+def is_infra(cfg, path):
+    own = cfg.get("infra_paths") if isinstance(cfg, dict) else None
+    pats = own if isinstance(own, list) else DEFAULT_INFRA_PATHS
+    return any(_glob_hit(path, str(p)) for p in pats) or risky_kind(cfg, path) == "config"
 
 
 # Evals of an area that calls a model (scripts/tw-eval).
