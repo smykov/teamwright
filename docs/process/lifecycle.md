@@ -26,6 +26,7 @@ Template: `docs/tasks/_task-template.md`.
 | `id` | always | `T-NNN`, monotonic, never reused or renumbered (ids live in commits and links) |
 | `title` | always | One line, observable outcome |
 | `type` | always | `feature` · `bug` · `rca` (root-cause analysis) · `chore` · `incident` (broken in production; see *Incidents* below) |
+| `change_kind` | optional | Which evidence the task owes: `behaviour` (the default) · `refactor` · `infra` · `dependency` · `docs`. Checked against the changed files; see *Kinds of change* below |
 | `status` | always | See the status machine below |
 | `sprint` | always | Sprint the task was **created** in; never changes |
 | `priority` | always | `P0`…`P3` by observable effect, not by importance to the author |
@@ -45,7 +46,7 @@ Template: `docs/tasks/_task-template.md`.
 | `ci_wait` | while a stage waits for CI | `<workflow file>@<sha>`: the CI run a headless stage pushed for and did not wait on (`sessions.md` §9). While that run is alive the router does not offer the task; when it has ended the task returns to its stage with the result, and the stage removes the field |
 | `analysis` | before `IN_PROGRESS` | `root_cause`, `evidence`, `invariant`, `seam`, `approach` for `feature`, `bug` and `chore`. `type: rca` needs `root_cause`, `evidence`, `decision` instead (the chosen exit and what it changes; `invariant` and `seam` are expected for exit (a)). Checked by the analysis gate |
 | `implemented_by` | set at `→ NEEDS_REVIEW` | Who implemented the task: the role file (`developer`, `developer-<area>`) or `human:<name>`. The orchestrator sets it in the same edit that moves the task to `NEEDS_REVIEW`. The gates identify implementing agents from their own ledger (`.teamwright/sessions/<ID>.dev`) regardless; the field adds the check for people: a reviewer or a manual verifier equal to `implemented_by` is refused |
-| `review` | optional | `skipped:trivial` — the exit from the review gate for a change with no design freedom, on the owner's recorded answer *Skip review*; stays in the record (`gates.md`) |
+| `review` | optional | `skipped:trivial` — the exit from the review gate for a change with no design freedom, on the owner's recorded answer *Skip review*, or with a `change_kind` that may go without one; stays in the record (`gates.md`) |
 | `tail_code` | optional | `ratified` — the owner explicitly accepts that this task's code is pushed although the task is not in an approved status (for example a patch kept as a marked temporary workaround in a `DEFERRED` task). An agent writes it only after the owner's recorded answer *Push as is* (`gates.md`, Owner answers) |
 
 Review records live next to the task: `docs/tasks/T-NNN.reviews/<n>.md`, one file per round, written only by the `code-reviewer` agent (the review gate checks the agent type). The number of review rounds is **the number of those files** — hooks and metrics count them; no agent maintains a counter by hand.
@@ -102,6 +103,25 @@ stateDiagram-v2
 - `DEPLOYED` means pushed during DRAIN. Whether anything was deployed is checked by the smoke in verification (section 7), not by the pipeline's status; no hook reads the pipeline.
 - When a root task reaches `DONE`, tasks it absorbed are **re-checked**, not auto-closed: close them only if their reproduction no longer fires.
 
+### Kinds of change
+
+A red test first is the right evidence for a change of behaviour and a poor one for a Terraform plan or a documentation fix. `change_kind` does not remove a stage or change the order: it names what the stages must produce instead. Without the field a task is `behaviour`.
+
+| `change_kind` | Files it may change | In `## Tests`, before the change | Review | Also required |
+|---|---|---|---|---|
+| `behaviour` (default) | any | a red test; `### Failure branches` before review | yes | — |
+| `refactor` | any, existing tests stay as they are (new ones may be added) | the tests that cover the code, green before the change | yes | the same tests green after |
+| `infra` | `infra_paths` (Terraform, Kubernetes, Helm, Ansible, Dockerfile, compose, CI workflows), `risky_paths.config`, documentation | the output of lint, plan or policy checks | **always**, the owner's answer does not skip it | `## Rollback`; a check after the change is applied, in the verify record or, with `deploys: false`, in `## Tests` |
+| `dependency` | manifests and lockfiles | `none — dependency` | may be skipped for a patch or minor update | green gate on the present content, `scripts/tw-sec` clean with `tools.sca` on |
+| `docs` | Markdown, reStructuredText, AsciiDoc; images and text files under `docs/` | `none — docs` | may be skipped | relative links resolve; the secret scan of the commit hook |
+
+- **The files decide, not the field.** The stage gate refuses `NEEDS_REVIEW` when the changed files do not fit the kind: take them out of the task, or drop the field.
+- **Not `docs`**: texts that steer agents (`AGENTS.md`, `CLAUDE.md`, `.claude/`, role files, skills, prompts, `docs/process/`) or say what is built (requirements, plan, specs, `docs/decisions/`), and test fixtures.
+- **Size is not a kind.** A one-line code change is `behaviour`.
+- **Skipping the review** means `review: skipped:trivial` in the edit that moves `NEEDS_REVIEW → CODE_COMPLETE`. The review gate checks the files, and for `dependency` the versions, the gate run and the audit; then no answer from the owner is needed. A new package, a new package source, a prerelease, a downgrade or a minor step of a `0.x` version goes to review.
+- A project makes the table stricter with `process.review.always: [docs, dependency]`; nothing makes it looser.
+- An incident keeps its own rules; the field is ignored there. A prototype is not a kind: it does not reach the main branch.
+
 ### Incidents
 
 `type: incident` is for something users feel in production; `/teamwright:incident` creates and works it. **Restore first, root cause second:**
@@ -126,7 +146,7 @@ stateDiagram-v2
 |---|---|
 | `TODO → ANALYSIS` | Task is ready (section 4) |
 | `ANALYSIS → IN_PROGRESS` | `analysis` block filled with real evidence; recurrence check done (grep `docs/failures.md` and past tasks for the same class); `stage: red-tests` set in the same edit (the stage gate) |
-| `IN_PROGRESS → NEEDS_REVIEW` | At `stage: implement` with `## Tests` filled and, for a task that changes code (unless `analysis: skipped:trivial`), its `### Failure branches` table (the stage gate); gate green — `scripts/tw-gate <area>` for each gate `scripts/tw-gate --for-task <ID>` lists, which runs the project's gate command once per state of the area's files and keeps the full log (a run over ~9 minutes: exit 75, the same command again attaches) (`gates.md`, [Gate runs](gates.md#gate-runs-tw-gate)); a test that fails without the change (red-before-fix); every Acceptance failure branch broken once by the test-writer's second spawn and caught by its test (`### Failure branches` under `## Tests`, checked by the reviewer); docs touched by the change updated in the same commit; local commit, **no push** |
+| `IN_PROGRESS → NEEDS_REVIEW` | At `stage: implement` with `## Tests` filled and, for a task that changes code (unless `analysis: skipped:trivial` or a `change_kind` that needs none), its `### Failure branches` table (the stage gate); gate green — `scripts/tw-gate <area>` for each gate `scripts/tw-gate --for-task <ID>` lists, which runs the project's gate command once per state of the area's files and keeps the full log (a run over ~9 minutes: exit 75, the same command again attaches) (`gates.md`, [Gate runs](gates.md#gate-runs-tw-gate)); a test that fails without the change (red-before-fix); every Acceptance failure branch broken once by the test-writer's second spawn and caught by its test (`### Failure branches` under `## Tests`, checked by the reviewer); docs touched by the change updated in the same commit; local commit, **no push** |
 | `NEEDS_REVIEW → CODE_COMPLETE` | Latest review record `APPROVE` from the `code-reviewer` agent; findings fixed or filed; no principle violated without a recorded exception |
 | `CODE_COMPLETE → DEPLOYED` | Pushed during DRAIN (the `pre-push` hook checks every task in the tail); the deploy itself is proven later by the smoke (section 7) |
 | `DEPLOYED → VERIFIED` | A `PASS` verify record of each kind `surface` requires, for the deployed commit (section 7): API tests and/or an end-to-end UI test run per `surface`, including the **failure branch** from Acceptance, checked against data/logs — not against the system's own text output |

@@ -402,7 +402,7 @@ expect_rc "per stage: without --prices the cost is no data" true "$(q "r['journa
 R6="$TMP/accept"; mkdir -p "$R6" && cd "$R6" || exit 1
 git init -q -b main .
 t6() { mkdir -p docs/tasks; printf -- '---\nid: %s\ntitle: t\ntype: %s\nstatus: DONE\n%s\n---\n' "$1" "$2" "${3:-}" > "docs/tasks/$1.md"; git add "docs/tasks/$1.md"; }
-t6 T-1 feature; t6 T-2 feature; t6 T-3 bug; t6 T-5 feature; t6 T-6 bug; t6 T-7 chore; t6 T-8 feature; t6 T-12 feature
+t6 T-1 feature; t6 T-2 feature; t6 T-3 bug; t6 T-5 feature; t6 T-6 bug; t6 T-7 chore "change_kind: docs"; t6 T-8 feature; t6 T-12 feature
 t6 T-4 chore "review: skipped:trivial"
 c 2026-01-01 "chore(task): create"
 # T-1: one APPROVE, nothing back: first pass
@@ -438,6 +438,8 @@ expect_rc "first pass on transitions alone is counted aloud (T-7)" 1 "$(q "${A}[
 expect_rc "undecided tasks stay visible outside the denominator (T-5)" 1 "$(q "${A}['tasks_no_review_decision']['value']")"
 expect_rc "a skipped review stays visible outside the denominator (T-4)" 1 "$(q "${A}['tasks_review_skipped']['value']")"
 expect_rc "first pass by type" '{"bug": [0, 2], "chore": [1, 1], "feature": [1, 3]}' "$(q '{k: [v["num"], v["n"]] for k, v in sorted(r["acceptance"]["first_pass_by_type"]["all"].items())}')"
+expect_rc "tasks by kind of change" '{"(not set)": 7, "docs": 1}' "$(q '{k: v["value"] for k, v in sorted(r["acceptance"]["tasks_by_kind"]["all"].items())}')"
+if python3 "$M" | grep -q '^| docs | 1 |$'; then ok "tasks by kind: markdown table"; else bad "tasks by kind: markdown table"; fi
 J="$TMP/accept1.json"; python3 "$M" --json --split-date 2026-01-06 > "$J"
 expect_rc "first pass splits by the task's period" '[[2, 3], [0, 3]]' "$(q '[[r["acceptance"]["summary"][p]["first_pass_acceptance"][k] for k in ("num","n")] for p in ("before","after")]')"
 md="$(python3 "$M" --split-date 2026-01-06)"

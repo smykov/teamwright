@@ -575,6 +575,7 @@ def load_tasks(project, task, only=None):
             },
             "id": tid,
             "type": (rec.get("type") or "").strip() if isinstance(rec.get("type"), str) else "",
+            "change_kind": (rec.get("change_kind") or "").strip() if isinstance(rec.get("change_kind"), str) else "",
             "seam": str((rec.get("analysis") or {}).get("seam") or "") if isinstance(rec.get("analysis"), dict) else "",
             "acceptance_items": len(re.findall(r"(?m)^\s*-\s*\[[ xX]\]", task.section(text, "Acceptance")))
             if hasattr(task, "section") else 0,
@@ -1383,6 +1384,7 @@ def stage_candidates(project, stage, cands, tasks, eff):
         hit = sorted({n for n, dirs in areas for pth in paths for d in dirs
                       if pth == d or pth.startswith(d + "/")})
         out.append({"id": t["id"], "action": c["action"], "title": t["title"], "type": t.get("type", ""),
+                    "change_kind": t.get("change_kind", ""),
                     "priority": t["priority"],
                     "effective_priority": "P%d" % eff[t["id"]][0] if eff.get(t["id"], (9,))[0] < 9 else t["priority"],
                     "unblocks": eff.get(t["id"], (0, None, 0))[2], "depends_on": t["depends_on"],

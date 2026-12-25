@@ -184,6 +184,16 @@ root cause cost a full review round; the same seam was reopened five times in a 
      (`TEAMWRIGHT_NONCODE_RE`, the rule of check 2; `_task.code_changed`). An rca exit
      (b)/(c), a docs-only task, or a task with `analysis: skipped:trivial` (a version bump,
      a typo in code — no failure branch to break; never an rca task) needs no table.
+   - **`none` in `## Tests` with a code change**: refused at `NEEDS_REVIEW`, with
+     `analysis: skipped:trivial` too, unless `change_kind` is `dependency` or `docs`. Name
+     the test that covers the change; an existing one counts.
+5. **A `change_kind` the files do not fit** ([Kinds of change](lifecycle.md#kinds-of-change),
+   `scripts/hooks/_kind.py`): an unknown kind; at `NEEDS_REVIEW`, files outside the kind
+   (`scripts/tw-gate --changed <ID>`), an edited test in a `refactor`, `infra` without
+   `## Rollback`, a dead relative link in `docs`; `none` for `refactor` or `infra`. A kind
+   other than `behaviour` needs no `### Failure branches` table. No `scripts/tw-gate` or no
+   git: the files are not checked.
+
    `red-tests → implement` and back (`implement → red-tests`, or either value when review
    or verification return the task to `IN_PROGRESS`) pass. `gate-first` warns, `enforce`
    blocks, as for every check.
@@ -200,6 +210,7 @@ root cause cost a full review round; the same seam was reopened five times in a 
 | Production is broken now | `type: incident` with `detected_at`, `P0`/`P1` and an empty `restored_at`: `IN_PROGRESS` and code edits without an analysis until `restored_at` is set; no review before both exist ([lifecycle](lifecycle.md#incidents)) |
 | A red test turns out wrong during implement | `stage: red-tests` in the same edit as the note why; the test-writer rewrites it |
 | No red tests are possible (rca exit (b)/(c), no code) | `## Tests: none — <why>` and `stage: implement` |
+| A red test is the wrong evidence (infrastructure, refactoring, a dependency, documentation) | `change_kind` ([lifecycle](lifecycle.md#kinds-of-change)) |
 
 **Active task.** The gate keeps `.teamwright/current-task` itself: on `PostToolUse` (the
 edit has landed) it writes the task id when the task is `IN_PROGRESS` and clears the
@@ -345,7 +356,11 @@ rca_task: T-050             # required with REJECT_RECURRENCE
 wrote the round; agents cannot write the marker.
 
 **Deliberate exit:** `review: skipped:trivial` in the task record, on the owner's answer
-*Skip review* ([Owner answers](#owner-answers)). Without it the gate refuses both the edit
+*Skip review* ([Owner answers](#owner-answers)), or with `change_kind: docs` or `dependency`
+when the changed files bear it out ([Kinds of change](lifecycle.md#kinds-of-change)): what the
+gate cannot check does not open it (a CI run that stood in for the gate included: run
+`scripts/tw-gate` itself). `change_kind: infra` is reviewed whatever the answer.
+Otherwise the gate refuses both the edit
 that adds the line and the move to `CODE_COMPLETE`; with nobody to ask, the task is
 reviewed. The line stays in the record, the validator checks it (acceptance step "Review"), and metrics count tasks that reached
 `CODE_COMPLETE` without a review record.
@@ -1005,7 +1020,7 @@ agent's edit that adds one, and the gate that honours it checks again:
 | Field | Opens it | Withdraws it | Checked again by |
 |---|---|---|---|
 | `tail_code: ratified` | *Push as is* | *Keep local* | pre-push, inside Claude Code |
-| `review: skipped:trivial` | *Skip review* | *Review it* | the review gate, at `CODE_COMPLETE` |
+| `review: skipped:trivial` | *Skip review*, or a matching `change_kind` | *Review it* (the owner's answer only) | the review gate, at `CODE_COMPLETE` |
 
 The last answer about that field decides; answers to other questions about the task do not
 touch it. A record that already carries a field can still be edited.

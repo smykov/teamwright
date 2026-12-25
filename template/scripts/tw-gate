@@ -154,10 +154,10 @@ for rec in sys.stdin.read().split("\x01")[1:]:
     subject = msg.split("\x02")[0].strip().split("\n")[0]
     ids = re.findall(r"(?<![A-Za-z0-9_-])([A-Z][A-Z0-9]*-[0-9]+)(?![A-Za-z0-9_])", subject)
     if ids and ids[0] == tid:
-        out = subprocess.run(["git", "show", "--format=", "--name-only", sha.strip()],
+        out = subprocess.run(["git", "show", "--format=", "--name-only", "--no-renames", sha.strip()],
                              capture_output=True, text=True).stdout
         sys.stdout.write(out)
-' "$FORARG"; git diff --name-only HEAD -- 2>/dev/null)"
+' "$FORARG"; git diff --name-only --no-renames HEAD -- 2>/dev/null)"
   fi
   changed="$changed
 $(git ls-files -o --exclude-standard 2>/dev/null)"

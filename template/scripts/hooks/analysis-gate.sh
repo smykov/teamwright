@@ -157,6 +157,15 @@ if m and rel.startswith("docs/tasks/"):
             io.deny("ANALYSIS GATE: %s cannot enter IN_PROGRESS - the `analysis:` block "
                     "is incomplete (missing: %s). Add it in the same edit:\n%s\n%s"
                     % (m.group(1), ", ".join(missing), template_for(ra), EXITS), "analysis-gate")
+    # ---- 5. the kind of change (_kind.py): which evidence stands in for a red test ----
+    try:
+        import _kind
+        kind, kinds = _kind.value(ra), _kind.KINDS
+    except Exception:
+        _kind, kind, kinds = None, "", ()
+    if kind and kind not in kinds and kind != _kind.value(rb):
+        io.deny("STAGE GATE: %s: `change_kind: %s` is not a kind of change (%s)."
+                % (m.group(1), kind, " | ".join(kinds)), "analysis-gate")
     # ---- 4. the `stage:` field inside IN_PROGRESS -----------------------------
     stage = getattr(task, "task_stage", None)
     if stage:
@@ -171,6 +180,10 @@ if m and rel.startswith("docs/tasks/"):
         an = ra.get("analysis")
         trivial = isinstance(an, str) and an.replace(" ", "").startswith("skipped:trivial") \
             and not task.is_rca(ra)
+        none = getattr(task, "tests_none", lambda _t: False)
+        owes = {"refactor": "the existing tests that cover the code, green before the change",
+                "infra": "the lint, plan or policy output of the change"}
+        table_waived = kind in ("refactor", "infra", "dependency", "docs")
         why = None
         if sa and sa != sb and sa not in STAGES:
             why = "`stage: %s` is not a stage of IN_PROGRESS (red-tests | implement)" % sa
@@ -188,6 +201,10 @@ if m and rel.startswith("docs/tasks/"):
                 and not tests(after) and not restoring(ra):
             why = "`stage: implement` needs the red tests written down: `## Tests` is empty " \
                   "(the red-tests stage fills it and sets the stage in the same edit)"
+        elif sta == "IN_PROGRESS" and sa == "implement" and (sb != "implement" or entering) \
+                and kind in owes and none(after) and not restoring(ra):
+            why = "`change_kind: %s` has no red test, but `## Tests` is not `none`: write down %s" \
+                  % (kind, owes[kind])
         elif stb == "IN_PROGRESS" and sta == "NEEDS_REVIEW":
             if incident(ra) and not (ra.get("restored_at") or "").strip():
                 why = "an incident goes to review after the service is back: set `restored_at:`, then " \
@@ -202,7 +219,16 @@ if m and rel.startswith("docs/tasks/"):
                                              "stages sets `stage: implement` in this edit")
             elif not tests(after):
                 why = "`## Tests` is empty: a task goes to review with its red tests written down"
-            elif changed(root, tid) and not fbranches(after) and not trivial:
+            elif kind in owes and none(after):
+                why = "`change_kind: %s`: `## Tests` says `none`; write down %s" % (kind, owes[kind])
+            elif not table_waived and none(after) and changed(root, tid):
+                why = "`## Tests` says `none`, but the task changes code (a commit naming %s touches a " \
+                      "code file). Name the test that covers it, an existing one too, or set the " \
+                      "`change_kind` it is (refactor | infra | dependency | docs)" % tid
+            elif table_waived and _kind.problems(root, tid, kind, after):
+                why = "%s. Take the other files out of the task, or drop `change_kind` (a red test and " \
+                      "a review, as for any behaviour)" % "; ".join(_kind.problems(root, tid, kind, after))
+            elif not table_waived and changed(root, tid) and not fbranches(after) and not trivial:
                 why = "the task changes code (a commit naming %s touches a code file) but `## Tests` " \
                       "has no `### Failure branches` table: the test-writer's failure-branch bite " \
                       "comes before review (implement stage, step 2)" % tid

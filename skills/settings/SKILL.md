@@ -15,6 +15,7 @@ The pipeline — statuses, roles, gates, records, "two send-backs → ESCALATE",
 | Key | Values | Default (key absent) | Recommended | What it changes |
 |---|---|---|---|---|
 | `review.blocking` | `low` · `medium` · `high` | `low` | `medium` | From which severity a review finding returns the task. Below it, findings are follow-ups: lines in the task's own record; Medium or higher wait for the owner's decision in `/teamwright:sprint`. Critical and the categories `secret-leak`, `security`, `weakened-test`, `done-not-working`, `recurrence` block always. The review gate checks that the verdict matches the findings table |
+| `review.always` | list of `docs`, `dependency` | empty | empty | Kinds of change reviewed even where `change_kind` allows closing without a review (`docs/process/lifecycle.md`, Kinds of change). It only makes the process stricter |
 | `batch.max_tasks` | 1–5 | 1 | 3 | How many tasks one `/teamwright:flow` pass takes, one after another |
 | `batch.by_priority.P0`…`P3` | 1–5 | P0 1, P1 1, P2 3, P3 3 | P0 1, P1 2, P2 3, P3 3 | Cap for a pass that holds a task of that priority; the lowest cap in the pass wins. The router checks it (`tw-next.py --pass`) |
 | `batch.parallel` | 1–10 | 1 (off) | 1 | Tasks worked at the same time, each in its own worktree and session, when their seams do not overlap (`/teamwright:parallel`). Worth it when tasks are independent and each runs long; every extra session costs the owner's attention and the merges |

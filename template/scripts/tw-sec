@@ -64,34 +64,6 @@ def die(msg, rc=2):
     sys.exit(rc)
 
 
-def task_base(root, tid):
-    """The parent of the oldest commit whose subject names the task first (on a task branch:
-    among the branch's own commits); HEAD when the task has no commit yet."""
-    rng = []
-    head_branch = (git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip()
-    default = (git(root, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD") or "").strip()
-    if not default:
-        for b in ("origin/main", "origin/master", "main", "master"):
-            if git(root, "rev-parse", "--verify", "-q", b + "^{commit}") is not None:
-                default = b
-                break
-    if default and head_branch != default.split("/", 1)[-1]:
-        mb = (git(root, "merge-base", "HEAD", default) or "").strip()
-        if mb and mb != (git(root, "rev-parse", "HEAD") or "").strip():
-            rng = ["%s..HEAD" % mb]
-    log = git(root, "log", "--format=%H %s", *rng) or ""
-    oldest = None
-    for line in log.splitlines():
-        sha, _, subject = line.partition(" ")
-        ids = re.findall(r"(?<![A-Za-z0-9_-])([A-Z][A-Z0-9]*-[0-9]+)(?![A-Za-z0-9_])", subject)
-        if ids and ids[0] == tid:
-            oldest = sha
-    if not oldest:
-        return "HEAD"
-    parent = git(root, "rev-parse", "-q", "--verify", oldest + "^")
-    return parent.strip() if parent else None  # None: the task's commit is the root commit
-
-
 def changed_files(root, base):
     out = set()
     if base:
@@ -362,6 +334,7 @@ def main(argv):
     sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "hooks"))
     import _config
     import _deps
+    import _task
     try:
         cfg = _config.parse_yaml(open(os.path.join(root, ".teamwright", "config.yml"), encoding="utf-8").read())
     except OSError:
@@ -369,7 +342,7 @@ def main(argv):
     except ValueError as e:
         die("cannot read .teamwright/config.yml: %s" % e)
     if tid:
-        base = task_base(root, tid)
+        base = _task.task_base(root, tid)
     elif base and git(root, "rev-parse", "-q", "--verify", base + "^{commit}") is None:
         die("no such revision: %s" % base)
     base_for_rule = base or "HEAD"

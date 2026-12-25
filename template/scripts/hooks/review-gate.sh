@@ -80,7 +80,9 @@
 # HUMAN REVIEW. A person reviewing outside Claude Code writes the record with
 # `reviewer: human:<name>` and commits it; an agent cannot write that marker.
 # EXIT: `review: skipped:trivial` in the task record, on the owner's recorded answer "Skip
-# review" (owner-answer.sh).
+# review" (owner-answer.sh), or with a `change_kind` that may go without a review and matches
+# the changed files (_kind.py: documentation; a patch or minor dependency update with a green
+# gate and a clean audit). `change_kind: infra` is always reviewed.
 # OWNER-ONLY FIELDS (TM-15): an agent's Edit/Write that adds `review: skipped:trivial` or
 # `tail_code: ratified` needs the owner's last answer about that exit ("Skip review", "Push as
 # is"); a record that already carries the field can be edited.
@@ -549,13 +551,36 @@ rb, ra = task.parse(before or ""), task.parse(after)
 sb, sa = task.status(rb), task.status(ra)
 
 # ---- 11. owner-only exits: an agent writes the field only after the owner's answer -----------
+def no_review(rec, text):
+    """(open, why not, never): may this task close without a review? Its kind may allow it
+    (_kind.py: the files are checked, not the claim), else the owner's answer does; an
+    `infra` change is reviewed whoever says otherwise."""
+    try:
+        import _kind
+        kind = _kind.value(rec)
+        if kind == "infra":
+            return False, "`change_kind: infra` is always reviewed", True
+        why = _kind.waiver(root, tid, kind, text)
+    except Exception:
+        kind, why = "", "its kind of change could not be checked"
+    if why is None or io.owner_opened(root, tid, "review"):
+        return True, "", False
+    return False, ("`change_kind: %s` does not open it: %s." % (kind, why)) if kind else "", False
+
+
 for field in getattr(io, "OWNER_EXITS", {}):
+    if field == "review" and io.exit_taken(ra, field) and not io.exit_taken(rb, field):
+        opened, why_not, never = no_review(ra, after)
+        if opened:
+            continue
+        if never:
+            io.deny("REVIEW GATE: %s: %s; it goes to a %s." % (tid, why_not, REVIEWER), "review-gate")
     if io.exit_taken(ra, field) and not io.exit_taken(rb, field) and not io.owner_opened(root, tid, field):
         if io.gate_mode(data) == "warn" and sa != sb and (
                 sa == "NEEDS_REVIEW" or (sa == "IN_PROGRESS" and sb != "NEEDS_REVIEW")):
             record_dev(tid)   # gate-first: the edit goes on, and who developed is still a fact
         io.deny("REVIEW GATE: " + io.exit_ask(tid, field) + (
-            " Nobody to ask: send the task to review." if field == "review" else
+            " %s Nobody to ask: send the task to review." % why_not if field == "review" else
             " Nobody to ask: leave the code unpushed."), "review-gate")
 if sa == sb:
     sys.exit(0)
@@ -581,10 +606,12 @@ if sa == "NEEDS_REVIEW" or (sa == "IN_PROGRESS" and sb != "NEEDS_REVIEW"):
 if sa != "CODE_COMPLETE":
     sys.exit(0)
 if (ra.get("review") or "").replace(" ", "").startswith("skipped:trivial"):
-    if hasattr(io, "owner_opened") and not io.owner_opened(root, tid, "review"):
+    opened, why_not, never = no_review(ra, after)
+    if not opened:
         io.deny("REVIEW GATE: %s cannot become CODE_COMPLETE without a review: %s Otherwise remove the "
                 "line and spawn a fresh %s subagent for %s."
-                % (tid, io.exit_ask(tid, "review"), REVIEWER, tid), "review-gate")
+                % (tid, why_not + "." if never else (why_not + " " + io.exit_ask(tid, "review")).strip(),
+                   REVIEWER, tid), "review-gate")
     sys.exit(0)
 def record_time(rel):
     """When a record appeared: the commit that added it, else (not committed yet) the file's

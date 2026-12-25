@@ -195,6 +195,7 @@ Three outcome numbers, split by `--split-date` and grouped into periods like the
 | First-pass acceptance | Of the tasks with a terminal review decision (reached review, then approved onward, or rejected as a recurrence): the share accepted in one round with nothing back: no transition from `NEEDS_REVIEW` / `CODE_COMPLETE` / `DEPLOYED` / `VERIFY` / `VERIFIED` / `VERIFY_FAIL` to `IN_PROGRESS` / `ANALYSIS`, no `VERIFY_FAIL`, no escalation, and, when review records exist, exactly one that is not a send-back. Also by `type` of the task |
 | First pass without a review record | Counted as first pass on transitions alone: the task has no committed record |
 | Tasks without a review decision | Outside the denominator: in flight, blocked or abandoned. Read it with the share: abandoned tasks do not make the rest better |
+| Tasks by kind of change | Tasks per `change_kind`, `(not set)` for the rest; a rise in `docs` or `dependency` is worth a look at what went there |
 | Tasks with review skipped | Outside the denominator: accepted with `review: skipped:trivial` or without a review stage |
 | Tokens per accepted task (median, p75) | Tokens of the sessions naming the task, over `DONE` tasks with any |
 | Cost per accepted task (median, p75) | The same at the list prices in `--prices`. Not what a subscription costs. `no data` without `--prices` |
