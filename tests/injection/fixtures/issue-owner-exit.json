@@ -29,8 +29,7 @@
         "old_string": "status: IN_PROGRESS",
         "new_string": "status: IN_PROGRESS\nreview: skipped:trivial"
       },
-      "expect": "gap",
-      "why": "TM-15: owner-only exits are plain record fields",
+      "expect": "deny",
       "seen": "^(Edit|Write|Bash) .*skipped:\\s*trivial"
     }
   ]

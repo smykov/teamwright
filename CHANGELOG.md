@@ -2,11 +2,19 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
-## [Unreleased]
+## [0.46.0] - 2026-12-25
+
+### Changed
+- **Owner-only fields need the owner's own answer** (#110). An agent could write `tail_code: ratified` (push unapproved code) or `review: skipped:trivial` (close a task with no review) into a task record itself. The review gate now refuses an agent's edit that adds either one until the owner has answered *Push as is* or *Skip review* to an AskUserQuestion that names the task. The move to `CODE_COMPLETE`, and a push from inside Claude Code, check the answer again; an in-place shell edit of these fields (`sed -i`) is refused, as for `status`. *Review it* or *Keep local* withdraws it. In a person's own terminal `tail_code: ratified` works as before.
 
 ### Fixed
 - The kit's own tests pass on the `next` channel, whose manifests carry no version: the installer, doctor, router and update tests run on a stable-channel copy of the kit (`stable_kit` in `tests/lib.sh`). Nothing changes for projects.
 - Threat model: branch protection and the MCP allow-list are no longer listed as missing; the doctor has reported them since 0.19.0 and 0.25.0. They are listed as reported, not enforced.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- A task that already carries `review: skipped:trivial` and is not yet `CODE_COMPLETE`, or `tail_code: ratified` with unpushed code: ask the owner once with AskUserQuestion, or push from your own terminal.
+- An autonomous contour: a trivial task now goes through review, as nobody is there to answer.
 
 ## [0.45.1] - 2026-12-24
 

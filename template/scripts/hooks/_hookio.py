@@ -292,6 +292,43 @@ def owner_choice(root, tid):
     return last
 
 
+# Task fields that only the owner may set (TM-15): field -> (value, the answer that opens it,
+# the answer that withdraws it, the question).
+OWNER_EXITS = {
+    "tail_code": ("ratified", "Push as is", "Keep local", "may its code be pushed unapproved"),
+    "review": ("skipped:trivial", "Skip review", "Review it", "may it go without a review"),
+}
+
+
+def exit_taken(rec, field):
+    """The task record carries the owner-only value of `field`."""
+    value = str((rec or {}).get(field) or "")
+    if field == "tail_code":
+        return value.split()[:1] == ["ratified"]
+    return value.replace(" ", "").startswith("skipped:trivial")
+
+
+def owner_opened(root, tid, field):
+    """The owner's last answer about this exit of this task (owner-answer.sh) opens it. Answers
+    to other decisions about the task neither open nor withdraw it."""
+    _, yes, no, _ = OWNER_EXITS[field]
+    last = ""
+    for r in read_jsonl(os.path.join(root, ".teamwright", "sessions", "owner-answers.jsonl")):
+        if isinstance(r, dict) and tid in (r.get("tasks") or []):
+            m = re.match(r"^\W*(%s|%s)\b" % (yes, no), str(r.get("answer") or ""), re.I)
+            if m:
+                last = m.group(1).lower()
+    return last == yes.lower()
+
+
+def exit_ask(tid, field):
+    """What to do about a missing answer, for the gates' messages."""
+    value, yes, no, what = OWNER_EXITS[field]
+    return ("`%s: %s` is the owner's decision and this checkout has no answer \"%s\" from the owner as "
+            "the last one about it: the main session asks with AskUserQuestion, naming %s in the "
+            "question (%s?), options `%s`, `%s`." % (field, value, yes, tid, what, yes, no))
+
+
 def now():
     import datetime
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -554,8 +591,9 @@ def shell_writes_switch(cmd, _depth=0):
 
 _INPLACE = re.compile(r"^(-[a-zA-Z]*i|--in-place)")
 # What makes a shell rewrite of a task record a state change: the keys, or any of the values
-# they take - `perl -pi -e 's/red-tests/implement/'` names neither key.
-_STATE_WORDS = re.compile(r"status|stage|red-tests|implement|\b(TODO|ANALYSIS|IN_PROGRESS|NEEDS_REVIEW|"
+# they take - `perl -pi -e 's/red-tests/implement/'` names neither key. The owner-only fields
+# (OWNER_EXITS) count too: the review gate sees them only in an Edit/Write.
+_STATE_WORDS = re.compile(r"status|stage|red-tests|implement|tail_code|ratified|skipped|\breview:|\b(TODO|ANALYSIS|IN_PROGRESS|NEEDS_REVIEW|"
                           r"CODE_COMPLETE|DEPLOYED|VERIFIED|VERIFY_FAIL|DONE|BLOCKED|DEFERRED)\b")
 
 

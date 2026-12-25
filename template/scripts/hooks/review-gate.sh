@@ -79,7 +79,11 @@
 #
 # HUMAN REVIEW. A person reviewing outside Claude Code writes the record with
 # `reviewer: human:<name>` and commits it; an agent cannot write that marker.
-# EXIT: `review: skipped:trivial` in the task record (visible to humans later).
+# EXIT: `review: skipped:trivial` in the task record, on the owner's recorded answer "Skip
+# review" (owner-answer.sh).
+# OWNER-ONLY FIELDS (TM-15): an agent's Edit/Write that adds `review: skipped:trivial` or
+# `tail_code: ratified` needs the owner's last answer about that exit ("Skip review", "Push as
+# is"); a record that already carries the field can be edited.
 # SAFETY: fail-open on any internal error; silent on allow.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -543,6 +547,16 @@ if after is None:
     sys.exit(0)
 rb, ra = task.parse(before or ""), task.parse(after)
 sb, sa = task.status(rb), task.status(ra)
+
+# ---- 11. owner-only exits: an agent writes the field only after the owner's answer -----------
+for field in getattr(io, "OWNER_EXITS", {}):
+    if io.exit_taken(ra, field) and not io.exit_taken(rb, field) and not io.owner_opened(root, tid, field):
+        if io.gate_mode(data) == "warn" and sa != sb and (
+                sa == "NEEDS_REVIEW" or (sa == "IN_PROGRESS" and sb != "NEEDS_REVIEW")):
+            record_dev(tid)   # gate-first: the edit goes on, and who developed is still a fact
+        io.deny("REVIEW GATE: " + io.exit_ask(tid, field) + (
+            " Nobody to ask: send the task to review." if field == "review" else
+            " Nobody to ask: leave the code unpushed."), "review-gate")
 if sa == sb:
     sys.exit(0)
 
@@ -567,6 +581,10 @@ if sa == "NEEDS_REVIEW" or (sa == "IN_PROGRESS" and sb != "NEEDS_REVIEW"):
 if sa != "CODE_COMPLETE":
     sys.exit(0)
 if (ra.get("review") or "").replace(" ", "").startswith("skipped:trivial"):
+    if hasattr(io, "owner_opened") and not io.owner_opened(root, tid, "review"):
+        io.deny("REVIEW GATE: %s cannot become CODE_COMPLETE without a review: %s Otherwise remove the "
+                "line and spawn a fresh %s subagent for %s."
+                % (tid, io.exit_ask(tid, "review"), REVIEWER, tid), "review-gate")
     sys.exit(0)
 def record_time(rel):
     """When a record appeared: the commit that added it, else (not committed yet) the file's
@@ -603,7 +621,7 @@ rounds = task.review_rounds(root, tid)
 if not rounds:
     io.deny("REVIEW GATE: %s cannot become CODE_COMPLETE - no review record in "
             "docs/tasks/%s.reviews/. Spawn a fresh %s subagent for %s. Exit for trivial "
-            "changes: `review: skipped:trivial`." % (tid, tid, REVIEWER, tid), "review-gate")
+            "changes, on the owner's answer: `review: skipped:trivial`." % (tid, tid, REVIEWER, tid), "review-gate")
 n, rv = rounds[-1]
 computed = len(rounds)
 changes = changes_in_a_row([r for _, r in rounds])

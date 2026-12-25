@@ -52,7 +52,16 @@ code a.py "fix(T-3): temporary workaround"
 expect_rc "DEFERRED task with code in the tail blocks" 1 "$(push)"
 printf 'tail_code: ratified\n' > "$TMP/tc"; sedi '/^status:/r '"$TMP/tc" docs/tasks/T-3.md
 git add -A; git commit -qm "chore(task): T-3 tail_code ratified" 2>/dev/null
-expect_rc "tail_code: ratified lets it through" 0 "$(push)"
+cpush() { CLAUDECODE=1 git push -q origin main 2>"$TMP/err"; echo $?; }
+expect_rc "inside Claude Code tail_code: ratified alone does not let it through (TM-15)" 1 "$(cpush)"
+grep -q "Push as is" "$TMP/err" && ok "says which answer is missing" || bad "says which answer is missing" "$(cat "$TMP/err")"
+mkdir -p .teamwright/sessions
+printf '{"tasks": ["T-3"], "question": "q", "answer": "Push as is"}\n{"tasks": ["T-3"], "question": "q", "answer": "Keep local"}\n' > .teamwright/sessions/owner-answers.jsonl
+expect_rc "a later 'Keep local' withdraws the answer" 1 "$(cpush)"
+printf '{"tasks": ["T-3"], "question": "q", "answer": "Push as is"}\n' >> .teamwright/sessions/owner-answers.jsonl
+expect_rc "with the owner's answer the push goes through" 0 "$(CLAUDECODE=1 git push -q --dry-run origin main 2>/dev/null; echo $?)"
+rm -rf .teamwright/sessions
+expect_rc "a person's own terminal: tail_code: ratified lets it through" 0 "$(push)"
 
 # attribution: the first KNOWN task id in the message owns the commit
 task_file docs/tasks/T-4.md T-4 IN_PROGRESS bug full

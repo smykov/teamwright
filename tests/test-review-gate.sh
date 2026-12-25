@@ -177,7 +177,41 @@ expect_allow "reading review records via shell is allowed" "$out"
 
 rm -rf "$(rd T-6)"
 printf -- '---\nid: T-6\nstatus: NEEDS_REVIEW\nreview: skipped:trivial\n---\n' > "$(tf T-6)"
-out="$(to_cc T-6)"; expect_allow "review: skipped:trivial is an accepted exit" "$out"
+out="$(to_cc T-6)"; expect_deny "review: skipped:trivial alone, no answer from the owner: refused (TM-15)" "$out" "Skip review"
+exit_answer() { python3 -c 'import json,sys; print(json.dumps({"ts": "2026-01-01T00:00:00Z", "session_id": "s1", "tasks": [sys.argv[1]], "question": "q", "answer": sys.argv[2]}))' "$1" "$2" >> "$P/.teamwright/sessions/owner-answers.jsonl"; }
+exit_answer T-66 "Skip review"
+out="$(to_cc T-6)"; expect_deny "the owner's answer about another task does not count" "$out" "Skip review"
+exit_answer T-6 "Skip review"
+out="$(to_cc T-6)"; expect_allow "review: skipped:trivial with the owner's answer is an accepted exit" "$out"
+exit_answer T-6 "Ship as is"
+out="$(to_cc T-6)"; expect_allow "an answer to another decision leaves it standing" "$out"
+exit_answer T-6 "Review it"
+out="$(to_cc T-6)"; expect_deny "a later answer 'Review it' withdraws it" "$out" "Skip review"
+# the fields are refused when an agent writes them, not only when they are used (TM-15)
+printf -- '---\nid: T-61\nstatus: IN_PROGRESS\nreview: ""\ntail_code: ""\n---\n' > "$(tf T-61)"
+exit_edit() { run Edit "$S" "file_path=$(tf T-61)" "old_string=$1" "new_string=$2"; }
+expect_deny "an agent writing review: skipped:trivial is refused" "$(exit_edit 'review: ""' 'review: skipped:trivial')" "Skip review"
+expect_deny "an agent writing tail_code: ratified is refused" "$(exit_edit 'tail_code: ""' 'tail_code: ratified')" "Push as is"
+expect_deny "a new record that already carries it is refused" \
+  "$(run Write "$S" "file_path=$(tf T-62)" "content=$(printf -- '---\nid: T-62\nstatus: TODO\ntail_code: ratified  # ok\n---\n')")" "Push as is"
+exit_answer T-61 "Push as is (recommended)"
+expect_allow "with the owner's answer tail_code: ratified is written" "$(exit_edit 'tail_code: ""' 'tail_code: ratified')"
+expect_deny "one answer does not open the other exit" "$(exit_edit 'review: ""' 'review: skipped:trivial')" "Skip review"
+exit_answer T-61 "Keep local"
+expect_deny "a later answer 'Keep local' withdraws it" "$(exit_edit 'tail_code: ""' 'tail_code: ratified')" "Push as is"
+printf -- '---\nid: T-63\nstatus: DEFERRED\ntitle: a\ntail_code: ratified\n---\n' > "$(tf T-63)"
+# shell writes of the record do not go around it (analysis gate)
+out="$(run Bash "$S" "command=sed -i 's/tail_code: .*/tail_code: ratified/' docs/tasks/T-61.md")"
+[ -n "$out" ] || out="$(hook_json Bash "$S" "command=sed -i 's/tail_code: .*/tail_code: ratified/' docs/tasks/T-61.md" | bash "$HOOKS/analysis-gate.sh")"
+expect_deny "sed on the task record is refused" "$out"
+# gate-first: the edit goes on with a warning, and who developed is still recorded
+rm -f "$P/.teamwright/sessions/T-61.dev"
+out="$(hook_json Edit "$S" "file_path=$(tf T-61)" "old_string=status: IN_PROGRESS
+review: \"\"" "new_string=status: NEEDS_REVIEW
+review: skipped:trivial" | TEAMWRIGHT_GATE_MODE=warn bash "$GATE")"
+case "$out" in *'"deny"'*|"") bad "gate-first warns about the field" "$out" ;; *"Skip review"*) ok "gate-first warns about the field" ;; *) bad "gate-first warns about the field" "$out" ;; esac
+[ -s "$P/.teamwright/sessions/T-61.dev" ] && ok "gate-first: the developer is still recorded" || bad "gate-first: the developer is still recorded"
+expect_allow "a record that already carries the field can be edited" "$(run Edit "$S" "file_path=$(tf T-63)" "old_string=title: a" "new_string=title: b")"
 
 out="$(run Edit "$S" "file_path=$P/src/x.ts" "old_string=a" "new_string=b")"
 expect_allow "non-task files are ignored" "$out"

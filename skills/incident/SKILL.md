@@ -35,7 +35,7 @@ Name the last deploys and the commits in them (`git log`), then offer the owner 
 3. `git revert` of the change that caused it;
 4. a minimal patch, only when none of the above works.
 
-**Every action on the running system is the owner's**: give the exact command and wait. The checks around a push stay as they are; the owner can accept unreviewed code with `tail_code: ratified`, which stays in the record.
+**Every action on the running system is the owner's**: give the exact command and wait. The checks around a push stay as they are; the owner can accept unreviewed code with `tail_code: ratified`, which stays in the record. Ask it with AskUserQuestion, naming the task, options `Push as is` and `Keep local` (labels in English): the gates refuse the field without that answer.
 
 For 3 and 4 move the task to `IN_PROGRESS` with `stage: implement`. An incident with `detected_at`, priority `P0` or `P1` and an empty `restored_at` may enter it and edit code without an analysis. That ends when `restored_at` is set. Keep the change as small as the restoration needs.
 
