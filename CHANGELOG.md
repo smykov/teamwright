@@ -2,6 +2,11 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [Unreleased]
+
+### Fixed
+- The kit's own tests pass on the `next` channel, whose manifests carry no version: the installer, doctor, router and update tests run on a stable-channel copy of the kit (`stable_kit` in `tests/lib.sh`). Nothing changes for projects.
+
 ## [0.45.1] - 2026-12-24
 
 ### Added

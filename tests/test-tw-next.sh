@@ -3,6 +3,7 @@
 # per branch of the decision order; the answer must be deterministic.
 . "$(dirname "$0")/lib.sh"
 echo "tw-next"
+stable_kit "$TMP/stable-kit"; KIT="$TMP/stable-kit"
 NEXT="$KIT/scripts/tw-next.py"
 
 mk() {  # mk ID STATUS [key: value lines...]

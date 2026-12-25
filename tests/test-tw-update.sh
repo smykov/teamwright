@@ -3,6 +3,7 @@
 # Claude Code installed for this project, and runs plan (or apply) from that copy.
 . "$(dirname "$0")/lib.sh"
 echo "tw-install update"
+stable_kit "$TMP/stable-kit"; KIT="$TMP/stable-kit"
 I="$KIT/scripts/tw-install.py"
 p="$TMP/proj"; mkdir -p "$p/.teamwright" "$p/.claude"; cd "$p" || exit 1
 git init -q -b main .

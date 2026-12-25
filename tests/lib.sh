@@ -19,6 +19,26 @@ sedi() { local expr="$1" f="$2"; sed "$expr" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ok()   { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad()  { FAIL=$((FAIL + 1)); echo "  FAIL $1${2:+ -- $2}"; }
 
+# stable_kit DIR: copy the kit to DIR as a stable-channel one, whatever branch runs the tests.
+# On `next` the manifests carry the marketplace teamwright-next and no version, so a test that
+# compares versions or names the plugin teamwright@teamwright needs this copy. A missing
+# version is the newest one in CHANGELOG.md.
+stable_kit() {
+  mkdir -p "$1"
+  cp -R "$KIT/template" "$KIT/docs" "$KIT/scripts" "$KIT/skills" "$KIT/providers" "$KIT/.claude-plugin" "$KIT/CHANGELOG.md" "$1/"
+  python3 - "$1" <<'PY'
+import json, re, sys
+k = sys.argv[1]
+newest = re.search(r"(?m)^## \[(\d+\.\d+\.\d+)\]", open(k + "/CHANGELOG.md", encoding="utf-8").read()).group(1)
+p = k + "/.claude-plugin/plugin.json"; d = json.load(open(p, encoding="utf-8")); v = d.setdefault("version", newest)
+json.dump(d, open(p, "w", encoding="utf-8"))
+p = k + "/.claude-plugin/marketplace.json"; d = json.load(open(p, encoding="utf-8")); d["name"] = "teamwright"
+for e in d["plugins"]:
+    e["version"] = v
+json.dump(d, open(p, "w", encoding="utf-8"))
+PY
+}
+
 # hook_json TOOL SESSION key=value... -> hook JSON on stdout (PreToolUse by default).
 # key=value goes into tool_input; @key=value goes to the top level, e.g.
 # @agent_id=a1 @agent_type=code-reviewer @hook_event_name=PostToolUse.
