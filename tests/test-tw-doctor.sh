@@ -3,6 +3,7 @@
 # autonomous contour, with a class and the fix; GitHub through gh; read-only.
 . "$(dirname "$0")/lib.sh"
 echo "tw-doctor"
+stable_kit "$TMP/stable-kit"; KIT="$TMP/stable-kit"
 D="$KIT/scripts/tw-doctor.py"
 st() {  # st ID [ARGS...] -> the state of check ID ("" when absent)
   local id="$1"; shift
