@@ -123,18 +123,19 @@ expect_rc "dropped with no such decision" "['dropped-no-decision']" "$(kinds T-8
 expect_rc "an FR named only by a dropped task is not covered" "['stage-empty']" "$(stage 0)"
 check() { python3 "$G" --project . --check - --json; }
 row() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
-P1() { printf '[{"id": "T-1", "action": "done", "reason": "r", "evidence": [%s]}]' "$1"; }
+# P1 [ITEM REF]... : T-1 proposed as done (arguments, not JSON in "$(...)": bash 3.2 mangles nested quotes)
+P1() { python3 -c 'import json,sys; a=sys.argv[1:]; print(json.dumps([{"id": "T-1", "action": "done", "reason": "r", "evidence": [{"item": int(n), "ref": r} for n, r in zip(a[::2], a[1::2])]}]))' "$@"; }
 expect_rc "done with evidence for every item: accepted, a second check is owed" "[('done', True)] []" \
-  "$(P1 "{\"item\": 1, \"ref\": \"$HEAD\"}, {\"item\": 2, \"ref\": \"app/a.py:2\"}, {\"item\": 3, \"ref\": \"T-9\"}" | check | row "[(p['action'], p['second_check']) for p in d['proposals']], d['refused']")"
+  "$(P1 1 "$HEAD" 2 "app/a.py:2" 3 "T-9" | check | row "[(p['action'], p['second_check']) for p in d['proposals']], d['refused']")"
 expect_rc "done with an item unproven: narrow, naming it" "[('narrow', [3])]" \
-  "$(P1 "{\"item\": 1, \"ref\": \"$HEAD\"}, {\"item\": 2, \"ref\": \"app/a.py:2\"}" | check | row "[(p['action'], p['items_left']) for p in d['proposals']]")"
+  "$(P1 1 "$HEAD" 2 "app/a.py:2" | check | row "[(p['action'], p['items_left']) for p in d['proposals']]")"
 expect_rc "done with no Acceptance to prove: a question for the owner" "['ask']" \
   "$(printf '[{"id": "T-5", "action": "done", "reason": "r", "evidence": [{"ref": "%s"}]}]' "$HEAD" | check | row "[p['action'] for p in d['proposals']]")"
 for ref in deadbeef1 app/none.py:1 app/a.py:99 T-404 ../outside; do
-  expect_rc "evidence that does not exist ($ref): refused" "0 1" "$(P1 "{\"item\": 1, \"ref\": \"$ref\"}" | check | row "len(d['proposals']), len(d['refused'])")"
+  expect_rc "evidence that does not exist ($ref): refused" "0 1" "$(P1 1 "$ref" | check | row "len(d['proposals']), len(d['refused'])")"
 done
 expect_rc "a commit that is not in this branch: refused" "1" \
-  "$(P1 "{\"item\": 1, \"ref\": \"$(git commit-tree "HEAD^{tree}" -m side)\"}" | check | row "len(d['refused'])")"
+  "$(P1 1 "$(git commit-tree "HEAD^{tree}" -m side)" | check | row "len(d['refused'])")"
 expect_rc "a duplicate loop: both refused" "[] ['T-1', 'T-2']" \
   "$(echo '[{"id": "T-1", "action": "duplicate", "target": "T-2", "reason": "r"}, {"id": "T-2", "action": "duplicate", "target": "T-1", "reason": "r"}]' | check | row "d['proposals'], [x['id'] for x in d['refused']]")"
 expect_rc "a loop through a record's absorbed_by: refused" "1" \
