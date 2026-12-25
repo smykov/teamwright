@@ -189,6 +189,8 @@ The router, `tw-next.py`, lives in the plugin, not in the project: `/teamwright:
 
 **Before the first release** (`process.release.prep`, on with `profile: fast`): a ready task is analysed as usual, but red tests and implementation wait until every item of `docs/day0.md` is done or `n/a` with a reason — the router answers `decide` (release-prep) in their place. The tag `release/first` on the commit that went out ends this, and the deadline count of `process.release.deadline_days`.
 
+A task for the autonomous contour needs more: a readiness check that says it can be finished without a question (`plugin.md`, tw-ready.py), and an answer in every `## Handoff` entry (`handoff.md`).
+
 ## 5. Commit convention
 
 - Status change: `chore(task): T-042 NEEDS_REVIEW→CODE_COMPLETE` — one transition per line in the subject or body. Metrics parse this (`metrics.md`); keep the exact form.

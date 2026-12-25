@@ -200,6 +200,8 @@ def load_config(path):
             if cg is not None and not (isinstance(cg, str) and cg.strip() and "/" not in cg.strip()):
                 errors.append("areas[%s].ci_gate must name the CI workflow file that runs this area's full "
                               "gate (e.g. ci.yml): a green run of it at HEAD stands in for scripts/tw-gate" % n)
+            if a.get("gate_cold") is not None and str(a["gate_cold"]).strip().lower() not in ("true", "false", "yes", "no"):
+                errors.append("areas[%s].gate_cold must be true or false" % n)
             ts = a.get("test_select_command")
             if ts is not None:
                 if not (isinstance(ts, str) and "{tests}" in ts):

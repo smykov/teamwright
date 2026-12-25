@@ -20,6 +20,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-blockers.py" --json
 - `installed: false` → suggest `/teamwright:adopt` or `/teamwright:init` and stop.
 - `items` — already ordered by impact (highest priority they unblock, then how many tasks). Each: `kind` (question, escalated, acceptance, blocked, held, tree), `id`, `cls` (credentials, infrastructure, external, device, decision, other), `need`, `tasks` (held directly), `unblocks` (those plus everything depending on them), `top_priority`, `evidence` (records to read), and for a question `options`, `asked`, `mentioned_by`, `in_table`.
 - `kind` is also `stopped`, `failed`, `stalled` or `merge`: the autonomous queue on GitHub — an Issue's chain stopped for the owner, a stage failed, a chain died with no run alive, a pull request from `task/T-NNN` waits. `github.checked: false` with `applicable: true` → say "GitHub not checked" and the reason: never report the queue as clear.
+- `handoff` on an item: a stage stopped and left the question, the options and what it knows in the record's `## Handoff`; read that entry, not the code again. `not-ready`: the Issue has the label, but the record is not enough to finish the task, so no stage starts: `/teamwright:sprint` §2b prepares it.
 - `stale` — `blocked_on` names a question that is already answered: the task waits for nothing but a field edit.
 - `stuck_tasks` of `open_tasks`, `by_class`, `paused`.
 
@@ -47,6 +48,7 @@ For each:
    - `docs/open-questions.md` — the row's Status: `answered → decisions.md #N` or `dropped (why)`.
    - Every task whose `blocked_on` now names only resolved questions → `blocked_on: ""`; free-text `blocked_on` the answer settles → `""`.
    - A `BLOCKED` task the answer settles → `BLOCKED → TODO` (lifecycle: "decision made"); it keeps its analysis. A task the answer changes (scope, acceptance) — update its `Acceptance` / `Context` in the same edit, and say what changed.
+   - `handoff` → the owner's answer in one line after `Answer:` of the last `## Handoff` entry, and in `Acceptance` / `Context` when it changes them; the router then offers the task again and the next session starts from that entry.
    - `escalated` → the owner's decision goes into `docs/decisions.md`; then the task follows it: `BLOCKED → TODO` with the decision in its `Context`, or `DEFERRED` / a new task when the owner says so. The review records stay as they are. A record with `**Owner choice**` offers three answers; ask them as written, the recommended first:
      - *fix* — `BLOCKED → IN_PROGRESS` at `stage: implement`, the record's blocking findings as the brief; the decision starts a new count of send-backs.
      - *cut scope* — the owner names the Acceptance line(s) that leave the task; each becomes a new task or a follow-up line marked `[post-release]`; the task's Acceptance is narrowed in the same commit, then `BLOCKED → NEEDS_REVIEW` (or `IN_PROGRESS` at `stage: implement` when the rest still needs work).

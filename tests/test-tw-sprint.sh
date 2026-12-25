@@ -19,6 +19,7 @@ mk T-6 DONE "" "" "" "works"
 mk T-7 TODO "" "" "" "checked on a real device"
 mk T-8 TODO "" "" "" "queued already"
 mk T-9 TODO "" "" "app/c.py" "has an Issue without the label"
+ready T-1 T-9
 mkdir -p docs/tasks/T-6.follow-ups
 printf -- '- [ ] T-6 r1#1 Medium docs-drift: stale text (a.md)\n- [ ] T-6 r1#2 Medium naming: linked (b.py) -> T-1\n- [ ] T-6 r1#3 Low style: nit (c.py)\n- [x] T-6 r1#4 Low style: fixed (d.py)\n- [ ] T-6 v1 mutant 03-log: changed a log\n' > docs/tasks/T-6.follow-ups/r1.md
 printf '| ID | Q | Status |\n|---|---|---|\n| OQ-01 | q | open |\n' > docs/open-questions.md

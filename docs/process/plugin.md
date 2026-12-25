@@ -243,6 +243,25 @@ checks that evidence exists, not that it proves the point: that is the second ag
 owner's part. What the owner turned down is kept in `docs/tasks/_groom-dismissed.jsonl` with a
 fingerprint of the record and its seam, and is not proposed again until either changes.
 
+## tw-ready.py: may the contour take this task
+
+`python3 scripts/tw-ready.py check [ID ...]` says what each task still lacks to be finished with
+nobody to ask: a filled Acceptance with a `Failure branch:` line, `surface`, no unanswered OQ-NN, a
+readiness check of this version of the record. `record ID --questions FILE` writes that check,
+`docs/tasks/<ID>.ready.json`, after the dry run of `/teamwright:sprint`: each question needs an
+answer and a place in the record where a stage reads it. `--approved` (with
+`process.stages.analyze.where: local`) and `--anyway` need the owner's own recorded answer; at a
+terminal outside Claude Code the person is the owner. Agents cannot write the file (state guard).
+
+The hash covers the title, type, kind, dependencies, surface, Context, Acceptance, Rollback and
+Autonomy (without Assumptions), not the status or what the stages write. An approval also covers the
+`analysis` block and the files its evidence and seam name.
+
+`tw-sprint.py issues --start` and the router's `headless` both ask it. The router asks before the
+first stage of a chain only: a task past analysis goes on, so with `where: any` a label set by hand
+on a task that was analysed in a session is not checked. Inside a job (`CI`, `GITHUB_ACTIONS`,
+`GITLAB_CI` or `TEAMWRIGHT_HEADLESS`) the stage command refuses such a task too.
+
 ## tw-doctor.py: what is still missing
 
 `python3 scripts/tw-doctor.py [--project PATH] [--json] [--scope repo|contour|runner ...] [--since X.Y.Z]`

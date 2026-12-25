@@ -81,4 +81,30 @@ expect_rc "--fresh: the gate runs, GitHub is not asked" "$((before + 1)) 0" "$(r
 # inside Claude Code only the gh on PATH counts: here one that is not logged in, while TW_GH says green
 mkdir -p "$TMP/pathgh"; printf '#!/bin/sh\necho "path gh: not logged in" >&2; exit 1\n' > "$TMP/pathgh/gh"; chmod +x "$TMP/pathgh/gh"
 CLAUDECODE=1 PATH="$TMP/pathgh:$PATH" refused "inside Claude Code TW_GH is not honoured" "path gh: not logged in"
+
+# ---- a result does not cross jobs (#111) ----
+unset FAKE_RUNS
+keep() { bash scripts/tw-gate plain 2>&1; }   # keeps .teamwright/logs, as a cache or a kept workspace does
+rm -rf .teamwright/logs/gate; n0="$(runs plain)"
+GITHUB_RUN_ID=1 GITHUB_JOB=stage keep >/dev/null
+out="$(GITHUB_RUN_ID=1 GITHUB_JOB=stage keep)"
+expect_rc "the same job reuses its own PASS" "$((n0 + 1)) 1" "$(runs plain) $(printf '%s' "$out" | grep -c '^PASS (cached')"
+out="$(GITHUB_RUN_ID=2 GITHUB_JOB=stage keep)"
+expect_rc "a PASS another job left is not used: the gate runs" "$((n0 + 2)) 1" "$(runs plain) $(printf '%s' "$out" | grep -c 'comes from another job')"
+rm -rf .teamwright/logs/gate; keep >/dev/null; n1="$(runs plain)"
+GITHUB_RUN_ID=3 keep >/dev/null; expect_rc "nor one written outside CI" "$((n1 + 1))" "$(runs plain)"
+rm -rf .teamwright/logs/gate; keep >/dev/null; n2="$(runs plain)"; keep >/dev/null
+expect_rc "outside CI nothing changes" "$n2" "$(runs plain)"
+
+# ---- gate_cold: no build cache of an earlier job ----
+cat >> .teamwright/config.yml <<YML
+  - name: cold
+    source_dirs: [app]
+    gate_cold: true
+    gate_command: "echo \"root=\${TW_CACHE_ROOT:-none}\" >> $TMP/cold.txt"
+YML
+TW_CACHE_ROOT="$TMP/warm" GITHUB_RUN_ID=4 bash scripts/tw-gate cold >/dev/null 2>&1
+grep -q '^root=.*tw-cold\.' "$TMP/cold.txt" && ok "gate_cold in CI: an empty cache root" || bad "gate_cold in CI" "$(cat "$TMP/cold.txt")"
+: > "$TMP/cold.txt"; TW_CACHE_ROOT="$TMP/warm" bash scripts/tw-gate cold --fresh >/dev/null 2>&1
+expect_rc "gate_cold outside CI keeps the cache" "root=$TMP/warm" "$(cat "$TMP/cold.txt")"
 finish

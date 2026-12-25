@@ -171,6 +171,7 @@ PY
 expect_rc "the sketch: the kit, the hooks step and allowed_bots are there" "ok ok ok" \
   "$(st workflow-kit) $(st workflow-hooks) $(st workflow-allowed-bots)"
 expect_rc "the sketch alone dispatches no CI on the chain's branch" "missing" "$(st workflow-ci-dispatch)"
+expect_rc "a workspace kept between jobs carries a build cache" "warn" "$(st build-cache)"
 sedi 's/^          gh workflow run teamwright-stage.yml$/          gh workflow run teamwright-stage.yml; gh workflow run ci.yml --ref "task\/T-1"/' .github/workflows/teamwright-stage.yml
 expect_rc "a CI dispatch on the task branch" "ok" "$(st workflow-ci-dispatch)"
 W=.github/workflows/teamwright-stage.yml; cp "$W" "$TMP/wf.yml"

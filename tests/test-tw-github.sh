@@ -11,6 +11,7 @@ for id in T-1 T-2 T-3 T-4 T-5 T-6 T-7 T-11 T-12 T-13; do
   printf -- '---\nid: %s\ntitle: task %s\ntype: feature\nstatus: TODO\npriority: P2\ndeploys: false\nsurface: none\ndepends_on: []\n---\nbody\n' "$id" "$id" > "docs/tasks/$id.md"
 done
 printf -- '---\nid: T-14\ntitle: finished\ntype: feature\nstatus: DONE\npriority: P2\ndeploys: false\nsurface: none\ndepends_on: []\n---\nbody\n' > docs/tasks/T-14.md
+ready T-1 T-11 T-12
 git add -A; git -c user.name=t -c user.email=t@t commit -qm init
 cat > "$TMP/bin/gh" <<'SH'
 #!/usr/bin/env bash

@@ -210,6 +210,8 @@ Three outcome numbers, split by `--split-date` and grouped into periods like the
 
 **`escaped_from: <ID>`** is an optional field of a bug's task record, naming the task the defect came from. A person or an agent fills it in and no gate reads it or requires it. It is a committed record but also a judgement, so it undercounts: it is a lower bound on escapes, not their number. A field no record uses prints `no data`, never 0. The window is fixed so that old tasks do not get more time: a link before the origin's `DONE`, after the window, to an unknown task or to one not `DONE` does not count, and the report names how many there were. Time is observed up to the last commit, so the number is reproducible and a quiet repository is not credited with days nobody looked. The bug's date is when its record first appears in git, a stand-in for when the defect was found.
 
+**Stops for a person** counts the `## Handoff` entries of the task records by cause, next to the number of tasks that had a readiness check (`<ID>.ready.json`). A cause that repeats is a question the check before the queue should have asked. A stop that left no entry is not counted, and neither are the tokens the next session spends.
+
 ## 5. Weekly snapshot: `tw-metrics`
 
 `scripts/metrics/tw-metrics` (behind `/teamwright:metrics`) puts the numbers above on one

@@ -102,6 +102,10 @@ tail_code: ""
 - [ ] Failure branch: <input that reproduces the defect / edge case> → <expected>, verified by <data / log>
 - [ ] Test that fails without the change: `<test name>`
 
+## Autonomy
+
+<What the stages may decide here themselves, or must not, beyond docs/process/handoff.md.>
+
 ## Tests
 
 <test-writer: guarantee → test; bite check — each deliberately wrong implementation and the test that caught it.

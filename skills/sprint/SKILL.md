@@ -2,7 +2,7 @@
 name: sprint
 description: Form a sprint for the autonomous contour — which tasks can go into the GitHub queue, which cannot and why, what would stop a chain, what must come first — and, after the owner's "yes", open their Issues and start the queue. Use when the owner asks to pick tasks for the autonomous queue, form a sprint, groom the backlog by user value, or choose candidates for a run.
 argument-hint: "[N tasks] [goal, e.g. user value | measure | clear work] [T-NNN ...]"
-allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-sprint.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-groom.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-install.py" doctor *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-next.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-blockers.py" *) Bash(git status *) Bash(git log *) Bash(git add *) Bash(git commit *) Read Grep Write Edit
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-sprint.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-ready.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-groom.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-install.py" doctor *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-next.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-blockers.py" *) Bash(git status *) Bash(git log *) Bash(git add *) Bash(git commit *) Read Grep Write Edit
 ---
 
 # /teamwright:sprint — what goes into the autonomous queue
@@ -16,7 +16,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-sprint.py" --json
 ```
 
 - `current_sprint` — `active`, the open labelled Issues with their `state` and `note`, the open pull requests from task branches.
-- `candidates` — open tasks the queue can take: status, `stage`, priority, `surface`, `waits_for` (open `depends_on`), `overlaps`, `areas`, `acceptance_items`, `risks`, `value` (`kind` feature / invisible / owner, `group`, `reason`), `groom` (backlog facts on the record).
+- `candidates` — open tasks the queue can take: status, `stage`, priority, `surface`, `waits_for` (open `depends_on`), `overlaps`, `areas`, `acceptance_items`, `risks`, `value` (`kind` feature / invisible / owner, `group`, `reason`), `groom` (backlog facts on the record), `not_ready` (what a chain would stop on; empty = ready).
 - `value_groups` — candidates by group, features first; `accelerators`: invisible tasks other tasks wait on.
 - `plan_stages` — stages of `docs/plan.md` with a finding: no task, a release stage with no task, FR-NN with no task, a plan status that says "not started" while tasks are DONE.
 - `excluded` — with the `reason`: already in the queue, `BLOCKED`, unanswered `blocked_on`.
@@ -82,6 +82,18 @@ Rules for any set:
 3. Tasks that overlap run one after another, each waits for the other's merge. That costs time, not correctness.
 4. `CODE_COMPLETE` candidates need only verify: cheap, but say what they prove.
 
+## 2b. Ready to finish without questions
+
+Nobody answers inside a chain: a question there stops it, and the next session pays for the context again. So every chosen task that `not_ready` names is prepared now, all of them before the owner is asked anything.
+
+1. **Local analysis** (`settings.stages.analyze.where: local`): a task whose analysis is not done or not approved goes out of this list to `/teamwright:analyze T-NNN` with the owner first.
+2. **Dry run** — for each task except `change_kind: docs` and `dependency`, a fresh read-only agent (no edits, no commits; in parallel) gets the record, what it links and the code. The brief: "Walk through analyze, red-tests, implement, review and verify of this task as if you had to finish it with nobody to ask. List every question you would have to ask, every access, device, account or key you would need, every behaviour the record leaves open, and every reason a reviewer could escalate. For each: the stage, the question in one line, the answer you would recommend, and what it costs if that is wrong. Leave out what `docs/process/handoff.md` lets you decide yourself. Nothing to ask is a valid result; say what you checked." Drop a question the record or a decision already answers.
+3. **Ask once for the whole sprint** — the script's gaps and the dry runs' questions together, grouped by task, the recommended answer first (AskUserQuestion, up to four questions a call). An access only the owner can give is an action for them, not a question; without it the task goes out of the list.
+4. **Write the answers where a stage reads them**: `Acceptance`, `Context`, `## Autonomy`, `surface`; a product decision as a row of `docs/decisions.md` (and the OQ-NN it settles). An answer that makes the task larger than one chain → split it, or take it out.
+5. **Record the check**: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-ready.py" record T-NNN --questions <file>` (the format is in its `--help`; `{"questions": []}` when nothing was open; no `--questions` for docs and dependency). It refuses an unanswered question and an answer that is only in the chat. Commit the record and `docs/tasks/T-NNN.ready.json` together.
+
+The owner wants a task in although it is not ready → AskUserQuestion naming the task id, options `Prepare it first` (recommended) and `Start anyway`; then `tw-ready.py record T-NNN --anyway`. Never offer it to save time.
+
 ## 3. Show
 
 A table: order, task, type, area, surface, status, overlaps, waits for, why it is here, what could stop it. Then the near misses with the reason, and `excluded` in one line each.
@@ -103,11 +115,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-sprint.py" issues <ID> [<ID> ...]     
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-sprint.py" issues <ID> [<ID> ...] --start    # Issues and label: the queue starts
 ```
 
+`--start` labels nothing while one task of the list is not ready, its check is not committed, or it waits for a task that is neither queued nor ahead of it. Fix what it names; do not go round it.
+
 Labels go on in the order shown; the queue takes as many at once as it has places, the rest wait. Report each Issue, then point to `/teamwright:progress` for the run and `/teamwright:blockers` for what waits for the owner.
 
 ## Rules
 
 - Never pass `--add-to-current` on your own judgement.
 - Never label a task the owner did not approve, and never widen the list after the "yes".
-- Do not edit existing task records here: a task that needs an answer goes to `/teamwright:blockers`. Written here, each on the owner's "yes": a new task from a follow-up (§1b) or for an empty plan stage (§1c), and the sprint file with its decision row (§2a).
+- Existing task records are edited here only to write the owner's answers of §2b; a `BLOCKED` task goes to `/teamwright:blockers`. Also written here, each on the owner's "yes": a new task from a follow-up (§1b) or for an empty plan stage (§1c), and the sprint file with its decision row (§2a).
 - No GitHub remote or no contour workflow in the project (doctor: `contour-workflow` missing) → do §1b, say that this command is for the autonomous queue, and offer `/teamwright:flow` or `/teamwright:parallel`.

@@ -2,6 +2,25 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.49.0] - 2026-12-25
+
+### Added
+- **A task enters the autonomous contour only when it can be finished without questions** (#117). `scripts/tw-ready.py` checks the record (Acceptance, a failure branch, `surface`, unanswered OQ-NN), and a fresh agent walks through the five stages and lists what it would have to ask; the owner answers for the whole sprint at once, and the answers go into the records. The result is `docs/tasks/<ID>.ready.json`, committed with the task; a changed record needs a new one. `docs` and `dependency` tasks need the script's facts only. The owner can start a task anyway, on their recorded answer.
+- The router asks the same before the first stage of a chain, so a label set by hand starts nothing on a task that is not ready; `/teamwright:blockers` shows why.
+- **`process.stages.analyze.where: local`**: analysis only with a person. The contour starts at red-tests, on an analysis the owner approved; a changed analysis, or a changed file it cites, needs a new approval. Off by default.
+- **`## Handoff`**: a stage that has to stop leaves the question, what is established and the next step. The router does not offer the task until the entry has an answer, and the next session starts from it. Small reversible choices inside the seam are made and written under `## Autonomy` › `### Assumptions`; the reviewer checks them.
+- `/teamwright:metrics` counts stops for a person by cause.
+- `areas[].gate_cold: true` (#111): in CI the area's gate starts with an empty build cache. The doctor's `build-cache` check names a build cache kept between jobs.
+
+### Changed
+- **In CI a gate result counts only in the job that produced it** (#111): `tw-gate` runs again instead of using a PASS another job left in the cache or the workspace, and says so. `ci_gate` stays the way to avoid the second run.
+- The workflow example keeps only the journal between jobs, not the gate results.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- An autonomous chain takes no `TODO` task without a readiness check: run `/teamwright:sprint` for the tasks in the queue. Chains past analysis go on.
+- In the stage workflow, cache `.teamwright/logs/*.jsonl` instead of `.teamwright/logs`.
+
 ## [0.48.0] - 2026-12-25
 
 ### Added

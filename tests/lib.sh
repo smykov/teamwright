@@ -13,7 +13,8 @@ export CLAUDE_CONFIG_DIR="$TMP/claude-config"   # never the developer's plugin r
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 unset TEAMWRIGHT_TASK PATCH_GUARD TEAMWRIGHT_ALLOW_PUSH TEAMWRIGHT_PAUSE_FILE TEAMWRIGHT_LOG_DIR \
   TEAMWRIGHT_REVIEWER_AGENT TEAMWRIGHT_PUSH_STATUSES TEAMWRIGHT_DOC_PATHS_RE TEAMWRIGHT_WIP_REFS_RE TEAMWRIGHT_CLAUDE_MD_MAX_KB CLAUDE_PROJECT_DIR \
-  TEAMWRIGHT_GATE_MODE TEAMWRIGHT_OWNER CLAUDECODE
+  TEAMWRIGHT_GATE_MODE TEAMWRIGHT_OWNER CLAUDECODE \
+  TEAMWRIGHT_HEADLESS CI GITHUB_ACTIONS GITHUB_RUN_ID GITHUB_RUN_ATTEMPT GITHUB_JOB GITLAB_CI CI_JOB_ID
 
 sedi() { local expr="$1" f="$2"; sed "$expr" "$f" > "$f.tmp" && mv "$f.tmp" "$f"; }  # portable sed -i
 ok()   { PASS=$((PASS + 1)); echo "  ok   $1"; }
@@ -38,6 +39,10 @@ for e in d["plugins"]:
 json.dump(d, open(p, "w", encoding="utf-8"))
 PY
 }
+
+# ready ID... : the person at the terminal lets these tasks into the contour (tw-ready.py), run in
+# the project, so a test about something else is not stopped by the readiness check.
+ready() { local t; for t in "$@"; do python3 "$KIT/scripts/tw-ready.py" record "$t" --anyway >/dev/null || bad "ready $t"; done; }
 
 # hook_json TOOL SESSION key=value... -> hook JSON on stdout (PreToolUse by default).
 # key=value goes into tool_input; @key=value goes to the top level, e.g.

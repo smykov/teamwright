@@ -2,7 +2,7 @@
 name: analyze
 description: Run the analyze stage of a teamwright project — start ready tasks (TODO → ANALYSIS) or take tasks back from a failed verification, have a fresh problem-investigator write each analysis block, and move each task to IN_PROGRESS at `stage: red-tests`, one task after another, up to the stage's batch. Asks the router first and refuses, with the right command, when the work belongs to another stage. Use for "analyse the next tasks" or when the router names the analyze stage.
 argument-hint: "[T-NNN ...]"
-allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-next.py" *) Bash(git status *) Bash(git log *) Bash(git diff *)
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-next.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-ready.py" *) Bash(git status *) Bash(git log *) Bash(git diff *)
 ---
 
 # /teamwright:analyze — the analysis, then IN_PROGRESS at red-tests
@@ -26,6 +26,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-next.py" --brief --stage analyze [--ta
    - The analysis shows the work is **large** (more than one seam, unsettled behaviour) → decision point "send through the spec tool?" (§5 of `/teamwright:flow`); stop the batch here.
    - With `process.profile: fast` (`settings.profile`): an `analysis` block over 60 lines goes back to the same investigator once with `cut — goal, change, tests, risks; link the requirements, do not restate them`. Still over → the task is two tasks: a decision point, not a long analysis accepted.
    - Evidence missing → `ANALYSIS → BLOCKED` with `blocked_on`, commit, go on with the next task of the batch.
+   - With `process.stages.analyze.where: local` (`settings.stages.analyze.where`) the owner is part of the analysis. Go through it with them before the task leaves `ANALYSIS`: the options with their consequences, every open question, then the design (invariant, seam, approach). Write the answers into the record. Then do the dry run of `/teamwright:sprint` §2b on the finished analysis and settle its questions the same way. Last, one AskUserQuestion naming the task id, options `Approve analysis` and `Rework analysis`; on approval, before any other edit of the record: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-ready.py" record T-NNN --questions <file> --approved`, and commit `docs/tasks/T-NNN.ready.json` with the analysis. A `docs` or `dependency` change, or `analysis: skipped:trivial` on one, needs no approval. In a job the router refuses this stage: show the hint and end.
 3. **Into IN_PROGRESS** — only when no other task of this working tree is `IN_PROGRESS` (one per tree: the router holds the rest, `state.wip_waiting`); otherwise commit the analysis (`chore(task): T-NNN analysis, waits for T-MMM`), leave the task in `ANALYSIS` and go on with the batch. In **one edit** of the task record: `status: IN_PROGRESS` and `stage: red-tests` (the analysis gate checks the block; the stage gate refuses `stage: implement` here). Commit the analysis with it: `chore(task): T-NNN ANALYSIS→IN_PROGRESS`.
 
 The next stage is `red-tests`, in a new session (`/teamwright:router`, or the flow when it loops). Do not write tests here.

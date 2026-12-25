@@ -9,8 +9,9 @@ would stop a chain, and what must happen first. /teamwright:sprint chooses with 
   python3 tw-sprint.py issues ID [ID ...] [--project P]     an Issue per task, no label: nothing starts
   python3 tw-sprint.py issues ID [ID ...] --start           the same, with the label: the queue starts
 
---start refuses while the local default branch has commits the remote lacks, or a task is not
-a candidate: the queue works from the remote's default branch and each label spends money.
+--start refuses while the local default branch has commits the remote lacks, a task is not a
+candidate, or a task is not ready to be finished without questions (tw-ready.py): the queue works
+from the remote's default branch and each label spends money.
 
 The current sprint is every open Issue labelled `teamwright` and every open pull request from a
 task branch. While it is not empty, `issues` refuses: `--add-to-current` is the owner's explicit
@@ -135,6 +136,7 @@ def collect(project):
     except Exception as e:  # the facts help the choice; their failure never blocks it
         g = {"error": str(e)}
     groomed = {r["id"]: r["findings"] for r in g.get("records") or []}
+    ready = _load("tw-ready").collect(project) or {}
     candidates, excluded = [], []
     for t in nxt._sorted(tasks.values()):
         tid = t["id"]
@@ -184,6 +186,8 @@ def collect(project):
             "issue": queued[tid]["number"] if tid in queued else None,
             "value": value_of(t, task.parse(text) if text else {}, text, areas, paths, owner_risk),
             # backlog facts (tw-groom.py) other than no-seam, which `risks` already names
+            # what a chain would stop on ([] = ready); a task past its first tests is not asked
+            "not_ready": ready.get(tid, []),
             "groom": [f for f in groomed.get(tid, []) if f["kind"] != "no-seam"],
         })
     shared = par.overlaps_of({c["id"]: c["seam_paths"] for c in candidates})
@@ -238,6 +242,23 @@ def run_gh(project, *args):
     return r.returncode, (r.stdout or r.stderr).strip()
 
 
+def start_problems(project, ids, by_id, queued):
+    """Why the queue may not start on this list: nothing is labelled while one task is not ready."""
+    mod, out = _load("tw-ready"), []
+    for n, tid in enumerate(ids):
+        c = by_id[tid]
+        for why in c["not_ready"]:
+            out.append("%s is not ready: %s" % (tid, why))
+        if not c["not_ready"] and mod.load(project, tid) and not mod.committed(project, tid):
+            out.append("%s: commit and push the record with %s, the chain sees only what is pushed"
+                       % (tid, mod.ready_path(tid)))
+        late = [d for d in c["waits_for"] if d not in ids[:n] and d not in queued]
+        if late:
+            out.append("%s waits for %s, which is not done, not queued and not ahead of it in this list"
+                       % (tid, ", ".join(late)))
+    return out
+
+
 def issues(project, ids, start, add_to_current=False):
     data = collect(project)
     if data is None:
@@ -262,6 +283,12 @@ def issues(project, ids, start, add_to_current=False):
         for i in bad:
             print("tw-sprint: %s is not a candidate: %s" % (i, why.get(i, "no open task")), file=sys.stderr)
         return 2
+    if start:
+        refused = start_problems(project, ids, by_id, {i["task"] for i in cur["issues"]})
+        for line in refused:
+            print("tw-sprint: %s" % line, file=sys.stderr)
+        if refused:
+            return 4
     existing = {u["task"]: u["number"] for u in data["unlabelled"]}
     rc = 0
     for tid in ids:
@@ -304,7 +331,7 @@ def show(data, all_follow_ups=False):
         print("  %s %s %s %s/%s %s" % (c["id"], c["effective_priority"], c["status"], c["type"] or "-",
                                        c["surface"] or "-", c["title"]))
         print("    value: %s %s (%s)" % (c["value"]["kind"], c["value"]["group"], c["value"]["reason"]))
-        for label, value in (("waits for", c["waits_for"]), ("overlaps", c["overlaps"]), ("risk", c["risks"]),
+        for label, value in (("waits for", c["waits_for"]), ("overlaps", c["overlaps"]), ("risk", c["risks"]), ("not ready", c["not_ready"]),
                              ("backlog", ["%s: %s" % (f["kind"], f["detail"]) for f in c["groom"]])):
             if value:
                 print("    %s: %s" % (label, "; ".join(value)))

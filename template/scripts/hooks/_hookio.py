@@ -36,7 +36,8 @@ REVIEWER_AGENT = os.environ.get("TEAMWRIGHT_REVIEWER_AGENT", "code-reviewer")
 # stamps (the state guard refuses Edit/Write and running a hook by hand, the review gate's
 # shell check refuses writes into the record directories, pre-commit refuses a stamp the
 # local ledger does not have); a record changed after its stamp no longer matches the hash.
-STAMP_RE = re.compile(r"(?:^|/)docs/tasks/[^/]+\.(reviews|verify|validation)/\d+\.gate\.json$")
+# <ID>.ready.json (tw-ready.py: the task may enter the contour) is written only by that script.
+STAMP_RE = re.compile(r"(?:^|/)docs/tasks/(?:[^/]+\.(reviews|verify|validation)/\d+\.gate|[^/]+\.ready)\.json$")
 
 
 def _digest(text):
@@ -733,8 +734,8 @@ def _task_record_extra(cmd, root=None):
 # interpreter one-liners that name such a path and write; a path built at run time or a
 # script file that writes it is not seen (gates.md, Known limitations). Git hooks and review
 # are the backstop.
-_REC_PATH = re.compile(r"(?:^|/)docs/tasks/[^/]+\.(?:reviews|verify|validation)(?:/|$)|\.gate\.json$")
-_REC_TEXT = re.compile(r"\.(?:reviews|verify|validation)\b|gate\.json")
+_REC_PATH = re.compile(r"(?:^|/)docs/tasks/[^/]+\.(?:reviews|verify|validation)(?:/|$)|\.(?:gate|ready)\.json$")
+_REC_TEXT = re.compile(r"\.(?:reviews|verify|validation)\b|(?:gate|ready)\.json")
 _HOOK_PATH = re.compile(r"(?:^|/)scripts/hooks(?:/|$)")
 
 

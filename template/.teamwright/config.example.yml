@@ -33,6 +33,7 @@ areas:                         # one or more code areas; developer/test-writer r
     # ci_workflow: "windows.yml"            # optional: tests of this area that run only in CI; confirmed via a wip/<ID> push
     # ci_gate: "ci.yml"                    # optional: a CI workflow that runs this area's full gate; its green run at HEAD
     #                                        #   stands in for scripts/tw-gate (clean tree, .github/workflows as on main)
+    # gate_cold: true                      # optional: in CI this area's gate starts with an empty build cache (TM-32)
     stack: "Dart, Flutter"
   # - name: assistant          # an area that calls a model: its evals are a gate (scripts/tw-eval)
   #   eval_command: "python evals/run.py"     # any runner: JSON lines {case, passed, latency_ms, cost_usd}
@@ -96,6 +97,8 @@ process:                       # parameters of the fixed pipeline; absent keys =
     sprint_first: true         # ready tasks of equal priority: the active sprint file's Tasks table first
   test_guard: block            # block | warn | off: tests only via scripts/tw-test, gates via tw-gate (own switch, not mode)
   stages:                      # one stage per session (/teamwright:router); absent = batch 1, min 1, no age rule
+    analyze:
+      where: any               # any | local: analysis only with a person; the contour starts at red-tests
     review:
       batch: 3                 # tasks one review session takes, one after another (1..10)
       min: 2                   # wait for this many while other work exists (1..10); P0/P1 and "nothing else" run at once

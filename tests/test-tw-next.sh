@@ -471,7 +471,7 @@ expect_rc "only a push decision: no work available, no job" "decide False False"
 # ---- headless: an owner decision does not stop the chain while work is available (B1) ----
 fresh headless
 mk T-1 BLOCKED 'blocked_on: "owner decision: which provider"'
-mk T-2 TODO; mk T-3 ANALYSIS; commit_all
+mk T-2 TODO; ready T-2; mk T-3 ANALYSIS; commit_all
 hl() { j | python3 -c 'import json,sys; d=json.load(sys.stdin); h=d["headless"]; print(d["action"], d["task"], h["run"], h["stage"], h["task"], ",".join(x["task"] or "-" for x in h["decisions"]), ",".join(x["task"] or "-" for x in d["decisions"]))'; }
 expect_rc "ANALYSIS before the decision: both agree" "continue T-3 True analyze T-3 T-1 T-1" "$(hl)"
 mk T-3 DONE; mk T-4 NEEDS_REVIEW; mk T-5 BLOCKED 'blocked_on: "owner decision: scope"'; commit_all
@@ -687,7 +687,7 @@ expect_rc "select: agent - named tasks are still checked and kept" "True T-2" \
 # ---- a stage that keeps refusing at its start is not started again (#35) ----------------
 fresh escstop
 printf 'process:\n  autonomy:\n    start: auto\n' >> .teamwright/config.yml
-mk T-1 TODO; mk T-2 TODO
+mk T-1 TODO; mk T-2 TODO; ready T-1 T-2
 GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" GIT_AUTHOR_DATE="2020-01-01T00:00:00Z" git add -A
 GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" GIT_AUTHOR_DATE="2020-01-01T00:00:00Z" git commit -qm tasks
 mkdir -p .teamwright/logs; OUT=.teamwright/logs/outcomes.jsonl
@@ -732,7 +732,7 @@ expect_rc "a held-back review of a worked task does not hide the next task: stop
 # the escalation stop in a timezone with summer time: journal times are UTC
 fresh esctz
 printf 'process:\n  autonomy:\n    start: auto\n' >> .teamwright/config.yml
-mk T-1 TODO; mk T-2 TODO
+mk T-1 TODO; mk T-2 TODO; ready T-1 T-2
 GIT_COMMITTER_DATE="2021-07-01T00:30:00Z" GIT_AUTHOR_DATE="2021-07-01T00:30:00Z" git add -A
 GIT_COMMITTER_DATE="2021-07-01T00:30:00Z" GIT_AUTHOR_DATE="2021-07-01T00:30:00Z" git commit -qm "chore(task): T-1 TODO"
 mkdir -p .teamwright/logs; OUT=.teamwright/logs/outcomes.jsonl

@@ -447,6 +447,14 @@ def workflow_checks(project, cfg, flows):
                      "writes the text or the action it takes in", "agent",
                      "pin each action to a commit, take outside text through `env:`, list `permissions:`; for a full "
                      "audit run zizmor over .github/workflows" if risks else "", "; ".join(risks) or names))
+    warm = "TW_CACHE_ROOT" in text or re.search(r"clean:\s*['\"]?false", text)
+    hot = [str(a.get("name")) for a in areas_of(cfg) if str(a.get("gate_cold") or "").lower() not in ("true", "yes")]
+    out.append(check("build-cache", "contour", "warn" if warm and hot else "ok",
+                     "a build cache kept between jobs can carry an output that does not match the source, and the "
+                     "next gate builds on it (TM-32)", "owner-decision",
+                     "set `gate_cold: true` on the areas whose gate decides delivery (slower), or accept the risk"
+                     if warm and hot else "", "kept between jobs; warm gates: %s" % ", ".join(hot) if warm and hot
+                     else "no build cache kept between jobs, or every gate starts cold"))
     out += llm_checks(project, cfg, text, names)
     if "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" in text:
         docker = has_docker_area(cfg)
