@@ -247,6 +247,12 @@ Picks tasks for the autonomous queue on GitHub: what can go in, what cannot and 
 
 Before choosing, it shows the backlog facts (`scripts/tw-groom.py`, read-only): tasks a later commit may already have finished, seams that changed since the record was written, blocks already settled, follow-up tasks too large for one chain, likely duplicates, and plan stages no task covers, a release stage among them. With the goal **user value** it groups the candidates by what the end user gets: a feature (by spec, FR-NN or area), invisible work (tests, CI, guards, follow-ups) and owner checks. It asks for a goal and what happens to the invisible tasks. With `process.ready.sprint_first: true` the sprint file's task list then steers `/teamwright:flow`, with no priority edits.
 
+## `/teamwright:groom`
+
+Goes through the open tasks and answers three questions about what is left on each: is it still relevant, is it critical, is it needed. It needs no GitHub and runs with an active sprint too. A fresh agent reads the records against the code and must name a commit or a line for every Acceptance item it calls done; a script throws out evidence that does not exist; a second agent, which does not see the first one's reasoning, checks every proposal that would close a task. You decide each close on its own; the tasks to keep come as one list. Nothing changes before your answer.
+
+A task you no longer need goes to `DEFERRED` with a row in `docs/decisions.md`, never to `DONE`, and its requirement stays unmet until you change it. A proposal you turn down does not come back until the task or its code changes. `/teamwright:groom T-012 T-014`, a plan stage or `all` choose the tasks; without arguments it takes ten, those with findings first. The requirements themselves are not checked yet.
+
 ## `/teamwright:blockers`
 
 What the team is waiting on you for, in one list: open questions (`docs/open-questions.md`) with the tasks each one holds, reviews escalated to you, acceptance checks that need you (`NEEDS_OWNER`), `BLOCKED` and held tasks, `blocked_on` fields that name questions already answered, and uncommitted or unpushed work. Each item has a class — credentials, infrastructure, external service, device or manual check, decision — and the open tasks it unblocks (with everything that depends on them); the list is ordered by that. Items outside the repository (a key, a DNS record, a check on a phone) are yours to do by hand; the next `/teamwright:flow` continues the task.

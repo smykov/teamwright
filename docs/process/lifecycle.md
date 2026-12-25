@@ -41,7 +41,8 @@ Template: `docs/tasks/_task-template.md`.
 | `escaped_from` | optional, on a bug | Id of the task whose delivered work this defect escaped from; no gate reads it, metrics count it ([metrics.md](metrics.md#4-acceptance-cost-and-escapes)) |
 | `detected_at`, `restored_at` | on an incident | Date and time (`2026-01-31T14:05Z`; no zone = UTC): when a person or an alert first saw it, and when users had the service back |
 | `severity`, `caused_by` | on an incident | `critical` · `high` · `medium` · `low`; the task id or commit that caused it, `external: <what>` or `unknown: <why>` |
-| `absorbed_by` | when deferred into a root task | Id of the `rca` task that now owns this scope |
+| `absorbed_by` | on `DEFERRED` | Id of the task that now owns this scope: the `rca` task of a recurrence, or the task a duplicate was folded into |
+| `dropped` | on `DEFERRED` | `decisions.md #N`: the owner decided the task is no longer needed. Its FR stays unmet until the requirement or another task settles it |
 | `blocked_on` | optional | Soft hold: free text (waiting for evidence or a person), or open-question ids (`OQ-02`, `OQ-02, OQ-05`) when the task must not be analysed before they are answered — a sentence in the body is not enough, the router reads only this field. Free text holds until cleared to `""`; OQ ids hold until each is resolved in `docs/open-questions.md` (its Status starts with `answered` or `dropped`; `closed`, `resolved` and `done` are read the same way) |
 | `ci_wait` | while a stage waits for CI | `<workflow file>@<sha>`: the CI run a headless stage pushed for and did not wait on (`sessions.md` §9). While that run is alive the router does not offer the task; when it has ended the task returns to its stage with the result, and the stage removes the field |
 | `analysis` | before `IN_PROGRESS` | `root_cause`, `evidence`, `invariant`, `seam`, `approach` for `feature`, `bug` and `chore`. `type: rca` needs `root_cause`, `evidence`, `decision` instead (the chosen exit and what it changes; `invariant` and `seam` are expected for exit (a)). Checked by the analysis gate |
@@ -70,6 +71,7 @@ stateDiagram-v2
     TODO --> ANALYSIS: picked by readiness rule
     ANALYSIS --> IN_PROGRESS: analysis block filled
     ANALYSIS --> DEFERRED: instance of a known root (absorbed_by)
+    TODO --> DEFERRED: owner's decision while grooming (absorbed_by or dropped)
     ANALYSIS --> BLOCKED: no evidence yet / needs a person
     IN_PROGRESS --> NEEDS_REVIEW: gate green, docs updated, local commit
     IN_PROGRESS --> BLOCKED: needs a person / a decision (flow stop condition)
@@ -88,7 +90,7 @@ stateDiagram-v2
     VERIFY_FAIL --> ANALYSIS: re-analyse, do not re-patch
     VERIFIED --> DONE
     BLOCKED --> TODO: dependency done / decision made
-    DEFERRED --> TODO: root done, scope re-checked
+    DEFERRED --> TODO: root done, scope re-checked / owner reopened it
     DONE --> [*]
 ```
 
@@ -97,6 +99,7 @@ stateDiagram-v2
 - A review returns the task only for a finding at or above the project's threshold (`process.review.blocking`, default `low` = any finding), a Critical one, or one of the always-blocking categories (`secret-leak`, `security`, `weakened-test`, `done-not-working`, `recurrence`); the review gate checks the verdict against the record's findings table. Findings below the threshold leave the task `APPROVE`d and become lines in the task's own `docs/tasks/<ID>.follow-ups/`; one at Medium or higher also gets a task of its own. With `process.profile: fast` the lines end with `[post-release]`: they wait for after the first release, and `scripts/tw-post-release` builds `docs/post-release.md` from them (the lines stay the record the metrics count).
 - Two `REQUEST_CHANGES` records in a row → stop. The task is not returned to the same author a third time, and the third attempt is not approved either: the third record's verdict is `ESCALATE` (owner) or `REJECT_RECURRENCE` (section 6) — the review gate refuses anything else. An `APPROVE` or `ESCALATE` ends the run, so a task back from `VERIFY_FAIL` or from an owner decision starts a new count. The `ESCALATE` record hands the owner one line to answer — fix, cut scope or ship as is — with the reviewer's recommendation first.
 - **A recurrence never parks the original task in `BLOCKED`.** It goes to `DEFERRED` with `absorbed_by: <rca id>`. `BLOCKED` is reserved for "waiting for a person or for evidence". When escalated patches were parked as `BLOCKED`, nothing owned them: they piled up next to the root task, each was retried on its own, and the queue grew faster than it could be worked. `DEFERRED + absorbed_by` gives every such task an owner and a single exit — the root task.
+- **A task that is no longer needed** goes to `DEFERRED` on the owner's recorded decision, with `dropped: decisions.md #N`; a duplicate goes there with `absorbed_by`. Not to `DONE`, which claims a verification, and the record is never deleted: commits name its id. From `BLOCKED` and `ANALYSIS` the same. Open tasks that wait for it are settled in the same decision, as a `DEFERRED` dependency never makes them ready. The owner reopens it with `DEFERRED → TODO` and a new row in the decision log. `/teamwright:groom` finds such tasks and asks.
 - `VERIFY_FAIL` goes back to `ANALYSIS`, not `IN_PROGRESS`: a failed verify means the analysis was wrong.
 - An acceptance `FAIL` from the `task-validator` (the verify record passed, but a mutation that breaks a stated guarantee survived, docs drifted or a claim has no evidence) goes back to `IN_PROGRESS` with its findings, then through review again: the analysis held, the proof did not.
 - `IN_PROGRESS → BLOCKED`: work stopped on a person or a decision (`sessions.md` §4), with the question in `blocked_on`. The task re-enters through `TODO` and keeps its analysis.

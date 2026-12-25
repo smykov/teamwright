@@ -776,6 +776,10 @@ mk T-1 DONE "stage: implement"; printf 'FR-01\n' >> docs/tasks/T-1.md; mk T-2 TO
 printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\nprocess:\n  release:\n    deadline_days: 10\n    start: 2000-01-01\n' > .teamwright/config.yml; commit_all
 expect_rc "FR of the first release: section 4 without the after-release list; done by DONE tasks" "3 1" \
   "$(j | python3 -c 'import json,sys; f=json.load(sys.stdin)["release"]["fr"]; print(f["total"], f["done"])')"
+mk T-8 DEFERRED 'dropped: "decisions.md #3"'; printf 'FR-01\n' >> docs/tasks/T-8.md
+expect_rc "a dropped task: its FR is not done, though the rest of it is (#109)" 0 \
+  "$(j | python3 -c 'import json,sys; print(json.load(sys.stdin)["release"]["fr"]["done"])')"
+rm docs/tasks/T-8.md
 expect_rc "day counted from release.start, past 60 % with 1/3 done: scope cut" True "$(j | python3 -c 'import json,sys; print(json.load(sys.stdin)["release"]["scope_cut"])')"
 j | grep -q "propose a scope cut" && ok "the scope cut is a warning for the flow" || bad "scope cut warning"
 expect_rc "deadline only (no prep): nothing is held" "start T-2" "$(act)"

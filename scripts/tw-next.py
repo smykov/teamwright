@@ -588,6 +588,8 @@ def load_tasks(project, task, only=None):
             "status": task.status(rec) or "TODO",
             "priority": (rec.get("priority") or "P2").strip() if isinstance(rec.get("priority"), str) else "P2",
             "depends_on": _list(rec.get("depends_on")),
+            # the owner's decision that a DEFERRED task is no longer needed (`decisions.md #N`)
+            "dropped": (rec.get("dropped") or "").strip().strip("'\"") if isinstance(rec.get("dropped"), str) else "",
             "deploys": str(rec.get("deploys") or "true").strip().lower() not in ("false", "no"),
             "surface": (rec.get("surface") or "").strip() if isinstance(rec.get("surface"), str) else "",
             "blocked_on": (rec.get("blocked_on") or "").strip() if isinstance(rec.get("blocked_on"), str) else "",
@@ -783,7 +785,9 @@ def release_state(project, proc, tasks):
         try:
             with open(os.path.join(project, "docs", "tasks", tid + ".md"), encoding="utf-8", errors="replace") as fh:
                 for fr in set(_FR.findall(fh.read())):
-                    named.setdefault(fr, []).append(tasks[tid]["status"])
+                    named.setdefault(fr, []).append(
+                        "DROPPED" if tasks[tid]["status"] == "DEFERRED" and tasks[tid]["dropped"]
+                        else tasks[tid]["status"])   # dropped work leaves its FR unmet
         except OSError:
             continue
     done = [fr for fr in frs if named.get(fr) and all(s_ in ("DONE", "DEFERRED") for s_ in named[fr])

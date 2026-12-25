@@ -2,6 +2,19 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.48.0] - 2026-12-25
+
+### Added
+- **`/teamwright:groom`** (#109): what is left on each open task, and whether it is still relevant, critical and needed. It works without GitHub and with an active sprint. A fresh agent proposes, with evidence per Acceptance item; `tw-groom.py --check` refuses evidence, ids and targets that do not exist and loops of duplicates; a second fresh agent checks every `done`, `absorbed` and `duplicate`; the owner decides each one, and nothing changes before that. A proposal turned down does not come back until the record or its seam changes. The requirements themselves are not checked yet.
+- `tw-groom.py --json` lists `remaining` per open task, and flags `nothing-left`, `depends-on-deferred` and `dropped-no-decision`.
+- A way out of the backlog for a task nobody needs: `TODO → DEFERRED` with `dropped: decisions.md #N`, on the owner's decision. `absorbed_by` may name any task that took the work over, not only an rca one.
+
+### Changed
+- A requirement or a plan stage named by a dropped task is not counted as done or covered through it.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.47.0] - 2026-12-25
 
 ### Added

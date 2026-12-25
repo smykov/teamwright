@@ -43,9 +43,9 @@ Show the count and the `needs_task` lines; the rest only if the owner asks (`--a
 
 ## 1c. Backlog facts
 
-`groom` and `plan_stages` come from `scripts/tw-groom.py` (read-only; run it alone for the whole backlog, not only the candidates). Each is a fact with its evidence, not a verdict. Before proposing a task, read its record and settle each finding:
+`groom` and `plan_stages` come from `scripts/tw-groom.py` (read-only). For the whole backlog, or when many tasks have findings, run `/teamwright:groom` first: it settles them one by one with the owner. Each is a fact with its evidence, not a verdict. Before proposing a task, read its record and settle each finding:
 
-- `possibly-done` — read the named commits against the Acceptance. Done → leave it out and send it to `/teamwright:blockers` with the evidence; a full chain on it pays for nothing.
+- `possibly-done` — read the named commits against the Acceptance. Done → leave it out and send it to `/teamwright:groom` with the evidence; a full chain on it pays for nothing.
 - `seam-changed`, `missing-path` — the record may describe code that moved: say so in the "what could stop it" column.
 - `settled` — the block is over: `/teamwright:blockers` clears it.
 - `too-large`, `duplicate` — propose a split or a merge to the owner; do not queue it as is.
@@ -71,7 +71,7 @@ The chosen goal reaches the router only through the sprint file (§2a, step 4) o
 For a mature backlog, where follow-ups, tests, guards and contour work crowd out what users wait for:
 
 1. **Value table** from `value_groups`, after reading the records (the groups come from a heuristic; correct a wrong one and say why): feature, what the user gets, tasks, state. Then one line for the invisible tasks with their count, naming the accelerators and the flaky tests that redden other tasks' CI. Then the owner checks.
-2. **Ask the goal**, one AskUserQuestion: 2–3 goals drawn from the top feature groups, plus "throughput first". Second question, what happens to the invisible tasks: **freeze except the named accelerators** (recommended: they stay in the backlog, outside the sprint) or leave them in the sprint. A `TODO` has no move to `DEFERRED`: freezing is leaving a task out of the sprint file, not a status.
+2. **Ask the goal**, one AskUserQuestion: 2–3 goals drawn from the top feature groups, plus "throughput first". Second question, what happens to the invisible tasks: **freeze except the named accelerators** (recommended: they stay in the backlog, outside the sprint) or leave them in the sprint. Freezing is leaving a task out of the sprint file, not a status; a task nobody needs any more goes through `/teamwright:groom`.
 3. **On "yes"**, write `docs/sprints/<N+1>.md` from the template: the goal, the tasks in their order in `## Tasks`, the frozen tasks in a `## Out of sprint` table, and a row in `docs/decisions.md`; commit `docs(sprint<N+1>): plan`.
 4. **The router reads the sprint file only with `process.ready.sprint_first: true`** (`tw-next.py --json` → `settings.ready`). Then among ready tasks of equal effective priority the sprint's go first, and taking a task out of the table undoes it; a higher priority still wins. When it is off, say so and offer `/teamwright:settings`; editing priorities instead is the owner's explicit choice, one commit.
 

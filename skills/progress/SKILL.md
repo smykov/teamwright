@@ -61,7 +61,7 @@ With `--gate`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-install.py" check-comm
    - Tasks with `in_work: true` come first, then groups by meaning — yours to name; inside a group keep the order of `open_tasks`. Numbering runs through all groups, so the last number equals `count`.
    - `in_sprint_file: false` → numbered like the others, with "not in the sprint file" on its line.
    - `branch_status` → show both statuses: "`TODO` here, `NEEDS_REVIEW` on `task/T-012`".
-   - "Not in this list", unnumbered: `DEFERRED` tasks with `absorbed_by`, `branch_only` tasks with their branch, and `no_record` ids.
+   - "Not in this list", unnumbered: `DEFERRED` tasks with `absorbed_by` or `dropped`, `branch_only` tasks with their branch, and `no_record` ids.
    - `branches_skipped` above 0 → one line: that many older task branches were not read.
    - `github_applicable: true` with `github_checked: false` → one line: chains and pull requests were not checked.
 4. **Milestone** (if adapted) — the same per area, then the open task count and the stages it still needs, with their "Done when".

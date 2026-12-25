@@ -9,7 +9,7 @@ type: feature
 # change). Empty = behaviour: a red test first, a review. The gates check it against the changed files.
 change_kind: ""
 # TODO → ANALYSIS → IN_PROGRESS → NEEDS_REVIEW → CODE_COMPLETE → DEPLOYED → VERIFIED → DONE
-# side: BLOCKED | DEFERRED (+ absorbed_by) | VERIFY_FAIL (→ ANALYSIS)
+# side: BLOCKED | DEFERRED (+ absorbed_by: T-NNN, or dropped: decisions.md #N on the owner's decision) | VERIFY_FAIL (→ ANALYSIS)
 status: TODO
 # sub-stage inside IN_PROGRESS, written by the stage that finished its work: red-tests | implement
 # (set to red-tests in the edit that moves the task into IN_PROGRESS - the stage gate requires it)
