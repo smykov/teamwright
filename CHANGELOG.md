@@ -6,6 +6,7 @@ All notable changes to teamwright, in the [Keep a Changelog](https://keepachange
 
 ### Fixed
 - The kit's own tests pass on the `next` channel, whose manifests carry no version: the installer, doctor, router and update tests run on a stable-channel copy of the kit (`stable_kit` in `tests/lib.sh`). Nothing changes for projects.
+- Threat model: branch protection and the MCP allow-list are no longer listed as missing; the doctor has reported them since 0.19.0 and 0.25.0. They are listed as reported, not enforced.
 
 ## [0.45.1] - 2026-12-24
 
