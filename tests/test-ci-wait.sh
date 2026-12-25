@@ -54,7 +54,7 @@ printf '%s' "$out" | python3 -c 'import json,sys; r=json.load(sys.stdin)["reques
   && ok "run alive: an explicit stage command is refused with the reason" || bad "run alive: an explicit stage command is refused with the reason" "$out"
 
 # other work goes on meanwhile
-mk T-2 TODO; git add -A; git commit -qm t2
+mk T-2 TODO; ready T-2; git add -A; git commit -qm t2
 expect_rc "run alive, another task ready: the job takes it" "True T-2 analyze" "$(r 'h["run"], h["task"], h["stage"]')"
 git rm -q docs/tasks/T-2.md; git commit -qm "drop t2"
 

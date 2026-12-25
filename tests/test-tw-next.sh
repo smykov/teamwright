@@ -471,7 +471,7 @@ expect_rc "only a push decision: no work available, no job" "decide False False"
 # ---- headless: an owner decision does not stop the chain while work is available (B1) ----
 fresh headless
 mk T-1 BLOCKED 'blocked_on: "owner decision: which provider"'
-mk T-2 TODO; mk T-3 ANALYSIS; commit_all
+mk T-2 TODO; ready T-2; mk T-3 ANALYSIS; commit_all
 hl() { j | python3 -c 'import json,sys; d=json.load(sys.stdin); h=d["headless"]; print(d["action"], d["task"], h["run"], h["stage"], h["task"], ",".join(x["task"] or "-" for x in h["decisions"]), ",".join(x["task"] or "-" for x in d["decisions"]))'; }
 expect_rc "ANALYSIS before the decision: both agree" "continue T-3 True analyze T-3 T-1 T-1" "$(hl)"
 mk T-3 DONE; mk T-4 NEEDS_REVIEW; mk T-5 BLOCKED 'blocked_on: "owner decision: scope"'; commit_all
@@ -687,7 +687,7 @@ expect_rc "select: agent - named tasks are still checked and kept" "True T-2" \
 # ---- a stage that keeps refusing at its start is not started again (#35) ----------------
 fresh escstop
 printf 'process:\n  autonomy:\n    start: auto\n' >> .teamwright/config.yml
-mk T-1 TODO; mk T-2 TODO
+mk T-1 TODO; mk T-2 TODO; ready T-1 T-2
 GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" GIT_AUTHOR_DATE="2020-01-01T00:00:00Z" git add -A
 GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" GIT_AUTHOR_DATE="2020-01-01T00:00:00Z" git commit -qm tasks
 mkdir -p .teamwright/logs; OUT=.teamwright/logs/outcomes.jsonl
@@ -732,7 +732,7 @@ expect_rc "a held-back review of a worked task does not hide the next task: stop
 # the escalation stop in a timezone with summer time: journal times are UTC
 fresh esctz
 printf 'process:\n  autonomy:\n    start: auto\n' >> .teamwright/config.yml
-mk T-1 TODO; mk T-2 TODO
+mk T-1 TODO; mk T-2 TODO; ready T-1 T-2
 GIT_COMMITTER_DATE="2021-07-01T00:30:00Z" GIT_AUTHOR_DATE="2021-07-01T00:30:00Z" git add -A
 GIT_COMMITTER_DATE="2021-07-01T00:30:00Z" GIT_AUTHOR_DATE="2021-07-01T00:30:00Z" git commit -qm "chore(task): T-1 TODO"
 mkdir -p .teamwright/logs; OUT=.teamwright/logs/outcomes.jsonl
@@ -776,6 +776,10 @@ mk T-1 DONE "stage: implement"; printf 'FR-01\n' >> docs/tasks/T-1.md; mk T-2 TO
 printf 'version: 1\nmode: gate-first\nareas:\n  - name: core\nprocess:\n  release:\n    deadline_days: 10\n    start: 2000-01-01\n' > .teamwright/config.yml; commit_all
 expect_rc "FR of the first release: section 4 without the after-release list; done by DONE tasks" "3 1" \
   "$(j | python3 -c 'import json,sys; f=json.load(sys.stdin)["release"]["fr"]; print(f["total"], f["done"])')"
+mk T-8 DEFERRED 'dropped: "decisions.md #3"'; printf 'FR-01\n' >> docs/tasks/T-8.md
+expect_rc "a dropped task: its FR is not done, though the rest of it is (#109)" 0 \
+  "$(j | python3 -c 'import json,sys; print(json.load(sys.stdin)["release"]["fr"]["done"])')"
+rm docs/tasks/T-8.md
 expect_rc "day counted from release.start, past 60 % with 1/3 done: scope cut" True "$(j | python3 -c 'import json,sys; print(json.load(sys.stdin)["release"]["scope_cut"])')"
 j | grep -q "propose a scope cut" && ok "the scope cut is a warning for the flow" || bad "scope cut warning"
 expect_rc "deadline only (no prep): nothing is held" "start T-2" "$(act)"

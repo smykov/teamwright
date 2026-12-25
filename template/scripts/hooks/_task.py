@@ -264,6 +264,33 @@ def failure_branches(text):
     return len(rows) >= 2  # header + one row
 
 
+HANDOFF_CAUSES = ("missing-decision", "access", "evidence", "too-large", "escalation", "other")
+
+
+def handoffs(text):
+    """Entries of the `## Handoff` section, oldest first: a stage that had to stop left the
+    question and what is established (docs/process/handoff.md). Each {n, stage,
+    cause, question, answer}; no `answer` = the task waits for the owner."""
+    out = []
+    for line in re.sub(r"(?s)<!--.*?-->", "", section(text, "Handoff")).splitlines():
+        m = re.match(r"^###\s+(\d+)\s*(?:-|\u2013|\u2014)\s*([\w-]+)\s*(?:-|\u2013|\u2014)\s*([\w-]+)", line)
+        if m:
+            cause = m.group(3).lower()
+            out.append({"n": int(m.group(1)), "stage": m.group(2).lower(),
+                        "cause": cause if cause in HANDOFF_CAUSES else "other", "question": "", "answer": ""})
+            continue
+        m = re.match(r"^\W*(question|answer)\W*:\W*(.*)$", line, re.I)
+        if m and out:
+            out[-1][m.group(1).lower()] = m.group(2).strip()
+    return out
+
+
+def open_handoff(text):
+    """The last handoff when nobody has answered it, else None."""
+    h = handoffs(text)
+    return h[-1] if h and not h[-1]["answer"] else None
+
+
 def _cells(line):
     return [c.strip().strip("`").strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
 

@@ -588,9 +588,12 @@ def load_tasks(project, task, only=None):
             "status": task.status(rec) or "TODO",
             "priority": (rec.get("priority") or "P2").strip() if isinstance(rec.get("priority"), str) else "P2",
             "depends_on": _list(rec.get("depends_on")),
+            # the owner's decision that a DEFERRED task is no longer needed (`decisions.md #N`)
+            "dropped": (rec.get("dropped") or "").strip().strip("'\"") if isinstance(rec.get("dropped"), str) else "",
             "deploys": str(rec.get("deploys") or "true").strip().lower() not in ("false", "no"),
             "surface": (rec.get("surface") or "").strip() if isinstance(rec.get("surface"), str) else "",
             "blocked_on": (rec.get("blocked_on") or "").strip() if isinstance(rec.get("blocked_on"), str) else "",
+            "handoff": task.open_handoff(text) if has("open_handoff") else None,
             "ci_wait": (rec.get("ci_wait") or "").strip() if isinstance(rec.get("ci_wait"), str) else "",
             "review": task.first_word(reviews[-1][1].get("verdict", "")) if reviews else "",
             "review_rounds": len(reviews),
@@ -783,7 +786,9 @@ def release_state(project, proc, tasks):
         try:
             with open(os.path.join(project, "docs", "tasks", tid + ".md"), encoding="utf-8", errors="replace") as fh:
                 for fr in set(_FR.findall(fh.read())):
-                    named.setdefault(fr, []).append(tasks[tid]["status"])
+                    named.setdefault(fr, []).append(
+                        "DROPPED" if tasks[tid]["status"] == "DEFERRED" and tasks[tid]["dropped"]
+                        else tasks[tid]["status"])   # dropped work leaves its FR unmet
         except OSError:
             continue
     done = [fr for fr in frs if named.get(fr) and all(s_ in ("DONE", "DEFERRED") for s_ in named[fr])
@@ -830,6 +835,70 @@ def apply_release_prep(cands, rel):
                 placed = True
             continue
         out.append(c)
+    return out
+
+
+def in_job():
+    """This process runs in an autonomous job, not in front of a person."""
+    return any(os.environ.get(k, "").lower() in ("1", "true") for k in
+               ("TEAMWRIGHT_HEADLESS", "GITHUB_ACTIONS", "GITLAB_CI", "CI"))
+
+
+def apply_handoffs(cands, tasks):
+    """A task whose last handoff has no answer waits for the owner. The stop is in the committed
+    record, so a lost or edited journal does not lift it (threat model TM-24)."""
+    out = []
+    for c in cands:
+        h = (tasks.get(c["task"]) or {}).get("handoff") if is_work(c) and c["action"] != "merge" else None
+        if h:
+            d = _d("decide", c["task"], "stopped at %s (%s): %s - answer it in the record's ## Handoff "
+                   "(`Answer:`), commit, and the next session goes on from there" % (
+                       h["stage"], h["cause"], h["question"] or "see ## Handoff"), ask=True)
+            d["handoff"] = h
+            out.append(d)
+        else:
+            out.append(c)
+    return out
+
+
+def readiness_holds(project, cands, tasks, proc, oqs):
+    """{task: reason} a chain may not take: not ready to be finished without questions, or, with
+    process.stages.analyze.where local, still to be analysed with a person."""
+    ready = _ready_mod()
+    local, out = ready.is_local(proc), {}
+    for c in cands:
+        t = tasks.get(c["task"])
+        if not t or not is_work(c) or c["task"] in out:
+            continue
+        if local and c.get("stage") == "analyze":
+            out[t["id"]] = "analysis is done with a person here (process.stages.analyze.where: local): " \
+                           "/teamwright:analyze %s" % t["id"]
+            continue
+        entry = c["action"] == "start"
+        if local and c.get("stage") == "red-tests":
+            entry = entry or ready.before_tests(t)
+        elif not entry:
+            continue
+        try:
+            with open(os.path.join(project, "docs", "tasks", t["id"] + ".md"), encoding="utf-8", errors="replace") as fh:
+                why = ready.problems(project, t["id"], fh.read(), local, oqs, entry)
+        except OSError:
+            continue
+        if why:
+            out[t["id"]] = "not ready for the contour: %s (/teamwright:sprint)" % "; ".join(why)
+    return out
+
+
+def apply_holds(cands, holds):
+    """Candidates as a job sees them: a held task is the owner's, not a job's."""
+    out = []
+    for c in cands:
+        if c["task"] in holds and is_work(c):
+            d = _d("decide", c["task"], holds[c["task"]], ask=True)
+            d["not_ready"] = True
+            out.append(d)
+        else:
+            out.append(c)
     return out
 
 
@@ -1341,6 +1410,11 @@ def _parallel_mod():
     return _script("tw-parallel")
 
 
+def _ready_mod():
+    """tw-ready.py: may a chain start on this task."""
+    return _script("tw-ready")
+
+
 def config_areas(project):
     """[(area, [dirs])] from .teamwright/config.yml: source_dirs, test_dirs, workdir."""
     try:
@@ -1401,7 +1475,7 @@ def stage_candidates(project, stage, cands, tasks, eff):
     return out
 
 
-def describe_stage(first, cands, info, proc, budget):
+def describe_stage(first, cands, info, proc, budget, holds=None):
     """Adds stage, batch, model, command, work_available, stages and headless to the
     decision: the stage session to run now and the tasks it takes."""
     stage = first.get("stage") if is_work(first) and first["action"] != "merge" else None
@@ -1433,7 +1507,7 @@ def describe_stage(first, cands, info, proc, budget):
     first["stages"] = info
     first["select"] = (proc.get("router") or {}).get("select", "script")
     first["decisions"] = decisions_of(cands)
-    first["headless"] = headless_for(first, cands, info)
+    first["headless"] = headless_for(first, apply_holds(cands, holds or {}), info)
 
 
 def llm_headless(project, kc, h):
@@ -1466,12 +1540,17 @@ def llm_headless(project, kc, h):
 def decisions_of(cands):
     """Every owner decision the router sees ({task, reason}), in router order: in an
     autonomous run they are reported to a person while the other work goes on."""
-    out, seen = [], set()
+    out, seen, more = [], set(), 0
     for c in cands:
         k = (c["task"], c["reason"])
         if c["action"] == "decide" and k not in seen:
             seen.add(k)
+            if c.get("not_ready") and sum(1 for x in cands[:cands.index(c)] if x.get("not_ready")) >= 2:
+                more += 1
+                continue
             out.append({"task": c["task"], "reason": c["reason"]})
+    if more:
+        out.append({"task": None, "reason": "%d more not ready (tw-ready.py check)" % more})
     return out
 
 
@@ -1500,8 +1579,10 @@ def headless_for(first, cands, info):
         if ci:
             return off("waiting for CI: no job runs; the CI run's completion starts the next job "
                        "(workflow_run)", ci["reason"])
-        if any(c["action"] == "decide" for c in cands):
-            return off("owner decision: no job runs; tell the owner the reason", first["reason"])
+        asked = next((c["reason"] for c in cands if c["action"] == "decide"), None)
+        if asked:
+            return off("owner decision: no job runs; tell the owner the reason",
+                       asked if is_work(first) else first["reason"])
         return off("nothing to do: no job runs", first["reason"])
     # a start that asks the owner which task to take cannot run without one (autonomy.start:
     # ask): the job skips it; when nothing else is left, no job runs
@@ -1608,7 +1689,9 @@ def request_for(res, cands, tasks, stage, ids):
             if c["task"] not in out["batch"] and len(out["batch"]) < cap:
                 out["batch"].append(c["task"])
         if not out["batch"]:
-            out["hint"] = "nothing waits at %s; the router says: %s" % (stage, router)
+            held = next((c["reason"] for c in cands if c.get("not_ready")), None)
+            out["hint"] = "nothing waits at %s; the router says: %s" % (
+                stage, "%s - %s" % (router, held) if held else router)
             return out
     out["ok"] = True
     return out
@@ -1672,7 +1755,11 @@ def decide(project, taken=None, stage=None, ids=None, worked=None):
                    (c["action"] == "decide" and c["task"] is None and "unpushed" in c["reason"])), len(cands))
         cands = cands[:at] + merges + cands[at:]
     cands = apply_escalation_stops(cands, escalation_stops(project))
+    cands = apply_handoffs(cands, tasks)
     cands = apply_ci_waits(cands, ci_waits(project, tasks))
+    holds = readiness_holds(project, cands, tasks, proc, oqs)
+    if in_job():
+        cands = apply_holds(cands, holds)
     release = release_state(project, proc, tasks)
     cands = apply_release_prep(cands, release)
     auto = proc["autonomy"]["start"] == "auto"
@@ -1753,7 +1840,7 @@ def decide(project, taken=None, stage=None, ids=None, worked=None):
     first["recommended"] = getattr(kc, "PROCESS_RECOMMENDED", {})
     first["parallel"] = {"own": own, "elsewhere": elsewhere, "worktrees": wts}
     first["budget"] = budget
-    describe_stage(first, cands, info, proc, budget)
+    describe_stage(first, cands, info, proc, budget, holds)
     llm_headless(project, kc, first["headless"])
     first["candidates"] = stage_candidates(project, first["stage"], cands, tasks, eff) if first["stage"] else []
     if stage:

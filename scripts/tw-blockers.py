@@ -21,6 +21,8 @@ item the team cannot move by itself:
   merge        a pull request from task/T-NNN waits for the owner
   follow-up    findings at Medium or higher with no decision: a task, or closed with a reason
   degraded     the latest review or acceptance of an open task ran without the context tool
+  handoff      a stage stopped with a question and left what it knows in the record's ## Handoff
+  not-ready    labelled for the queue, but the record is not enough to finish it (tw-ready.py)
   refused      a stage ended `escalate` again and again for one task with no commit on it: the
                router no longer starts that stage for the task until a commit on it
 
@@ -223,6 +225,18 @@ def report(project):
             ["docs/tasks/%s.md" % tid, os.path.join(os.path.relpath(tw.log_dir(project), project), "outcomes.jsonl")],
             cls="decision", stage=stage, title=tasks[tid]["title"])
 
+    for tid in sorted(open_, key=_num):
+        h = open_[tid].get("handoff")
+        if not h:
+            continue
+        need = "stopped at %s (%s): %s" % (h["stage"], h["cause"], h["question"] or "see ## Handoff")
+        twin = next((it for it in items if it["id"] == tid), None)
+        if twin:
+            twin["need"], twin["handoff"] = need, h
+        else:
+            add("handoff", need, [tid], ["docs/tasks/%s.md" % tid], status=open_[tid]["status"],
+                title=open_[tid]["title"], handoff=h)
+
     stale = [w for w in tw.warnings_for(tasks, oqs) if "already" in w]
     if st.get("dirty"):
         add("tree", "%d uncommitted file(s): commit, assign to a task or leave them"
@@ -235,7 +249,13 @@ def report(project):
     gh = _github().queue(project)
     need = {"stopped": "the autonomous chain stopped", "failed": "a stage of the autonomous chain failed",
             "stalled": "the Issue names a stage but no run is alive: restart by setting the label again"}
+    ready = tw._ready_mod().collect(project) or {}
     for i in gh.get("issues") or []:
+        if i["state"] in ("queued", "waiting") and ready.get(i["task"]):
+            # a label set by hand goes past tw-sprint.py: the router starts no stage on it
+            add("not-ready", "in the queue, but no stage starts: %s" % "; ".join(ready[i["task"]]), [i["task"]],
+                ["docs/tasks/%s.md" % i["task"], i["url"]], cls="decision", issue=i["number"], title=i["title"])
+            continue
         if i["state"] not in need:
             continue
         ids = [i["task"]] if i["task"] else []

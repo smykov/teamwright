@@ -307,16 +307,17 @@ else:
                         scope.append(p); break
 scope = sorted({inside(s).strip("/") for s in scope if inside(s)})
 ci_gate = str(area.get("ci_gate") or "").strip() if name and kind == "area" else ""
-sys.stdout.write("".join(x + "\0" for x in [gen, kind, gate, shown, ci_gate] + scope))
+cold = "1" if name and kind == "area" and str(area.get("gate_cold") or "").strip().lower() in ("true", "yes") else ""
+sys.stdout.write("".join(x + "\0" for x in [gen, kind, gate, shown, ci_gate, cold] + scope))
 PY
 fields=()
 while IFS= read -r -d '' f; do fields+=("$f"); done < <(
   python3 -c "$_tw_py" "$CONFIG_PY" "$CFG" "$AREA" "$ROOT" "$KEYONLY"
 ) || exit 2
-[ "${#fields[@]}" -ge 5 ] || exit 2
-GEN="${fields[0]}"; KIND="${fields[1]}"; GATE="${fields[2]}"; SHOWN="${fields[3]}"; CI_GATE="${fields[4]}"
+[ "${#fields[@]}" -ge 6 ] || exit 2
+GEN="${fields[0]}"; KIND="${fields[1]}"; GATE="${fields[2]}"; SHOWN="${fields[3]}"; CI_GATE="${fields[4]}"; COLD="${fields[5]}"
 SCOPE=()
-[ "${#fields[@]}" -gt 5 ] && SCOPE=("${fields[@]:5}")
+[ "${#fields[@]}" -gt 6 ] && SCOPE=("${fields[@]:6}")
 if [ "$TOP" = 1 ]; then NAME="_top"; LABEL="the top-level gate"; RUNARG="--top"
 else NAME="$AREA"; LABEL="$AREA"; RUNARG="$AREA"; fi
 
@@ -325,6 +326,12 @@ LOGDIR="$LOGROOT/gate"
 JOBS="$LOGDIR/jobs"
 [ "$KEYONLY" = 1 ] || mkdir -p "$JOBS" || die "cannot create $JOBS"
 RECORD="$LOGDIR/$NAME.json"
+# In CI a result counts only inside the job that produced it: a cache or a kept workspace can
+# carry an entry another job wrote (docs/process/gates.md, Results do not cross jobs).
+TW_GATE_JOB=""
+if [ -n "${GITHUB_RUN_ID:-}" ]; then TW_GATE_JOB="github-$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-1}-${GITHUB_JOB:-}"
+elif [ -n "${CI_JOB_ID:-}" ]; then TW_GATE_JOB="gitlab-$CI_JOB_ID"; fi
+export TW_GATE_JOB
 
 HEAD="$(git rev-parse HEAD 2>/dev/null || echo none)"
 short() { printf '%s' "$1" | cut -c1-10; }
@@ -388,6 +395,8 @@ elif op == "make":
            "scope": [s for s in k[17].split("\n") if s]}
     if k[14]:
         rec["cached_from"] = k[14]
+    if os.environ.get("TW_GATE_JOB"):
+        rec["job"] = os.environ["TW_GATE_JOB"]
     print(json.dumps(rec))
 elif op == "lookup":
     area, root, key, command = sys.argv[3:7]
@@ -398,6 +407,11 @@ elif op == "lookup":
     if not (key and r.get("area") == area and r.get("root") == root and r.get("key") == key
             and r.get("command") == command and r.get("exit") == 0 and r.get("cacheable") is True
             and r.get("key_after") == key):
+        sys.exit(1)
+    if os.environ.get("TW_GATE_JOB") and r.get("job") != os.environ["TW_GATE_JOB"]:
+        # said once per run and kept in runs.jsonl: what the extra runs cost can be counted
+        sys.stderr.write("tw-gate: a PASS on this content (%s, %ss) comes from another job: not used, "
+                         "running the gate\n" % (r.get("finished", "?"), r.get("duration_s", "?")))
         sys.exit(1)
     sys.stdout.write("".join(str(r.get(k, "")) + "\0" for k in ("head", "finished", "log", "tree")))
 PY
@@ -418,7 +432,11 @@ if [ -n "$JOB" ]; then
     echo "# $SHOWN"
   } > "$LOG"
   trap 'echo "# stopped (signal)" >> "$LOG"; exit 143' INT TERM
-  rc=0
+  rc=0; COLDDIR=""
+  if [ -n "$COLD" ] && [ -n "$TW_GATE_JOB" ]; then   # areas[].gate_cold: no build cache of an earlier job
+    COLDDIR="$(mktemp -d "${TMPDIR:-/tmp}/tw-cold.XXXXXX")" && export TW_CACHE_ROOT="$COLDDIR"
+    echo "# gate_cold: empty build cache" >> "$LOG"
+  fi
   if [ -n "$GEN" ]; then
     echo "# --- generate_command" >> "$LOG"
     bash "$TW_RUN" "$AREA" -- "$GEN" >> "$LOG" 2>&1 < /dev/null; rc=$?
@@ -434,6 +452,7 @@ if [ -n "$JOB" ]; then
     echo "# generate_command failed (exit $rc); gate not run" >> "$LOG"
   fi
   trap - INT TERM
+  [ -z "$COLDDIR" ] || rm -rf "$COLDDIR" 2>/dev/null || true
   dur=$(( $(date +%s) - t0 ))
   FINISHED="$(now)"
   echo "# finished $FINISHED  exit $rc  ${dur}s" >> "$LOG"
@@ -450,7 +469,7 @@ if [ -n "$JOB" ]; then
 fi
 
 # ---- the caller --------------------------------------------------------------------------
-JOBKEY="$(printf '%s\n%s\n%s' "$ROOT" "$SHOWN" "${KEY:-notree-$$-$(date +%s)}")"
+JOBKEY="$(printf '%s\n%s\n%s\n%s' "$TW_GATE_JOB" "$ROOT" "$SHOWN" "${KEY:-notree-$$-$(date +%s)}")"
 JOBDIR="$JOBS/$NAME.$(printf '%s' "$JOBKEY" | git hash-object --stdin 2>/dev/null | cut -c1-12)"
 [ "$JOBDIR" != "$JOBS/$NAME." ] || JOBDIR="$JOBS/$NAME.$$"
 DEADLINE=$(( SECONDS + $(job_wait_budget) ))

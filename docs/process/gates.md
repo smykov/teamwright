@@ -863,6 +863,19 @@ report; the reviewer and the validator still compare `git status` before and aft
 their verdict stays theirs. Files the gate depends on but git ignores (build caches,
 downloaded dependencies) are outside the key — `--fresh` when they matter.
 
+### Results do not cross jobs
+
+In CI (`GITHUB_RUN_ID` or `CI_JOB_ID` is set) a cached PASS counts only in the job that
+produced it. A cache, or a workspace a self-hosted runner keeps, can carry an entry another job
+wrote, and nothing tells a gate's entry from a forged one (TM-24). The gate then runs again and
+says why: `tw-gate: a PASS on this content (<when>, <duration>) comes from another job: not used`.
+The cost is one gate run per stage that needs it; both runs are in `runs.jsonl` (`job`,
+`duration_s`). `ci_gate` (below) avoids it with evidence GitHub holds.
+
+`gate_cold: true` on an area starts its gate in CI with an empty build cache (`TW_CACHE_ROOT` is
+a new directory): slower, and nothing an earlier job built is reused (TM-32). It does not clean
+build output inside the checkout; use a fresh checkout for that.
+
 ### A green CI run in place of the gate
 
 An area with `ci_gate: <workflow file>` names a CI workflow that runs this area's full gate.

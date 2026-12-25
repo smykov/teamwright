@@ -297,12 +297,15 @@ TASK_STAGES = ("red-tests", "implement")
 # waiting task runs the stage anyway after this long (0 = no age rule). P0/P1 tasks and
 # "nothing else to do" always run it. Defaults: 1 / 1 / 0, the behaviour before stages.
 STAGE_KEYS = ("batch", "min", "max_wait_hours")
+# analyze only: `where: local` = the analysis is done with a person, never in the autonomous contour
+ANALYZE_WHERE = ("any", "local")
 STAGE_DEFAULTS = {"batch": 1, "min": 1, "max_wait_hours": 0}
 STAGE_LIMITS = {"batch": (1, 10), "min": (1, 10), "max_wait_hours": (0, 168)}
 ROUTER_SELECT = ("script", "agent")
 MODEL_ALIASES = ("opus", "sonnet", "haiku", "fable")
 MODEL_ID_RE = re.compile(r"^claude-[a-z0-9][a-z0-9.\-]*$")
 PROCESS_DEFAULTS["stages"] = {st: dict(STAGE_DEFAULTS) for st in STAGES}
+PROCESS_DEFAULTS["stages"]["analyze"]["where"] = "any"
 PROCESS_DEFAULTS["models"] = {st: None for st in STAGES}
 # Stage thresholds: one task per stage session, run as soon as one waits - the defaults.
 # Raise review's batch/min when reviews pile up (fewer, fuller sessions; tasks wait longer).
@@ -394,7 +397,10 @@ def process_errors(cfg):
             errs.append("process.stages.%s must be a mapping (%s)" % (st, ", ".join(STAGE_KEYS)))
             continue
         for k, x in v.items():
-            if k not in STAGE_KEYS:
+            if st == "analyze" and k == "where":
+                if str(x).strip().lower() not in ANALYZE_WHERE:
+                    errs.append("process.stages.analyze.where must be one of %s" % ", ".join(ANALYZE_WHERE))
+            elif k not in STAGE_KEYS:
                 errs.append("process.stages.%s.%s: unknown key (known: %s)" % (st, k, ", ".join(STAGE_KEYS)))
             elif not _in_range(x, *STAGE_LIMITS[k]):
                 errs.append("process.stages.%s.%s must be %d..%d" % ((st, k) + STAGE_LIMITS[k]))
@@ -518,6 +524,9 @@ def process_of(cfg):
             if k in v and _in_range(v[k], *STAGE_LIMITS[k]):
                 out["stages"][st][k] = int(v[k])
                 explicit.append("stages.%s.%s" % (st, k))
+        if st == "analyze" and str(v.get("where", "")).strip().lower() in ANALYZE_WHERE:
+            out["stages"][st]["where"] = str(v["where"]).strip().lower()
+            explicit.append("stages.analyze.where")
     md = p.get("models") if isinstance(p.get("models"), dict) else {}
     for st in STAGES:
         if st in md and model_ok(md[st]):

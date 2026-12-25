@@ -9,7 +9,7 @@ type: feature
 # change). Empty = behaviour: a red test first, a review. The gates check it against the changed files.
 change_kind: ""
 # TODO → ANALYSIS → IN_PROGRESS → NEEDS_REVIEW → CODE_COMPLETE → DEPLOYED → VERIFIED → DONE
-# side: BLOCKED | DEFERRED (+ absorbed_by) | VERIFY_FAIL (→ ANALYSIS)
+# side: BLOCKED | DEFERRED (+ absorbed_by: T-NNN, or dropped: decisions.md #N on the owner's decision) | VERIFY_FAIL (→ ANALYSIS)
 status: TODO
 # sub-stage inside IN_PROGRESS, written by the stage that finished its work: red-tests | implement
 # (set to red-tests in the edit that moves the task into IN_PROGRESS - the stage gate requires it)
@@ -101,6 +101,10 @@ tail_code: ""
 - [ ] <criterion, checkable>
 - [ ] Failure branch: <input that reproduces the defect / edge case> → <expected>, verified by <data / log>
 - [ ] Test that fails without the change: `<test name>`
+
+## Autonomy
+
+<What the stages may decide here themselves, or must not, beyond docs/process/handoff.md.>
 
 ## Tests
 

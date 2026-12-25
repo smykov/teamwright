@@ -7,6 +7,7 @@ the plan stages the records do not cover. It writes nothing and decides nothing:
 finding names its evidence, and the owner says what happens to the record.
 
   python3 tw-groom.py [--project P] [--json] [--old-days N]
+  python3 tw-groom.py [--project P] [--json] --check FILE|-     (proposals of /teamwright:groom)
 
 Per record (open = not DONE or DEFERRED):
   possibly-done      TODO/BLOCKED, and a commit after the record's last change names the task
@@ -20,11 +21,27 @@ Per record (open = not DONE or DEFERRED):
   duplicate          another open task with the same title, or the same class and an
                      overlapping seam
   absorbed-done      DEFERRED, and its absorbed_by task is DONE: check the remainder
+  nothing-left       not finished, yet every Acceptance item is checked, with no open follow-up
+                     and no unfinished dependency
+  depends-on-deferred  waits for a DEFERRED task, so it never gets ready
+  dropped-no-decision  DEFERRED with `dropped:` that names no row of docs/decisions.md
+Per open task, `remaining` (--json): open Acceptance items with their numbers, open follow-ups,
+unfinished dependencies, status and stage, and what the owner dismissed for it.
 Per plan stage (docs/plan.md, Stages table; tasks belong to a stage by the FR-NN they name):
   stage-empty, frs-without-tasks, release-stage-empty, plan-status-stale, and
   milestone-stage-missing (a milestone stage in .teamwright/progress.json not in the plan).
+
+--check reads a JSON list of proposals and says which may go to the owner:
+  {"id", "action", "target"?, "priority"?, "reason", "evidence": [{"item"?: N, "ref"}]}
+  action  keep | narrow | done | absorbed | duplicate | drop | split | priority | ask
+  ref     a commit of this branch, a path (`a.py:12`), or a task id
+Refused: a ref, id or target that does not exist, a loop of targets, two proposals for a task.
+`done` needs a ref for every Acceptance item: otherwise it becomes `narrow`, and `ask` when the
+task has no Acceptance. A proposal listed in docs/tasks/_groom-dismissed.jsonl is left out
+until the task's record or the files of its seam change.
 """
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -37,6 +54,9 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 FOLLOW_UP_MAX = 10   # open checklist items one from-follow-up task may hold
 OLD_DAYS = 90
+DISMISSED = "docs/tasks/_groom-dismissed.jsonl"
+ACTIONS = ("keep", "narrow", "done", "absorbed", "duplicate", "drop", "split", "priority", "ask")
+SECOND_CHECK = ("done", "absorbed", "duplicate")   # a checkable claim that closes a task
 RELEASE_RE = re.compile(r"(?i)\b(release|ship(ped|ping)?|launch|e2e|end-to-end|go-live)\b|релиз|выпуск")
 NOT_STARTED_RE = re.compile(r"(?i)^\W*(not started|planned|todo)\b|^\W*не\s+начат")
 PATH_RE = re.compile(r"`([^`\s<>*]+)`")
@@ -96,6 +116,52 @@ def _paths_in(text, line_refs_only=False):
     return out
 
 
+def acceptance(task, text):
+    """[(number, done, text)] of the record's Acceptance items, numbered from 1."""
+    items = re.findall(r"(?m)^\s*[-*]\s*\[([ xX])\]\s*(.*)$", task.section(text, "Acceptance"))
+    return [(n, mark != " ", body.strip()) for n, (mark, body) in enumerate(items, 1)]
+
+
+def decision_rows(project):
+    try:
+        text = open(os.path.join(project, "docs", "decisions.md"), encoding="utf-8", errors="replace").read()
+    except OSError:
+        return set()
+    return set(re.findall(r"(?m)^\|\s*(\d+)\s*\|", text))
+
+
+def dismissed(project):
+    """{(task, action, target): state} of docs/tasks/_groom-dismissed.jsonl, last line wins."""
+    out = {}
+    try:
+        lines = open(os.path.join(project, *DISMISSED.split("/")), encoding="utf-8", errors="replace").read()
+    except OSError:
+        return out
+    for line in lines.splitlines():
+        try:
+            r = json.loads(line)
+            out[(r["task"], r["action"], r.get("target") or "")] = r.get("state")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return out
+
+
+def state_of(project, tid, seam_paths):
+    """A fingerprint of the record and the files of its seam, as they are in the tree."""
+    h = hashlib.sha256()
+    files = ["docs/tasks/%s.md" % tid]
+    if seam_paths:
+        rc, out = _git(project, "ls-files", "-co", "--exclude-standard", "--", *sorted(seam_paths))
+        files += sorted(set(out.splitlines())) if rc == 0 else []
+    for f in files:
+        h.update(f.encode() + b"\0")
+        try:
+            h.update(open(os.path.join(project, f), "rb").read())
+        except OSError:
+            h.update(b"missing")
+    return h.hexdigest()[:16]
+
+
 def _title_key(title):
     return re.sub(r"\W+", " ", (title or "").lower()).strip()
 
@@ -115,7 +181,11 @@ def collect(project, old_days=OLD_DAYS, now=None):
     dirty = {m.group(1) for m in re.finditer(r"docs/tasks/([^/\s]+)\.md$", out, re.M)} if rc == 0 else set()
     rc, out = _git(project, "rev-parse", "--is-shallow-repository")
     shallow = rc == 0 and out.strip() == "true"
-    rows = []
+    rows, remaining = [], []
+    fus = {}
+    for f in task.follow_ups(os.path.join(project, "docs", "tasks")) if hasattr(task, "follow_ups") else []:
+        fus.setdefault(f["task"], []).append(f["text"])
+    decided, gone = decision_rows(project), dismissed(project)
     for t in nxt._sorted(tasks.values()):
         tid = t["id"]
         e = extra.get(tid) or {}
@@ -132,11 +202,36 @@ def collect(project, old_days=OLD_DAYS, now=None):
             if ab and ab in tasks and tasks[ab]["status"] == "DONE":
                 add("absorbed-done", "absorbed_by %s is DONE: check what is left against the current code "
                     "(close, or a new task for the remainder)" % ab, ["docs/tasks/%s.md" % ab])
+            if t.get("dropped"):
+                m = re.search(r"decisions\.md\s*#\s*(\d+)", t["dropped"])
+                if not m or m.group(1) not in decided:
+                    add("dropped-no-decision", "`dropped: %s` names no row of docs/decisions.md: dropping a "
+                        "task is the owner's decision" % t["dropped"])
         if t["status"] in nxt.CLOSED:
             if findings:
                 rows.append({"id": tid, "title": t["title"], "status": t["status"], "priority": t["priority"],
                              "age_days": None, "findings": findings})
             continue
+        acc = acceptance(task, text)
+        left = {"id": tid, "title": t["title"], "status": t["status"], "stage": t.get("stage_field") or "",
+                "priority": t["priority"], "effective_priority": "P%d" % eff[tid][0] if eff[tid][0] < 9 else t["priority"],
+                "acceptance_total": len(acc),
+                "acceptance_open": [{"n": n, "text": x} for n, done, x in acc if not done],
+                "follow_ups_open": fus.get(tid, []),
+                "depends_open": [d for d in t["depends_on"] if (tasks.get(d) or {}).get("status") not in nxt.CLOSED],
+                "depends_deferred": [d for d in t["depends_on"] if (tasks.get(d) or {}).get("status") == "DEFERRED"]}
+        left["nothing_left"] = bool(acc) and not (left["acceptance_open"] or left["follow_ups_open"]
+                                                  or left["depends_open"] or left["depends_deferred"])
+        mine = [k for k in gone if k[0] == tid]
+        now_state = state_of(project, tid, paths) if mine else None
+        left["dismissed"] = sorted({k[1] for k in mine if gone[k] == now_state})
+        remaining.append(left)
+        if left["nothing_left"] and t["status"] in ("TODO", "ANALYSIS", "IN_PROGRESS", "BLOCKED"):
+            add("nothing-left", "all %d Acceptance item(s) are checked, with no open follow-up or dependency, "
+                "and the task is %s" % (len(acc), t["status"]))
+        if left["depends_deferred"]:
+            add("depends-on-deferred", "waits for %s, which is DEFERRED: it never gets ready"
+                % ", ".join(left["depends_deferred"]), left["depends_deferred"])
         if t["status"] in ("TODO", "BLOCKED") and last:
             named = commits_naming(project, tid, last)
             if named:
@@ -191,7 +286,8 @@ def collect(project, old_days=OLD_DAYS, now=None):
     frs_of = {tid: set(prog.FR_RE.findall((extra.get(tid) or {}).get("text", ""))) for tid in tasks}
     stages = []
     for sg in prog.stages_of(project):
-        sel = [tid for tid in tasks if frs_of[tid] & set(sg["frs"])]
+        sel = [tid for tid in tasks if frs_of[tid] & set(sg["frs"]) and not (
+            tasks[tid]["status"] == "DEFERRED" and tasks[tid].get("dropped"))]   # dropped work covers nothing
         done = [tid for tid in sel if tasks[tid]["status"] == "DONE"]
         covered = {f for tid in sel for f in frs_of[tid]}
         release = bool(RELEASE_RE.search("%s %s" % (sg["stage"], sg["done_when"])))
@@ -226,10 +322,140 @@ def collect(project, old_days=OLD_DAYS, now=None):
     for x in [y for sg in stages for y in sg["findings"]] + milestone:
         counts[x["kind"]] = counts.get(x["kind"], 0) + 1
     return {"installed": True, "open": len(open_ids), "records": [r for r in rows if r["findings"]],
+            "remaining": remaining,
             "stages": stages, "milestone": milestone, "counts": dict(sorted(counts.items())),
             "old_days": old_days,
             "warnings": ["shallow clone: record history is cut, so possibly-done, seam-changed and old are "
                          "incomplete - git fetch --unshallow"] if shallow else []}
+
+
+def _ref_problem(project, tasks, ref):
+    """Why a named commit, path or task id is no evidence; None when it exists."""
+    ref = str(ref or "").strip().strip("`")
+    if not ref:
+        return "an empty reference"
+    if re.fullmatch(r"[A-Z][A-Z0-9]*-\d+", ref):
+        return None if ref in tasks else "no task %s" % ref
+    if re.fullmatch(r"[0-9a-f]{7,40}", ref):
+        if _git(project, "merge-base", "--is-ancestor", ref, "HEAD")[0] == 0:
+            return None
+        return "no commit %s on this branch" % ref
+    m = re.fullmatch(r"(.+?)(?::(\d+)(?:-(\d+))?)?", ref)
+    path = os.path.realpath(os.path.join(project, m.group(1)))
+    if not path.startswith(os.path.realpath(project) + os.sep) or not os.path.exists(path):
+        return "no path %s in the tree" % m.group(1)
+    if m.group(2):
+        try:
+            count = len(open(path, encoding="utf-8", errors="replace").read().splitlines())
+        except OSError:
+            return "%s is not a file" % m.group(1)
+        if not 1 <= int(m.group(3) or m.group(2)) <= count or int(m.group(2)) < 1:
+            return "%s has %d line(s), not line %s" % (m.group(1), count, m.group(3) or m.group(2))
+    return None
+
+
+def check(project, proposals):
+    """Which proposals may go to the owner: {"proposals", "refused", "dismissed"}; None without
+    task records. Writes nothing."""
+    data = collect(project)
+    if data is None:
+        return None
+    nxt, prog, par = _load("tw-next"), _load("tw-progress"), _load("tw-parallel")
+    task, _config = nxt._load_helpers(project)
+    tasks = nxt.load_tasks(project, task)
+    extra = prog.records(project, task)
+    left = {r["id"]: r for r in data["remaining"]}
+    gone = dismissed(project)
+    seen, kept, refused, quiet = {}, [], [], []
+    for p in proposals:
+        seen[str(p.get("id"))] = seen.get(str(p.get("id")), 0) + 1
+
+    def why_not(p):
+        tid, action, target = p["id"], p["action"], p["target"]
+        if tid not in tasks:
+            return "no task %s" % tid
+        if tid not in left:
+            return "%s is %s already" % (tid, tasks[tid]["status"])
+        if seen[tid] > 1:
+            return "%d proposals for %s: one task, one proposal" % (seen[tid], tid)
+        if action not in ACTIONS:
+            return "unknown action %r (%s)" % (action, " | ".join(ACTIONS))
+        if action in ("absorbed", "duplicate"):
+            if target == tid or target not in tasks:
+                return "target %s is %s" % (target or "-", "the task itself" if target == tid else "no task")
+            if tasks[target]["status"] == "DEFERRED":
+                return "target %s is DEFERRED: nobody works on it" % target
+        if action == "priority" and p.get("priority") not in nxt.PRIO:
+            return "priority %r is not P0..P3" % p.get("priority")
+        for e in p["evidence"]:
+            bad = _ref_problem(project, tasks, e.get("ref") if isinstance(e, dict) else e)
+            if bad:
+                return "evidence: " + bad
+        return None
+
+    for raw in proposals:
+        p = {"id": str(raw.get("id") or ""), "action": str(raw.get("action") or "").strip().lower(),
+             "target": str(raw.get("target") or "").strip(), "reason": str(raw.get("reason") or "").strip(),
+             "evidence": raw.get("evidence") if isinstance(raw.get("evidence"), list) else []}
+        if raw.get("priority"):
+            p["priority"] = str(raw["priority"]).strip().upper()
+        why = why_not(p)
+        if why:
+            refused.append(dict(p, why=why))
+        else:
+            kept.append(p)
+    # a loop: each task handed to another one until the first comes back
+    edge = {tid: e.get("absorbed_by") for tid, e in extra.items() if e.get("absorbed_by")}
+    edge.update({p["id"]: p["target"] for p in kept if p["action"] in ("absorbed", "duplicate")})
+
+    def loops(tid):
+        path, x = set(), tid
+        while x in edge and x not in path:
+            path.add(x)
+            x = edge[x]
+        return x in path
+    out = []
+    for p in kept:
+        tid = p["id"]
+        if p["action"] in ("absorbed", "duplicate") and loops(tid):
+            refused.append(dict(p, why="a loop: %s -> %s comes back to itself" % (tid, p["target"])))
+            continue
+        r = left[tid]
+        if p["action"] in ("done", "narrow"):
+            proven = {e.get("item") for e in p["evidence"] if isinstance(e, dict)}
+            missing = [n for n in range(1, r["acceptance_total"] + 1) if n not in proven]
+            p["items_left"] = missing
+            if p["action"] == "done" and not r["acceptance_total"]:
+                p.update(action="ask", note="proposed as done, but the record has no Acceptance to prove")
+            elif p["action"] == "done" and missing:
+                p.update(action="narrow", note="proposed as done, but no evidence for item(s) %s"
+                         % ", ".join(map(str, missing)))
+        key = (tid, p["action"], p["target"])
+        state = state_of(project, tid, par.seam_paths(tasks[tid].get("seam")))
+        if gone.get(key) == state:
+            quiet.append(p)
+            continue
+        line = {"task": tid, "action": p["action"], "state": state}
+        if p["target"]:
+            line["target"] = p["target"]
+        p.update(title=r["title"], status=r["status"], second_check=p["action"] in SECOND_CHECK,
+                 dependents=[x["id"] for x in data["remaining"] if tid in tasks[x["id"]]["depends_on"]],
+                 follow_ups_open=r["follow_ups_open"], dismiss_line=json.dumps(line, sort_keys=True))
+        out.append(p)
+    return {"proposals": out, "refused": refused, "dismissed": quiet, "dismissed_file": DISMISSED}
+
+
+def show_check(res):
+    for p in res["proposals"]:
+        print("  %s %s%s%s%s" % (p["id"], p["action"], " " + p["target"] if p["target"] else "",
+                                 " (second check)" if p["second_check"] else "",
+                                 "; waits for it: " + ", ".join(p["dependents"]) if p["dependents"] else ""))
+        if p.get("note"):
+            print("    %s" % p["note"])
+    for p in res["refused"]:
+        print("  refused %s %s: %s" % (p["id"] or "-", p["action"] or "-", p["why"]))
+    for p in res["dismissed"]:
+        print("  dismissed before %s %s" % (p["id"], p["action"]))
 
 
 def show(data):
@@ -262,7 +488,24 @@ def main(argv=None):
     ap.add_argument("--project", default=os.getcwd())
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--old-days", type=int, default=OLD_DAYS)
+    ap.add_argument("--check", metavar="FILE", help="check a JSON list of proposals (- = stdin)")
     a = ap.parse_args(argv)
+    if a.check:
+        try:
+            raw = sys.stdin.read() if a.check == "-" else open(a.check, encoding="utf-8").read()
+            proposals = json.loads(raw)
+        except (OSError, ValueError) as e:
+            print("tw-groom: cannot read the proposals: %s" % e, file=sys.stderr)
+            return 2
+        if not isinstance(proposals, list) or not all(isinstance(p, dict) for p in proposals):
+            print("tw-groom: the proposals are a JSON list of objects", file=sys.stderr)
+            return 2
+        res = check(os.path.abspath(a.project), proposals)
+        if res is None:
+            print("tw-groom: no docs/tasks here", file=sys.stderr)
+            return 2
+        print(json.dumps(res, ensure_ascii=False, indent=2)) if a.json else show_check(res)
+        return 0
     data = collect(os.path.abspath(a.project), a.old_days)
     if data is None:
         print("tw-groom: no docs/tasks here", file=sys.stderr)

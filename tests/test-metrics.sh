@@ -520,4 +520,12 @@ done
 git add -A && git commit -qm init
 python3 "$KIT/scripts/tw-next.py" --project "$P9" --json >/dev/null 2>&1; expect_rc "the router reads a record with escaped_from" 0 "$?"
 
+# stops for a person, by cause (#117)
+P10="$TMP/stops"; mkdir -p "$P10/docs/tasks" && cd "$P10" && git init -q -b main .
+printf -- '---\nid: T-1\ntype: bug\nstatus: IN_PROGRESS\n---\n## Handoff\n\n### 1 — analyze — evidence\nQuestion: a?\nAnswer: b\n\n### 2 - implement - access\nQuestion: c?\nAnswer:\n' > docs/tasks/T-1.md
+echo '{}' > docs/tasks/T-1.ready.json
+git add -A && git commit -qm "chore(task): T-1 TODO→ANALYSIS"
+expect_rc "stops for a person: counted by cause, with the tasks that had a check" "1 2 access:1 evidence:1" \
+  "$(python3 "$M" --json | python3 -c 'import json,sys; s=json.load(sys.stdin)["acceptance"]["stops"]["all"]; print(s["queued_tasks"], s["stops"], " ".join("%s:%d" % x for x in sorted(s["by_cause"].items())))')"
+python3 "$M" | grep -q '^### Stops for a person' && ok "stops for a person: markdown table" || bad "stops for a person: markdown table"
 finish

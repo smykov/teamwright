@@ -19,6 +19,7 @@ Start with the [README](../README.md): what the kit does, the quickstart and the
 3. [roles.md](process/roles.md) — who does what, and why each boundary exists.
 4. [sessions.md](process/sessions.md) — session types, stages, the outcome contract, passes and parallel worktrees, when to stop and ask.
 5. [stage-protocol.md](process/stage-protocol.md) — what every stage session does: context tools, batch, roles, outcome.
+   When it meets a question and nobody can answer: [handoff.md](process/handoff.md).
 6. [principles.md](process/principles.md) — enforcement tiers and how principles are amended.
 7. [metrics.md](process/metrics.md) — what is measured, from which source, and the known biases.
 8. [tools.md](process/tools.md) — tool capabilities, providers and toolchain runners.

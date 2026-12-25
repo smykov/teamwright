@@ -9,7 +9,7 @@ The repository is both the marketplace and the plugin:
 ```
 .claude-plugin/marketplace.json   marketplace "teamwright", one entry: plugin "teamwright", source "."
 .claude-plugin/plugin.json        plugin manifest (name, version, description, author, license, keywords)
-commands/ or skills/              /teamwright:adopt, :init, :requirements, :flow, :router, :analyze, :red-tests, :implement, :review, :verify, :parallel, :sprint, :reconfigure, :status, :progress, :blockers, :settings, :update, :improve, :metrics, :feedback (default scan locations)
+commands/ or skills/              /teamwright:adopt, :init, :requirements, :flow, :router, :analyze, :red-tests, :implement, :review, :verify, :parallel, :sprint, :groom, :reconfigure, :status, :progress, :blockers, :settings, :update, :improve, :metrics, :feedback (default scan locations)
 scripts/tw-install.py             deterministic installer called by those commands
 scripts/tw-next.py                read-only router for /teamwright:flow, :router and the stage commands (next action, stage, candidates; JSON or summary)
 scripts/tw-progress.py            read-only progress report for /teamwright:progress (JSON or summary)
@@ -19,7 +19,7 @@ scripts/tw-context.py             read-only: does the context tool index the are
 scripts/tw-process.py             read-only: review findings, send-backs, settings history and render drift, DRAIN exceptions, record sizes; --since / --split-date (improve)
 scripts/tw-parallel.py            parallel tasks: group by disjoint seams, worktrees on tw/<ID>, context index per worktree, headless stage runs, status, journal merge
 scripts/tw-sprint.py              candidates for the autonomous queue (dependencies, seams, what could stop a chain, user-value group), their Issues and label
-scripts/tw-groom.py               read-only: facts about the open backlog (possibly done, stale seams, settled blocks, plan stages with no task)
+scripts/tw-groom.py               read-only: facts about the open backlog (what is left, possibly done, stale seams, settled blocks, plan stages with no task) and the check of grooming proposals (groom, sprint)
 scripts/tw-doctor.py              read-only: what the project and its autonomous contour still need, one check per requirement (adopt, status, update, sprint)
 providers/<capability>/<provider>.md   tool adapters (read by the installer, not copied wholesale)
 template/                         files installed into a project
@@ -230,6 +230,37 @@ stage by the FR-NN they name): `stage-empty`, `release-stage-empty`, `frs-withou
 `plan-status-stale`, and `milestone-stage-missing` for a `.teamwright/progress.json` milestone
 stage the plan no longer has. `tw-sprint.py` shows each candidate's findings (`groom`) and warns,
 never excludes. It decides nothing: the owner says what happens to each record.
+Also flagged: `nothing-left` (every Acceptance item checked, no open follow-up or dependency, and
+the task not finished), `depends-on-deferred` (waits for a task nobody works on) and
+`dropped-no-decision` (`dropped:` names no row of `docs/decisions.md`). `remaining` in the JSON
+holds, per open task, its open Acceptance items by number, open follow-ups and dependencies.
+
+`--check FILE|-` takes the proposals of `/teamwright:groom` as a JSON list and says which may go
+to the owner. Refused: evidence that does not exist (a commit not on this branch, a path or line
+not in the tree, an unknown task), a target that is missing or `DEFERRED`, a loop of targets, two
+proposals for one task. A `done` without evidence for every Acceptance item becomes `narrow`. It
+checks that evidence exists, not that it proves the point: that is the second agent's and the
+owner's part. What the owner turned down is kept in `docs/tasks/_groom-dismissed.jsonl` with a
+fingerprint of the record and its seam, and is not proposed again until either changes.
+
+## tw-ready.py: may the contour take this task
+
+`python3 scripts/tw-ready.py check [ID ...]` says what each task still lacks to be finished with
+nobody to ask: a filled Acceptance with a `Failure branch:` line, `surface`, no unanswered OQ-NN, a
+readiness check of this version of the record. `record ID --questions FILE` writes that check,
+`docs/tasks/<ID>.ready.json`, after the dry run of `/teamwright:sprint`: each question needs an
+answer and a place in the record where a stage reads it. `--approved` (with
+`process.stages.analyze.where: local`) and `--anyway` need the owner's own recorded answer; at a
+terminal outside Claude Code the person is the owner. Agents cannot write the file (state guard).
+
+The hash covers the title, type, kind, dependencies, surface, Context, Acceptance, Rollback and
+Autonomy (without Assumptions), not the status or what the stages write. An approval also covers the
+`analysis` block and the files its evidence and seam name.
+
+`tw-sprint.py issues --start` and the router's `headless` both ask it. The router asks before the
+first stage of a chain only: a task past analysis goes on, so with `where: any` a label set by hand
+on a task that was analysed in a session is not checked. Inside a job (`CI`, `GITHUB_ACTIONS`,
+`GITLAB_CI` or `TEAMWRIGHT_HEADLESS`) the stage command refuses such a task too.
 
 ## tw-doctor.py: what is still missing
 

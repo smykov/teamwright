@@ -123,6 +123,7 @@ def records(project, task, only=None):
             "recurrence_of": [x for x in re.split(r"[\s,\[\]'\"]+", s("recurrence_of")) if x],
             "class": s("class"),
             "absorbed_by": s("absorbed_by"),
+            "dropped": s("dropped"),
             "feature": s("feature"),
             "design_ref": s("design_ref"),
             "open_items": len(re.findall(r"^\s*- \[ \]", body, re.M)),
@@ -544,6 +545,7 @@ def sprint_left(tw, task, project, tasks, extra, cands, oqs, github):
                "waits_for": [d for d in t["depends_on"] if d not in by_id or by_id[d]["status"] != "DONE"],
                "overlaps": shared.get(tid, []),
                "absorbed_by": (extra.get(tid) or {}).get("absorbed_by") or None,
+               "dropped": (extra.get(tid) or {}).get("dropped") or None,
                "issue": pick(issue, ("number", "state", "url", "note")),
                "pull_request": pick(pr, ("number", "url", "no_checks", "failed_checks"))}
         p = []
@@ -601,7 +603,8 @@ def human_sprint(r):
     for t in a["open_tasks"]:
         if t["status"] == "DEFERRED":
             lines.append("  - %s: DEFERRED%s" % (t["id"], ", continued by " + t["absorbed_by"]
-                                                if t["absorbed_by"] else ""))
+                                                if t["absorbed_by"] else
+                                                ", dropped (%s)" % t["dropped"] if t["dropped"] else ""))
     lines += ["  - %(id)s: %(status)s, only on %(branch)s" % t for t in a["branch_only"]]
     lines += ["  - %s: in %s, no task record" % (i, a["path"]) for i in a["no_record"]]
     if a["branches_skipped"]:

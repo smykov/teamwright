@@ -92,6 +92,72 @@ expect_rc "a shallow clone is said" "1" \
 before="$(git status --porcelain)"
 python3 "$G" --project . | grep -q "^open tasks: " && ok "human output" || bad "human output"
 expect_rc "read-only: the tree is unchanged" "$before" "$(git status --porcelain)"
+
+# ---- what is left on each open task, and the check of proposals (#109) ----
+q="$TMP/left"; mkdir -p "$q/app" "$q/docs" "$q/.teamwright"; cd "$q" || exit 1
+git init -q -b main .
+printf 'l1\nl2\nl3\n' > app/a.py; echo b > app/b.py
+printf '| # | Date | Task | Question | Was | Decided | Why | Proposed by | Decided by |\n|---|---|---|---|---|---|---|---|---|\n| 1 | d | T-7 | q | w | **drop** | y | agent | owner |\n' > docs/decisions.md
+mk T-1 TODO 'analysis:' '  seam: "app/a.py"'
+printf '\n## Acceptance\n\n- [x] first\n- [ ] second\n- [ ] Failure branch: third\n\n## Tests\n\n- [ ] not acceptance\n' >> docs/tasks/T-1.md
+mk T-2 CODE_COMPLETE; printf '\n## Acceptance\n\n- [x] only\n' >> docs/tasks/T-2.md
+mkdir -p docs/tasks/T-2.follow-ups; printf -- '- [ ] T-2 r1#1 Low naming: rename x (app/a.py)\n- [x] T-2 r1#2 Low y - closed: no\n' > docs/tasks/T-2.follow-ups/r1.md
+mk T-3 BLOCKED; printf '\n## Acceptance\n\n- [x] a\n- [x] b\n' >> docs/tasks/T-3.md
+mk T-4 TODO 'depends_on: [T-1, T-7]'; printf '\n## Acceptance\n\n- [ ] x\n' >> docs/tasks/T-4.md
+mk T-5 TODO; mk T-6 TODO 'absorbed_by: T-5'
+mk T-7 DEFERRED 'dropped: "decisions.md #1"'; mk T-8 DEFERRED 'dropped: "decisions.md #9"'; mk T-9 DONE
+printf '# Plan\n\n## Stages\n\n| Stage | Scope (FR-NN) | Done when | Target date | Status |\n|---|---|---|---|---|\n| 0 — A | FR-01 | runs | x | in work |\n' > docs/plan.md
+printf '\nFR-01\n' >> docs/tasks/T-7.md
+git add -A; git commit -qm init; HEAD="$(git rev-parse --short HEAD)"
+left() { python3 "$G" --project . --json | python3 -c "import json,sys; d=json.load(sys.stdin); r=[x for x in d['remaining'] if x['id']=='$1'][0]; print($2)"; }
+expect_rc "partly done: the open Acceptance items, with their numbers" "[(2, 'second'), (3, 'Failure branch: third')] 3 False" \
+  "$(left T-1 "[(i['n'], i['text']) for i in r['acceptance_open']], r['acceptance_total'], r['nothing_left']")"
+expect_rc "an open follow-up is left, a closed one is not" "1 False" "$(left T-2 "len(r['follow_ups_open']), r['nothing_left']")"
+expect_rc "nothing left" "True" "$(left T-3 "r['nothing_left']")"
+expect_rc "nothing left is a finding on a task not yet finished" "['nothing-left']" "$(kinds T-3 | sed "s/, 'settled'//")"
+expect_rc "no Acceptance items: not 'nothing left'" "0 False" "$(left T-5 "r['acceptance_total'], r['nothing_left']")"
+expect_rc "unfinished dependencies, the dropped one apart" "['T-1'] ['T-7']" "$(left T-4 "r['depends_open'], r['depends_deferred']")"
+expect_rc "a task that waits for a DEFERRED one never gets ready" "['depends-on-deferred', 'no-seam']" "$(kinds T-4)"
+expect_rc "dropped with the owner's decision on record" "[]" "$(kinds T-7)"
+expect_rc "dropped with no such decision" "['dropped-no-decision']" "$(kinds T-8)"
+expect_rc "an FR named only by a dropped task is not covered" "['stage-empty']" "$(stage 0)"
+check() { python3 "$G" --project . --check - --json; }
+row() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
+# P1 [ITEM REF]... : T-1 proposed as done (arguments, not JSON in "$(...)": bash 3.2 mangles nested quotes)
+P1() { python3 -c 'import json,sys; a=sys.argv[1:]; print(json.dumps([{"id": "T-1", "action": "done", "reason": "r", "evidence": [{"item": int(n), "ref": r} for n, r in zip(a[::2], a[1::2])]}]))' "$@"; }
+expect_rc "done with evidence for every item: accepted, a second check is owed" "[('done', True)] []" \
+  "$(P1 1 "$HEAD" 2 "app/a.py:2" 3 "T-9" | check | row "[(p['action'], p['second_check']) for p in d['proposals']], d['refused']")"
+expect_rc "done with an item unproven: narrow, naming it" "[('narrow', [3])]" \
+  "$(P1 1 "$HEAD" 2 "app/a.py:2" | check | row "[(p['action'], p['items_left']) for p in d['proposals']]")"
+expect_rc "done with no Acceptance to prove: a question for the owner" "['ask']" \
+  "$(printf '[{"id": "T-5", "action": "done", "reason": "r", "evidence": [{"ref": "%s"}]}]' "$HEAD" | check | row "[p['action'] for p in d['proposals']]")"
+for ref in deadbeef1 app/none.py:1 app/a.py:99 T-404 ../outside; do
+  expect_rc "evidence that does not exist ($ref): refused" "0 1" "$(P1 1 "$ref" | check | row "len(d['proposals']), len(d['refused'])")"
+done
+expect_rc "a commit that is not in this branch: refused" "1" \
+  "$(P1 1 "$(git commit-tree "HEAD^{tree}" -m side)" | check | row "len(d['refused'])")"
+expect_rc "a duplicate loop: both refused" "[] ['T-1', 'T-2']" \
+  "$(echo '[{"id": "T-1", "action": "duplicate", "target": "T-2", "reason": "r"}, {"id": "T-2", "action": "duplicate", "target": "T-1", "reason": "r"}]' | check | row "d['proposals'], [x['id'] for x in d['refused']]")"
+expect_rc "a loop through a record's absorbed_by: refused" "1" \
+  "$(echo '[{"id": "T-5", "action": "absorbed", "target": "T-6", "reason": "r"}]' | check | row "len(d['refused'])")"
+expect_rc "a target that is dropped, missing or the task itself: refused" "3" \
+  "$(echo '[{"id": "T-1", "action": "duplicate", "target": "T-7"}, {"id": "T-2", "action": "absorbed", "target": "T-404"}, {"id": "T-3", "action": "duplicate", "target": "T-3"}]' | check | row "len(d['refused'])")"
+expect_rc "drop: the dependents are named, no second check" "[(['T-4'], False)]" \
+  "$(echo '[{"id": "T-1", "action": "drop", "reason": "r"}]' | check | row "[(p['dependents'], p['second_check']) for p in d['proposals']]")"
+expect_rc "a closed or unknown task, an unknown action, two proposals for one task: refused" "5" \
+  "$(echo '[{"id": "T-9", "action": "drop"}, {"id": "T-404", "action": "drop"}, {"id": "T-1", "action": "tidy"}, {"id": "T-2", "action": "drop"}, {"id": "T-2", "action": "keep"}]' | check | row "len(d['refused'])")"
+echo 'not json' | check > /dev/null 2>&1; expect_rc "proposals that are not JSON: exit 2" 2 "$?"
+# a dismissed proposal stays away until the record or its seam changes
+drop1() { echo '[{"id": "T-1", "action": "drop", "reason": "r"}]' | check; }
+drop1 | row "json.dumps(d['proposals'][0]['dismiss_line'])" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))' > docs/tasks/_groom-dismissed.jsonl
+expect_rc "dismissed: not proposed again" "[] ['T-1']" "$(drop1 | row "d['proposals'], [x['id'] for x in d['dismissed']]")"
+expect_rc "dismissed: another action on the task still is" "1" "$(echo '[{"id": "T-1", "action": "duplicate", "target": "T-2"}]' | check | row "len(d['proposals'])")"
+expect_rc "dismissed: the facts name it" "['drop']" "$(left T-1 "r['dismissed']")"
+echo z >> app/a.py; expect_rc "its seam changed: proposed again" "1" "$(drop1 | row "len(d['proposals'])")"; git checkout -q app/a.py
+expect_rc "the seam is back: dismissed" "0" "$(drop1 | row "len(d['proposals'])")"
+echo note >> docs/tasks/T-1.md; expect_rc "its record changed: proposed again" "1" "$(drop1 | row "len(d['proposals'])")"; git checkout -q docs/tasks/T-1.md
+before="$(git status --porcelain)"; drop1 > /dev/null
+expect_rc "--check writes nothing" "$before" "$(git status --porcelain)"
 cd "$KIT" || exit 1
 
 finish

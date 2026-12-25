@@ -96,7 +96,7 @@ jobs:
       - name: Journal from the previous job
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: .teamwright/logs
+          path: .teamwright/logs/*.jsonl      # the journal; gate results stay in the job that made them
           key: teamwright-state-${{ github.run_id }}
           restore-keys: teamwright-state-
       - name: Ask the router
@@ -198,10 +198,15 @@ Before the first run, and after each update, `python3 "$TEAMWRIGHT_KIT/scripts/t
 
 `concurrency` keeps one stage running per repository (reviewers one at a time); when only owner decisions are left (push, an escalation, `NEEDS_OWNER`), `run` is false and the chain stops until a person acts.
 
+**A task has to be ready first.** With nobody to answer, a question stops the chain, and the next session reads everything again. So the router starts a chain only on a task with a readiness check (`docs/tasks/<ID>.ready.json`, written by `/teamwright:sprint`): Acceptance and its failure branch are there, no question is open, and a dry run over the five stages found nothing left to ask. The tasks it passes over are in `headless.decisions` with the reason; post them on the Issue if your workflow talks to it. With `process.stages.analyze.where: local` the analysis is yours too: you go through the questions and the design in your own session, and the contour starts at red-tests.
+
+A stage that still has to stop leaves its question in the task's `## Handoff`; answer it with `/teamwright:blockers` and push. Small choices a stage made itself are under `## Autonomy` › `### Assumptions`: put that section into the pull request's text (`sed -n '/^### Assumptions/,/^##* /p' docs/tasks/<ID>.md`).
+
 What survives between jobs, and why:
 
 - **The gates' evidence is committed.** When the review gate lets a review record through, and the verify gate a verify or acceptance record, each writes a stamp next to it (`docs/tasks/<ID>.reviews/<n>.gate.json`, `.verify/<n>.gate.json`, `.validation/<n>.gate.json`: who wrote it, the verdict, the record's hash). The stage commits it with the record, so a job cut after the reviewer's APPROVE was committed but before the status move does not loop: the next job's gate checks the stamp instead of the local ledger it does not have (`docs/process/gates.md`, *Gate stamps*).
 - **The journal is not.** `.teamwright/logs` (tool calls, outcomes, tokens per stage) is local and gitignored; `actions/checkout` cleans it. The cache step carries it from job to job (`clean: false` alone is enough on a self-hosted runner that keeps its workspace); without it the per-stage metrics of CI runs are lost and an `interrupted` outcome is not seen by the next job.
+- **Gate results are not carried over.** In CI `tw-gate` uses a PASS only in the job that produced it: an entry another job left could be forged ([gates.md](process/gates.md#results-do-not-cross-jobs)). Name a CI workflow in `ci_gate` to avoid the second run.
 - **The ledgers are not cached.** Where a task's ledger (`.teamwright/sessions/<ID>.reviews.jsonl`, `.verify.jsonl`, `.validation.jsonl`) exists, it alone decides and the stamps are not consulted — a stamp is never a way around a local ledger. A cache restored from an older job (the job that wrote the round was cut before its cache was saved) would hold the task's ledger without that round and refuse it; without the cache every job is a fresh checkout and the stamps decide. On a machine where a round was written elsewhere (a review in CI, the status move on your laptop with an older ledger for that task), move the status where the round was written, or remove that task's ledger file yourself.
 - **Builds are kept only where you keep them.** The area caches of `scripts/tw-run` (compiler cache, package registry, the docker areas' `$HOME`) live in `.teamwright/cache/`, inside the checkout: `clean: false` on one runner keeps them, a cleaned workspace, a second runner or an ephemeral one starts every hop from cold. Both remedies below are your workflow's steps, not the kit's; see [gates.md](process/gates.md#builds-that-start-warm-in-a-contour).
 - **No new commit, no next job.** A stage that ends without a commit (refused, nothing to do, a failure before its first commit) would be asked the same question again by the next job; the last step compares `HEAD` with the commit the job started from and stops the chain instead.
@@ -246,6 +251,12 @@ Such work lives outside the repository, so `/teamwright:progress` and `/teamwrig
 Picks tasks for the autonomous queue on GitHub: what can go in, what cannot and why, what would stop a chain, what must come first. It shows the list and an order and asks once; only then it opens the Issues and sets the `teamwright` label, which starts the queue and the spending. There is no spending limit for a sprint, only one per stage. While the current sprint is not finished, it shows what moves each of its tasks and forms no new one; adding to it is your explicit decision.
 
 Before choosing, it shows the backlog facts (`scripts/tw-groom.py`, read-only): tasks a later commit may already have finished, seams that changed since the record was written, blocks already settled, follow-up tasks too large for one chain, likely duplicates, and plan stages no task covers, a release stage among them. With the goal **user value** it groups the candidates by what the end user gets: a feature (by spec, FR-NN or area), invisible work (tests, CI, guards, follow-ups) and owner checks. It asks for a goal and what happens to the invisible tasks. With `process.ready.sprint_first: true` the sprint file's task list then steers `/teamwright:flow`, with no priority edits.
+
+## `/teamwright:groom`
+
+Goes through the open tasks and answers three questions about what is left on each: is it still relevant, is it critical, is it needed. It needs no GitHub and runs with an active sprint too. A fresh agent reads the records against the code and must name a commit or a line for every Acceptance item it calls done; a script throws out evidence that does not exist; a second agent, which does not see the first one's reasoning, checks every proposal that would close a task. You decide each close on its own; the tasks to keep come as one list. Nothing changes before your answer.
+
+A task you no longer need goes to `DEFERRED` with a row in `docs/decisions.md`, never to `DONE`, and its requirement stays unmet until you change it. A proposal you turn down does not come back until the task or its code changes. `/teamwright:groom T-012 T-014`, a plan stage or `all` choose the tasks; without arguments it takes ten, those with findings first. The requirements themselves are not checked yet.
 
 ## `/teamwright:blockers`
 
