@@ -431,7 +431,7 @@ c 2026-03-04T10:00:00 "chore(task): T-1 TODO→ANALYSIS" docs/tasks/T-1.md
 c 2026-03-04T11:00:00 "docs(task): T-1 review" docs/tasks/T-1.reviews/1.md
 mkdir -p docs/tasks/T-1.follow-ups; printf -- '- [ ] T-1 r1#1 Medium docs: x (a.md) [post-release]\n- [ ] T-1 r1#2 Low style: y (a.py)\n' > docs/tasks/T-1.follow-ups/r1.md
 git add -A; c 2026-03-05T09:00:00 "docs(task): T-1 follow-ups"
-printf '# R\n\n## 4. Functional requirements\n\n- FR-01 a\n- FR-02 b\n\nAfter release:\n- FR-03 c\n\n## 5. Non-functional\n\n- NFR-01 fast\n' > docs/requirements.md
+printf '# R\n\n## 4. Functional requirements\n\n- FR-01 a\n- FR-02 b\n\nAfter release:\n- FR-03 c\n\nRetired:\n- FR-02 - decisions.md #1, see FR-01\n\n## 5. Non-functional\n\n- NFR-01 fast\n' > docs/requirements.md
 printf '# Inherited\n- NFR-10 offline\n- NFR-11 a11y\n- FR-20 settings\n' > docs/requirements.inherited.md
 git add -A; c 2026-03-06T09:00:00 "docs: requirements" src/b.py
 git tag release/first
@@ -448,8 +448,8 @@ expect_rc "bookkeeping: commits touching only process records, of all; fast targ
   "$(q "' '.join(str(d['first_release']['bookkeeping_share'][k]) for k in ('num','n','target'))")"
 expect_rc "gate per area: real runs only, median, slowest named" "200.0 3 app" \
   "$(q "'%s %s %s' % (d['first_release']['gate']['areas']['app']['median'], d['first_release']['gate']['areas']['app']['n'], d['first_release']['gate']['slowest']['area'])")"
-expect_rc "FR own / after release / NFR own / inherited FR, NFR" "2 1 1 1 2" \
-  "$(q "' '.join(str(d['first_release']['requirements'][k]) for k in ('fr_own','fr_after_release','nfr_own','fr_inherited','nfr_inherited'))")"
+expect_rc "FR own / after release / retired / NFR own / inherited FR, NFR" "1 1 1 1 1 2" \
+  "$(q "' '.join(str(d['first_release']['requirements'][k]) for k in ('fr_own','fr_after_release','fr_retired','nfr_own','fr_inherited','nfr_inherited'))")"
 expect_rc "follow-ups open when the release went out (closed later still counts)" 2 "$(fr "['follow_ups_open_at_release']")"
 cp "$J" "$TMP/baseline.json"
 python3 "$M" --no-transcripts --compare "$TMP/baseline.json" > "$TMP/md" 2>&1

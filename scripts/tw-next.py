@@ -744,8 +744,47 @@ def day0_items(project):
     return out
 
 
+# the lists that may close section 4 of docs/requirements.md
+_FR_LIST = re.compile(r"(?i)^\W*(after release|retired)\W*$")
+
+
+def requirements(project):
+    """{FR id: {text, line, list}} of section 4 of docs/requirements.md; None without the file.
+    `list` is "" (first release), "after" or "retired"; `text` is the line that defines it, the
+    row of the table when it has one; `note` is what the Retired item says (`decisions.md #N`)."""
+    try:
+        with open(os.path.join(project, "docs", "requirements.md"), encoding="utf-8", errors="replace") as fh:
+            text = re.sub(r"<!--.*?-->", lambda m: re.sub(r"[^\n]", "", m.group(0)), fh.read(), flags=re.S)
+    except OSError:
+        return None
+    out, inside, where = {}, False, ""
+    for n, line in enumerate(text.splitlines(), 1):
+        if re.match(r"^## ", line):
+            inside, where = bool(re.match(r"^## *4\b", line)), ""
+            continue
+        m = _FR_LIST.match(line) if inside else None
+        if m:
+            where = "retired" if m.group(1).lower() == "retired" else "after"
+            continue
+        m = re.match(r"^[\s|*#`\-\[\]x]*(FR-\d+)\b", line) if inside else None
+        if not m:
+            continue
+        r = out.setdefault(m.group(1), {"text": line.strip(), "line": n, "list": where, "note": ""})
+        if where:
+            r["list"] = where if r["list"] != "retired" else "retired"
+            if where == "retired":
+                r["note"] = line.strip()
+    return out
+
+
+def retired_frs(project):
+    """FR ids the owner has retired: neither done nor missing anywhere."""
+    return {k for k, r in (requirements(project) or {}).items() if r["list"] == "retired"}
+
+
 def first_release_fr(project):
-    """FR ids of section 4 of docs/requirements.md, without those listed under `After release`."""
+    """FR ids of section 4 of docs/requirements.md, without those listed under `After release`
+    or `Retired`."""
     try:
         with open(os.path.join(project, "docs", "requirements.md"), encoding="utf-8", errors="replace") as fh:
             text = re.sub(r"<!--.*?-->", "", fh.read(), flags=re.S)
@@ -753,8 +792,8 @@ def first_release_fr(project):
         return []
     m = re.search(r"^## *4\b.*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
     sec = m.group(1) if m else ""
-    sec = re.split(r"(?im)^\W*after release\b", sec)[0]
-    return sorted(set(_FR.findall(sec)), key=lambda x: int(x.split("-")[1]))
+    sec = re.split(r"(?im)^\W*(?:after release\b|retired\W*$)", sec)[0]
+    return sorted(set(_FR.findall(sec)) - retired_frs(project), key=lambda x: int(x.split("-")[1]))
 
 
 def release_state(project, proc, tasks):

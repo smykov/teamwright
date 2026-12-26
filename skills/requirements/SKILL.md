@@ -13,7 +13,7 @@ The spec tool (Spec Kit, OpenSpec or none) works one feature at a time; this ste
 
 ## Rules
 
-- **The FR budget** — `settings.requirements.max_fr` (0 = none; 8 with `profile: fast`): the first release holds at most that many functional requirements. A new one past it is not added: ask the owner which FR moves to an `After release` list at the end of section 4 (kept, not built), and say what the release loses.
+- **The FR budget** — `settings.requirements.max_fr` (0 = none; 8 with `profile: fast`): the first release holds at most that many functional requirements. A new one past it is not added: ask the owner which FR moves to an `After release` list at the end of section 4 (kept, not built), and say what the release loses. A requirement the owner no longer wants goes to a `Retired` list there (`- FR-NN — decisions.md #N`): it keeps its row and its id, and a new requirement never takes that id. `/teamwright:groom requirements` looks for such ones.
 
 - **English in the repository.** Talk to the owner in their language; write the document in English. A source document in another language is translated into the structure; the original stays where it is (or is copied to `docs/sources/` on "yes") and is named in the document header.
 - **Only what the owner said or approved.** Your guess is a *working assumption* in section 10, never a requirement. An unknown is an entry in `docs/open-questions.md` (`OQ-NN`), never a silent default.

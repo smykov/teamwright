@@ -2,6 +2,15 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.50.0] - 2026-12-26
+
+### Added
+- **`/teamwright:groom` reviews the requirements too** (#119): per FR-NN, whether it is still wanted, testable, covered by a task and a test, and consistent with later decisions and the code. `tw-groom.py --json` lists the facts under `requirements` (`fr-no-task`, `fr-unverified`, `fr-decided-since`, `fr-open-question`, `retired-no-decision`) and flags open tasks that name a retired or an unknown FR. `--check` takes proposals for an FR-NN; moving or retiring one with nothing on record becomes a question. The owner decides each one. `/teamwright:groom requirements` reviews only them. NFR-NN are not reviewed.
+- **A `Retired` list in section 4 of `docs/requirements.md`**, next to `After release`: `- FR-07 — decisions.md #12`. The requirement keeps its id and its row; the router's release count, `/teamwright:progress`, the metrics (`fr_retired`) and `scripts/tw-req` read it, and count it neither as done nor as missing.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.49.0] - 2026-12-25
 
 ### Added
