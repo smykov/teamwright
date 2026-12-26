@@ -25,12 +25,14 @@ AI agents write plausible code fast and fail in a few predictable ways. They sto
 ## What's in the box
 
 - **7 role agents:** requirements-reviewer, problem-investigator, test-writer, developer, technical-writer, code-reviewer, task-validator.
-- **11 hooks:** analysis, review and verify gates with a state guard, a test guard, a session journal, a session-start check, a `CLAUDE.md` size check, and git hooks — secret scan, commit message, pre-push, patch guard.
+- **13 hooks:** analysis, review and verify gates with a state guard, a test guard, a guard for sensitive files, a recorder of the owner's answers, a session journal, a session-start check, a `CLAUDE.md` size check, and git hooks — secret scan, commit message, pre-push, patch guard.
 - **15 principles**, each with how it is checked.
 - **23 commands:** `adopt`, `init`, `requirements`, `flow`, `router`, the five stage commands (`analyze`, `red-tests`, `implement`, `review`, `verify`), `parallel`, `incident`, `sprint`, `groom`, `status`, `progress`, `blockers`, `settings`, `update`, `improve`, `metrics`, `feedback`, `reconfigure`.
-- **Tool adapters per capability:** Spec Kit, OpenSpec, Serena, CodeGraphContext, Context7, Playwright, Patrol, Flutter `integration_test`, Maestro, Espresso / XCUITest, your own test runner — or none. Docker runners for toolchains you do not want on the host.
+- **Tool adapters per capability:** Spec Kit, OpenSpec, Serena, CodeGraphContext, Context7, Playwright, Patrol, Flutter `integration_test`, Maestro, Espresso / XCUITest, Semgrep, OSV-Scanner, your own test runner — or none. Docker runners for toolchains you do not want on the host.
 - **Process settings** per project — review threshold, tasks per pass, batches and model per stage, parallel worktrees, autonomy — on a pipeline that stays the same.
-- **Metrics CLI**, a **process review** (`/teamwright:improve`) and a way to send what it finds back here (`/teamwright:feedback`), an **offline demo**, **1,400+ regression checks** of the hooks, installer, router, metrics and scripts.
+- **Kinds of change:** a refactoring, an infrastructure change, a dependency update and a documentation fix each owe their own evidence instead of a red test, checked against the changed files.
+- **An autonomous queue on GitHub** (you supply the workflow, the guide has a sketch): a task enters it only after a readiness check that collects its open questions for you in one go; analysis can be kept to sessions with you.
+- **Metrics CLI**, a **process review** (`/teamwright:improve`) and a way to send what it finds back here (`/teamwright:feedback`), an **offline demo**, **2,700+ regression checks** of the hooks, installer, router, metrics and scripts.
 
 For developers using Claude Code on a real codebase, for teams bringing agents into an existing project (gates warn first and block once the project's checks are green), and for anyone who wants to measure whether agents help — from git and logs rather than impressions.
 
@@ -112,7 +114,12 @@ What the kit asks of agents, and how each rule is enforced: *written rule* (T0),
 - Tasks run in parallel only in separate worktrees and sessions, only when their analysed seams do not overlap; each branch is rebased, gated and fast-forwarded in one at a time. [router and tool] — [/teamwright:parallel](skills/parallel/SKILL.md)
 - A requirement is read by id, not by reading every document: `scripts/tw-req FR-03` gives its row, the spec sections and the tasks that cite it. [tool] — [tw-req](template/scripts/tw-req)
 
+- A task goes to the autonomous queue only when its record is ready: Acceptance with a failure branch, no open question or unmet dependency, and a dry run by an agent that lists what it would have to ask. A chain repeats the check before its first stage. [tool: router and sprint] — [/teamwright:sprint](skills/sprint/SKILL.md), [hand-off](docs/process/handoff.md)
+- With `process.stages.analyze.where: local`, analysis is done only in a session with the owner, who approves it; the queue then starts from red tests. Off by default. [tool: router] — [settings](skills/settings/SKILL.md)
+- What is left on open tasks, and each requirement, is reviewed against the code; a proposal with evidence that does not exist is thrown out, and the owner decides each change. [tool and written rule] — [/teamwright:groom](skills/groom/SKILL.md)
+
 **Tests**
+- `change_kind` names the evidence a task owes when a red test is the wrong one (`refactor`, `infra`, `dependency`, `docs`); a kind the changed files do not fit is refused, and `infra` is always reviewed. [hook blocks] — [kinds of change](docs/process/lifecycle.md#kinds-of-change)
 - Characterization tests where the seam has none; then a failing test for every guarantee before the implementation, and a reproducing test for every bug. [reviewer checks] — [test-writer](template/.claude/agents/test-writer.md)
 - Before the developer starts, the test-writer runs 2–3 deliberately wrong implementations in a throwaway worktree; each must be caught by a test, and the result is in the task record. [reviewer checks] — [test-writer](template/.claude/agents/test-writer.md)
 - Once the implementation is green and before review, the test-writer breaks each Acceptance failure branch once on a throwaway copy and runs the test that guards it — for an API task, the end-to-end test verification will run; a surviving mutation means the test is rewritten, so a gap is not first found after deploy. [reviewer checks the table] — [test-writer](template/.claude/agents/test-writer.md#failure-branch-bite-second-spawn-before-review)
@@ -127,6 +134,9 @@ What the kit asks of agents, and how each rule is enforced: *written rule* (T0),
 - Review is a separate `code-reviewer` agent with a fresh context, never a fork of the author. Only it can write the review record, and its start must be in the hook journal. [hook blocks] — [review gate](docs/process/gates.md#review-gate)
 - The reviewer does not edit code: every finding goes back to the author. [written rule] — [roles](docs/process/roles.md#why-each-boundary-exists)
 - At most two send-backs in a row; the third record escalates to the owner (or rejects a recurrence), never approves. Review records are append-only and rounds are counted from the files. [hook blocks] — [review gate](docs/process/gates.md#review-gate)
+
+- Approval waits for the security check: new high-severity findings of the dependency audit, and of static analysis when it is on, block; old debt does not. [hook blocks] — [tw-sec](template/scripts/tw-sec), [gates](docs/process/gates.md)
+- Closing without a review, pushing unapproved code or shipping a blocking finding "as is" needs the owner's own answer, recorded by a hook. [hook blocks] — [owner answers](docs/process/gates.md#owner-answers)
 
 **Recurrence**
 - Every fix is checked against the history of its area and `docs/failures.md`. The same class of bug patched again is rejected, and a root-cause task takes over the original. [reviewer checks; the hook requires the rca task to exist] — [three exits](docs/process/lifecycle.md#6-recurrence--three-exits)
@@ -150,6 +160,8 @@ What the kit asks of agents, and how each rule is enforced: *written rule* (T0),
 - No `git stash`, `checkout --`, `restore`, `clean`, `reset --hard`, force-push or `rm -rf`; experiments run in a throwaway worktree removed by the same script. [deny list blocks the usual command forms] — [deny list](docs/process/gates.md#deny-list)
 - Code leaves the machine only for approved tasks, and a `TEAMWRIGHT_PAUSE` file stops every push. [hook blocks] — [DRAIN and pause](docs/process/gates.md#drain-and-pause)
 
+- Agents do not read `.env` files, keys and the other `sensitive_paths`: what they read reaches the model provider. [hook blocks] — [AI policy](template/docs/ai-policy.md)
+
 **Measurement**
 - Metrics come from commits, committed records and hook journals, never from agent reports. Every number carries its n and source, a missing source prints `no data` instead of 0, and no metric is a target. [tool: metrics] — [metrics](docs/process/metrics.md#honest-output)
 
@@ -163,7 +175,8 @@ What the kit asks of agents, and how each rule is enforced: *written rule* (T0),
   DENIED by review-gate:
       REVIEW GATE: T-001 cannot become CODE_COMPLETE - no review record in
       docs/tasks/T-001.reviews/. Spawn a fresh code-reviewer subagent for T-001.
-      Exit for trivial changes, on the owner's answer: `review: skipped:trivial`.
+      Exit for trivial changes, on the owner's answer: `review:
+      skipped:trivial`.
 > developer writes the review record for its own task
   DENIED by review-gate:
       REVIEW GATE: this agent implemented T-001; its review does not count.
@@ -223,8 +236,8 @@ More on onboarding, gate modes, the flow router, Docker runners, configuration c
 | [`/teamwright:settings`](skills/settings/SKILL.md) | process settings: profile (standard or fast), review blocking threshold, tasks per flow pass by priority, autonomy, batches and thresholds per stage, model per stage, task selection by the script or the agent; the pipeline stays the same |
 | [`/teamwright:update`](skills/update/SKILL.md) | updates the plugin (`claude plugin update`, the project's channel) and the kit files in this project from the new copy: plan first, apply and commit on your yes, then restart Claude Code |
 | [`/teamwright:parallel`](skills/parallel/SKILL.md) | several tasks at once, each in its own worktree and session, when their seams do not overlap; merges each approved branch back (rebased, gate green) before one push. `auto`: the orchestrator prepares each worktree's context index, runs its stages headless (`claude -p`, one stage per session), merges approved tasks and starts the next; owner decisions are collected |
-| [`/teamwright:sprint`](skills/sprint/SKILL.md) | which tasks can go into the autonomous queue, which cannot and why, what would stop a chain; on your "yes", opens the Issues and starts the queue |
-| [`/teamwright:groom`](skills/groom/SKILL.md) | what is left on each open task and whether it is still relevant, critical and needed; a script and a second agent check what would close a task; you decide each one |
+| [`/teamwright:sprint`](skills/sprint/SKILL.md) | which tasks can go into the autonomous queue, which cannot and why, what would stop a chain; asks you every open question of the sprint at once; on your "yes", opens the Issues and starts the queue |
+| [`/teamwright:groom`](skills/groom/SKILL.md) | what is left on each open task and whether it is still relevant, critical and needed; the same for the requirements (`requirements` or `FR-NN`); a script and a second agent check what would close a task; you decide each one |
 | [`/teamwright:metrics`](skills/metrics/SKILL.md) | read-only weekly snapshot: throughput, cycle time, review rounds, rework, fix share, tests per week, agent share (with a warning when the commit trailer is off), tokens and notional cost per task from Claude Code transcripts, before/after windows around process events; `--write` keeps it in `docs/metrics/` |
 | [`/teamwright:improve`](skills/improve/SKILL.md) | measures what the process costs here (send-backs, findings by severity, DRAIN exceptions, context-tool use, before/after a settings change) and proposes changes: a setting, a project rule, or feedback |
 | [`/teamwright:feedback`](skills/feedback/SKILL.md) | sends an improvement to this repository — an issue through the forms or a pull request from a fork — anonymised, after you read it |
@@ -244,6 +257,8 @@ More on onboarding, gate modes, the flow router, Docker runners, configuration c
 | verify record | `docs/tasks/<ID>.verify/<n>.md`: which tests ran against the running system, for which commit, with what result; append-only |
 | validation record | `docs/tasks/<ID>.validation/<n>.md`: the task-validator's acceptance verdict (`PASS`, `FAIL`, `NEEDS_OWNER`) for a commit; `DONE` needs the latest `PASS` for the current code |
 | surface | what a task changes that can be verified: `api`, `ui`, `both` or `none`; decides which verify records `DONE` needs |
+| kind of change | `change_kind` of a task: `behaviour` (default), `refactor`, `infra`, `dependency`, `docs`; decides what evidence replaces the red test |
+| contour | the autonomous run: a queue of GitHub Issues whose tasks go through the stages in CI, one stage per job, with nobody to answer |
 | recurrence | the same class of defect fixed again; the reviewer rejects the patch and a root-cause (`rca`) task takes over |
 | seam | the one place in the code where a behaviour is owned, and where a fix belongs |
 | tier | how a rule is enforced: T0 written guidance, T1 reviewer checklist, T2 hook warns, T3 hook or CI blocks |
@@ -262,6 +277,8 @@ Paths are in your repository after install; each links to its source in [`templa
 | [`scripts/hooks/review-gate.sh`](template/scripts/hooks/review-gate.sh) | review records only from a code-reviewer that did not implement the task; `CODE_COMPLETE` only with an approval and a logged reviewer start; after two send-backs in a row the third record must escalate (or reject a recurrence), never approve; with a review threshold set, the verdict must match the findings table; the state guard | T3 |
 | [`scripts/hooks/verify-gate.sh`](template/scripts/hooks/verify-gate.sh) | `VERIFIED` / `DONE` only with a `PASS` verify record for the current code, of the kind the task's `surface` needs; `DONE` also with the task-validator's acceptance `PASS` for that code | T3 |
 | [`scripts/hooks/test-guard.sh`](template/scripts/hooks/test-guard.sh) | refuses tests and gates run directly instead of through `tw-test`/`tw-gate`/`tw-mutants`, and test output cut with `tail`/`grep`; its own switch `process.test_guard: block \| warn \| off` (blocks by default, also in `gate-first`) | T3 |
+| [`scripts/hooks/owner-answer.sh`](template/scripts/hooks/owner-answer.sh) | records what the owner answered about a task; the fields only the owner may open need that record | T3 |
+| [`scripts/hooks/sensitive-guard.sh`](template/scripts/hooks/sensitive-guard.sh) | refuses reading `.env`, keys and the other `sensitive_paths` of the config | T3 |
 | [`scripts/hooks/journal.sh`](template/scripts/hooks/journal.sh) | logs tool calls, permission events and session outcomes to `.teamwright/logs/` | facts |
 | [`scripts/hooks/pre-push`](template/scripts/hooks/pre-push) | pushes only code of approved tasks (docs-only commits belong to no task; `wip/*` branches are CI-only, not deliveries); a `TEAMWRIGHT_PAUSE` file stops all pushes | T3 |
 | [`scripts/hooks/pre-commit`](template/scripts/hooks/pre-commit) | secret scan (gitleaks or a built-in fallback); refuses `.env`, `*.local.json` | T3 |
@@ -280,6 +297,10 @@ Paths are in your repository after install; each links to its source in [`templa
 | [`scripts/tw-test`](template/scripts/tw-test) | the one way to run tests while working: the area's test command for the tests you name, full output in a log, a short summary (counts, failed tests with their first error, log path), cached per state of the area's files — FAIL included; detached like tw-gate | tool |
 | [`scripts/tw-scan`](template/scripts/tw-scan) | the commit's secret and forbidden-file scan over the working tree, before the commit; changes nothing | tool |
 | [`scripts/tw-mutants`](template/scripts/tw-mutants) | re-runs a task's mutant catalog on a throwaway copy in one runner start, with generated code copied or generated and a per-copy build cache; fails only on a survivor that breaks a named guarantee | tool |
+| [`scripts/tw-sec`](template/scripts/tw-sec) | dependency audit and static analysis of a task's change, new findings only; the lockfile rule | tool |
+| [`scripts/tw-eval`](template/scripts/tw-eval) | the eval suite of an area that calls a model, run several times and compared with an accepted baseline | tool |
+| [`scripts/tw-otel`](template/scripts/tw-otel) | sends the hook journal as OpenTelemetry events; off until an endpoint is set | tool |
+| [`scripts/tw-post-release`](template/scripts/tw-post-release) | the list of follow-ups that wait for after the first release | tool |
 | [`scripts/metrics/teamwright-metrics`](template/scripts/metrics/teamwright-metrics) | metrics from git, task records and journals | tool |
 | [`scripts/metrics/tw-metrics`](template/scripts/metrics/tw-metrics) | the weekly snapshot behind `/teamwright:metrics`: git, journals and Claude Code transcripts on one weekly axis, task ids hashed | tool |
 | [`scripts/tw-req`](template/scripts/tw-req) | one requirement by id: its row, the spec sections and tasks that cite it | tool |
@@ -298,6 +319,8 @@ The process is fixed; the tools that serve it are chosen per project, one per ca
 | `docs` | package API lookup for the pinned version | [Context7](https://github.com/upstash/context7) | the package's own docs | [context7](providers/docs/context7.md) · [none](providers/docs/none.md) |
 | `ui_verify` | end-to-end UI runs for UI verify records | [Playwright](https://playwright.dev/) | [Patrol](https://github.com/leancodepl/patrol), [Flutter `integration_test`](https://docs.flutter.dev/testing/integration-tests), [Maestro](https://github.com/mobile-dev-inc/maestro), Espresso / XCUITest, none | [playwright](providers/ui_verify/playwright.md) · [patrol](providers/ui_verify/patrol.md) · [flutter-integration-test](providers/ui_verify/flutter-integration-test.md) · [maestro](providers/ui_verify/maestro.md) · [espresso-xcuitest](providers/ui_verify/espresso-xcuitest.md) · [none](providers/ui_verify/none.md) |
 | `api_verify` | API runs for API verify records | the project's own test runner | — | [project-runner](providers/api_verify/project-runner.md) |
+| `sca` | audit of the dependencies a task changed | [OSV-Scanner](https://github.com/google/osv-scanner) | your own command, none (the lockfile rule stays) | [osv-scanner](providers/sca/osv-scanner.md) · [none](providers/sca/none.md) |
+| `sast` | static analysis of the code a task changed | none | [Semgrep](https://semgrep.dev), your own command | [semgrep](providers/sast/semgrep.md) · [none](providers/sast/none.md) |
 
 `/teamwright:reconfigure` swaps a provider. Details: [docs/process/tools.md](docs/process/tools.md).
 
@@ -324,7 +347,7 @@ The process is fixed; the tools that serve it are chosen per project, one per ca
 
 - [docs/README.md](docs/README.md) — index of the documentation, with a reading order
 - [docs/usage.md](docs/usage.md) — onboarding, gate modes, `/teamwright:flow`, Docker runners, configuration, updating, manual install, metrics
-- [docs/process/](docs/process/) — the process reference installed into projects: [lifecycle](docs/process/lifecycle.md), [gates](docs/process/gates.md), [roles](docs/process/roles.md), [sessions](docs/process/sessions.md), [stage protocol](docs/process/stage-protocol.md), [principles](docs/process/principles.md), [metrics](docs/process/metrics.md), [tools](docs/process/tools.md); installer and config schema in [plugin.md](docs/process/plugin.md)
+- [docs/process/](docs/process/) — the process reference installed into projects: [lifecycle](docs/process/lifecycle.md), [gates](docs/process/gates.md), [roles](docs/process/roles.md), [sessions](docs/process/sessions.md), [stage protocol](docs/process/stage-protocol.md), [hand-off](docs/process/handoff.md), [principles](docs/process/principles.md), [metrics](docs/process/metrics.md), [tools](docs/process/tools.md); installer and config schema in [plugin.md](docs/process/plugin.md)
 - [skills/](skills/) — the commands above; [providers/](providers/) — one adapter per tool
 - [docs/design-decisions.md](docs/design-decisions.md) — why the kit is shaped this way
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each version
@@ -334,7 +357,7 @@ The process is fixed; the tools that serve it are chosen per project, one per ca
 
 ## Status
 
-Early: 0.x, built and tried by its author on real projects — adoption of one existing project and the task loop on it, dry runs of `/teamwright:init`, and a first multi-day run of the whole loop on a new project, whose feedback shaped 0.5–0.7 (review threshold, passes, parallel worktrees, CI-only tests); then autonomous runs on CI, one stage per job (0.8–0.11: `tw-gate`, the test guard, headless runs), stages as separate commands (0.12) and parallel worktrees run by the orchestrator (0.13). Bug reports from other stacks are the most useful contribution.
+Early: 0.x, built and tried by its author on real projects — adoption of one existing project and the task loop on it, dry runs of `/teamwright:init`, and a first multi-day run of the whole loop on a new project, whose feedback shaped 0.5–0.7 (review threshold, passes, parallel worktrees, CI-only tests); then autonomous runs on CI, one stage per job (0.8–0.11: `tw-gate`, the test guard, headless runs), stages as separate commands (0.12) and parallel worktrees run by the orchestrator (0.13). Newer parts are covered by regression tests of their scripts only: the agent side of grooming, the readiness dry run and analysis with the owner (0.48–0.50) has not been tried on a live project yet. Bug reports from other stacks are the most useful contribution.
 
 ## Roadmap
 
