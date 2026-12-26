@@ -256,7 +256,9 @@ Before choosing, it shows the backlog facts (`scripts/tw-groom.py`, read-only): 
 
 Goes through the open tasks and answers three questions about what is left on each: is it still relevant, is it critical, is it needed. It needs no GitHub and runs with an active sprint too. A fresh agent reads the records against the code and must name a commit or a line for every Acceptance item it calls done; a script throws out evidence that does not exist; a second agent, which does not see the first one's reasoning, checks every proposal that would close a task. You decide each close on its own; the tasks to keep come as one list. Nothing changes before your answer.
 
-A task you no longer need goes to `DEFERRED` with a row in `docs/decisions.md`, never to `DONE`, and its requirement stays unmet until you change it. A proposal you turn down does not come back until the task or its code changes. `/teamwright:groom T-012 T-014`, a plan stage or `all` choose the tasks; without arguments it takes ten, those with findings first. The requirements themselves are not checked yet.
+A task you no longer need goes to `DEFERRED` with a row in `docs/decisions.md`, never to `DONE`, and its requirement stays unmet until you change it. A proposal you turn down does not come back until the task or its code changes. `/teamwright:groom T-012 T-014`, a plan stage or `all` choose the tasks; without arguments it takes ten, those with findings first.
+
+After the tasks come the requirements, `FR-NN` by `FR-NN`: is it still wanted, can it be tested, does a task and a test cover it, does a later decision or the code contradict it. One you no longer want goes to the `Retired` list in `docs/requirements.md` with your decision; it keeps its text and its id, and counts neither as done nor as missing. Changed wording goes through `/teamwright:requirements`. `/teamwright:groom requirements` or `/teamwright:groom FR-07` reviews only requirements.
 
 ## `/teamwright:blockers`
 

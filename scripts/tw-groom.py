@@ -27,6 +27,13 @@ Per record (open = not DONE or DEFERRED):
   dropped-no-decision  DEFERRED with `dropped:` that names no row of docs/decisions.md
 Per open task, `remaining` (--json): open Acceptance items with their numbers, open follow-ups,
 unfinished dependencies, status and stage, and what the owner dismissed for it.
+Per requirement (FR-NN of section 4 of docs/requirements.md, not the retired ones):
+  fr-no-task         no task names it, or only dropped ones (not for `After release`)
+  fr-unverified      its tasks are finished, and none has written tests or a PASS verify record
+  fr-decided-since   a row of docs/decisions.md newer than the requirement's line names it
+  fr-open-question   it names an unanswered OQ-NN
+  retired-no-decision  in the `Retired` list with no row of docs/decisions.md
+Per open task also: names-retired-fr, names-unknown-fr (no requirement or spec has that id).
 Per plan stage (docs/plan.md, Stages table; tasks belong to a stage by the FR-NN they name):
   stage-empty, frs-without-tasks, release-stage-empty, plan-status-stale, and
   milestone-stage-missing (a milestone stage in .teamwright/progress.json not in the plan).
@@ -56,6 +63,7 @@ FOLLOW_UP_MAX = 10   # open checklist items one from-follow-up task may hold
 OLD_DAYS = 90
 DISMISSED = "docs/tasks/_groom-dismissed.jsonl"
 ACTIONS = ("keep", "narrow", "done", "absorbed", "duplicate", "drop", "split", "priority", "ask")
+FR_ACTIONS = ("keep", "after-release", "retire", "rework", "task", "ask")   # proposals for an FR-NN
 SECOND_CHECK = ("done", "absorbed", "duplicate")   # a checkable claim that closes a task
 RELEASE_RE = re.compile(r"(?i)\b(release|ship(ped|ping)?|launch|e2e|end-to-end|go-live)\b|релиз|выпуск")
 NOT_STARTED_RE = re.compile(r"(?i)^\W*(not started|planned|todo)\b|^\W*не\s+начат")
@@ -162,6 +170,90 @@ def state_of(project, tid, seam_paths):
     return h.hexdigest()[:16]
 
 
+def _line_times(project, rel):
+    """{line number: epoch of its last change} by git blame; {} when the file is not committed."""
+    rc, out = _git(project, "blame", "--line-porcelain", "--", rel)
+    times, n = {}, None
+    for line in out.splitlines() if rc == 0 else []:
+        m = re.match(r"^[0-9a-f]{40,64} \d+ (\d+)", line)
+        if m:
+            n = int(m.group(1))
+        elif line.startswith("committer-time ") and n:
+            times[n] = int(line.split()[1])
+    return times
+
+
+def _decisions_naming(project):
+    """{FR id: [(row number, epoch)]} from docs/decisions.md."""
+    try:
+        lines = open(os.path.join(project, "docs", "decisions.md"), encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return {}
+    times, out = _line_times(project, "docs/decisions.md"), {}
+    for n, line in enumerate(lines, 1):
+        m = re.match(r"^\|\s*(\d+)\s*\|", line)
+        for fr in set(re.findall(r"\bFR-\d+\b", line)) if m else ():
+            out.setdefault(fr, []).append((m.group(1), times.get(n, 0)))
+    return out
+
+
+def _spec_ids(project):
+    """FR ids named outside section 4: the inherited block and the specs number their own."""
+    rc, out = _git(project, "grep", "-hoE", "--untracked", r"FR-[0-9]+", "--", "docs/requirements.md",
+                   "docs/requirements.inherited.md", "specs", "openspec")
+    return set(out.split()) if rc == 0 else set()
+
+
+def fr_state(row):
+    """A fingerprint of a requirement: what a dismissal holds for."""
+    return hashlib.sha256(("%s\n%s" % (row["list"], row["text"])).encode("utf-8")).hexdigest()[:16]
+
+
+def requirement_facts(project, nxt, tasks, frs_of, oqs):
+    """[{id, text, list, tasks, findings, dismissed}] per FR-NN in force; None without
+    docs/requirements.md. NFR-NN are not looked at."""
+    reqs = nxt.requirements(project)
+    if reqs is None:
+        return None
+    rows, decided, since = [], decision_rows(project), _decisions_naming(project)
+    times, gone = _line_times(project, "docs/requirements.md"), dismissed(project)
+    for fr in sorted(reqs, key=lambda x: int(x[3:])):
+        r, findings = reqs[fr], []
+        add = lambda kind, detail, evidence=(): findings.append(  # noqa: E731
+            {"kind": kind, "detail": detail, "evidence": list(evidence)})
+        named = [t for t in tasks.values() if fr in frs_of[t["id"]]]
+        live = [t for t in named if not (t["status"] == "DEFERRED" and t.get("dropped"))]
+        if r["list"] == "retired":
+            m = re.search(r"decisions\.md\s*#\s*(\d+)", r["note"])
+            if not m or m.group(1) not in decided:
+                add("retired-no-decision", "`%s` names no row of docs/decisions.md: retiring a requirement is "
+                    "the owner's decision" % r["note"])
+        else:
+            if not live and not r["list"]:
+                add("fr-no-task", "only dropped tasks name it" if named else "no task names it",
+                    [t["id"] for t in named])
+            done = [t for t in live if t["status"] == "DONE"]
+            if done and all(t["status"] in nxt.CLOSED for t in live) and not any(
+                    t["verify"] == "PASS" or t["evidence"]["tests"] for t in done):
+                add("fr-unverified", "its tasks are finished, with no tests written and no PASS verify record",
+                    [t["id"] for t in done])
+            at = times.get(r["line"], 0)
+            later = [n for n, ts in since.get(fr, []) if at and ts > at]
+            if later:
+                add("fr-decided-since", "decided after its text last changed: decisions.md #%s" % ", #".join(later),
+                    ["decisions.md #%s" % n for n in later])
+            asked = [q for q in sorted(set(nxt.OQ_RE.findall(r["text"]))) if not nxt.oq_resolved(oqs, q)]
+            if asked:
+                add("fr-open-question", "names unanswered %s" % ", ".join(asked), asked)
+        if r["list"] == "retired" and not findings:
+            continue
+        rows.append({"id": fr, "text": r["text"], "list": r["list"], "line": r["line"],
+                     "tasks": [{"id": t["id"], "status": t["status"]} for t in nxt._sorted(named)],
+                     "findings": findings,
+                     "dismissed": sorted(k[1] for k in gone if k[0] == fr and gone[k] == fr_state(r))})
+    return rows
+
+
 def _title_key(title):
     return re.sub(r"\W+", " ", (title or "").lower()).strip()
 
@@ -186,6 +278,9 @@ def collect(project, old_days=OLD_DAYS, now=None):
     for f in task.follow_ups(os.path.join(project, "docs", "tasks")) if hasattr(task, "follow_ups") else []:
         fus.setdefault(f["task"], []).append(f["text"])
     decided, gone = decision_rows(project), dismissed(project)
+    frs_of = {tid: set(prog.FR_RE.findall((extra.get(tid) or {}).get("text", ""))) for tid in tasks}
+    reqs = nxt.requirements(project)
+    retired, known = nxt.retired_frs(project), _spec_ids(project) if reqs else set()
     for t in nxt._sorted(tasks.values()):
         tid = t["id"]
         e = extra.get(tid) or {}
@@ -249,6 +344,12 @@ def collect(project, old_days=OLD_DAYS, now=None):
             add("missing-path", "named in Context or the seam, not in the tree: %s" % ", ".join(missing), missing)
         if t["status"] == "TODO" and not paths:
             add("no-seam", "no seam path: tw-sprint cannot compute overlaps until analysis")
+        old = sorted(frs_of[tid] & retired)
+        if old:
+            add("names-retired-fr", "the owner retired %s: is the task still needed?" % ", ".join(old), old)
+        strange = sorted(frs_of[tid] - known) if reqs else []
+        if strange:
+            add("names-unknown-fr", "no requirement or spec has %s" % ", ".join(strange), strange)
         bo = t["blocked_on"]
         if t["status"] == "BLOCKED" or bo:
             named = nxt.OQ_RE.findall(bo) + [x for x in re.findall(r"(?:%s)" % getattr(task, "TASK_ID", r"[A-Z][A-Z0-9]*-\d+"), bo)
@@ -283,7 +384,6 @@ def collect(project, old_days=OLD_DAYS, now=None):
                      "findings": findings})
 
     # plan stages: what the records do not cover
-    frs_of = {tid: set(prog.FR_RE.findall((extra.get(tid) or {}).get("text", ""))) for tid in tasks}
     stages = []
     for sg in prog.stages_of(project):
         sel = [tid for tid in tasks if frs_of[tid] & set(sg["frs"]) and not (
@@ -292,7 +392,7 @@ def collect(project, old_days=OLD_DAYS, now=None):
         covered = {f for tid in sel for f in frs_of[tid]}
         release = bool(RELEASE_RE.search("%s %s" % (sg["stage"], sg["done_when"])))
         f = []
-        if not sel:
+        if not sel and (sg["frs"] or not sg.get("retired")):
             f.append({"kind": "release-stage-empty" if release else "stage-empty",
                       "detail": "no task names this stage's FR ids%s" % (
                           ": a release stage needs a task built from its Done when" if release else "")})
@@ -319,10 +419,11 @@ def collect(project, old_days=OLD_DAYS, now=None):
     for r in rows:
         for x in r["findings"]:
             counts[x["kind"]] = counts.get(x["kind"], 0) + 1
-    for x in [y for sg in stages for y in sg["findings"]] + milestone:
+    rfacts = requirement_facts(project, nxt, tasks, frs_of, oqs)
+    for x in [y for sg in stages for y in sg["findings"]] + milestone + [y for r in rfacts or [] for y in r["findings"]]:
         counts[x["kind"]] = counts.get(x["kind"], 0) + 1
     return {"installed": True, "open": len(open_ids), "records": [r for r in rows if r["findings"]],
-            "remaining": remaining,
+            "remaining": remaining, "requirements": rfacts,
             "stages": stages, "milestone": milestone, "counts": dict(sorted(counts.items())),
             "old_days": old_days,
             "warnings": ["shallow clone: record history is cut, so possibly-done, seam-changed and old are "
@@ -334,6 +435,11 @@ def _ref_problem(project, tasks, ref):
     ref = str(ref or "").strip().strip("`")
     if not ref:
         return "an empty reference"
+    m = re.fullmatch(r"(?:docs/)?decisions\.md\s*#\s*(\d+)", ref)
+    if m:
+        return None if m.group(1) in decision_rows(project) else "no row %s in docs/decisions.md" % m.group(1)
+    if re.fullmatch(r"FR-\d+", ref):
+        return None if ref in (_load("tw-next").requirements(project) or {}) else "no requirement %s" % ref
     if re.fullmatch(r"[A-Z][A-Z0-9]*-\d+", ref):
         return None if ref in tasks else "no task %s" % ref
     if re.fullmatch(r"[0-9a-f]{7,40}", ref):
@@ -365,13 +471,31 @@ def check(project, proposals):
     tasks = nxt.load_tasks(project, task)
     extra = prog.records(project, task)
     left = {r["id"]: r for r in data["remaining"]}
+    frs_of = {tid: set(prog.FR_RE.findall((extra.get(tid) or {}).get("text", ""))) for tid in tasks}
     gone = dismissed(project)
     seen, kept, refused, quiet = {}, [], [], []
     for p in proposals:
         seen[str(p.get("id"))] = seen.get(str(p.get("id")), 0) + 1
 
+    reqs = nxt.requirements(project) or {}
+    is_fr = lambda x: bool(re.fullmatch(r"FR-\d+", x))  # noqa: E731
+
     def why_not(p):
         tid, action, target = p["id"], p["action"], p["target"]
+        if is_fr(tid):
+            if tid not in reqs:
+                return "no requirement %s in section 4 of docs/requirements.md" % tid
+            if reqs[tid]["list"] == "retired":
+                return "%s is retired already" % tid
+            if seen[tid] > 1:
+                return "%d proposals for %s: one requirement, one proposal" % (seen[tid], tid)
+            if action not in FR_ACTIONS:
+                return "unknown action %r for a requirement (%s)" % (action, " | ".join(FR_ACTIONS))
+            if action == "after-release" and reqs[tid]["list"] == "after":
+                return "%s is after the release already" % tid
+            bad = [b for b in (_ref_problem(project, tasks, e.get("ref") if isinstance(e, dict) else e)
+                               for e in p["evidence"]) if b]
+            return "evidence: " + bad[0] if bad else None
         if tid not in tasks:
             return "no task %s" % tid
         if tid not in left:
@@ -417,6 +541,21 @@ def check(project, proposals):
     out = []
     for p in kept:
         tid = p["id"]
+        if is_fr(tid):
+            if p["action"] in ("retire", "after-release") and not p["evidence"]:
+                p.update(note="proposed as %s, but nothing on record says so" % p["action"], action="ask")
+            state = fr_state(reqs[tid])
+            if gone.get((tid, p["action"], p["target"])) == state:
+                quiet.append(p)
+                continue
+            line = {"task": tid, "action": p["action"], "state": state}
+            if p["target"]:
+                line["target"] = p["target"]
+            p.update(title=reqs[tid]["text"], status=reqs[tid]["list"] or "first release", second_check=False,
+                     dependents=[x["id"] for x in data["remaining"] if tid in frs_of[x["id"]]],
+                     follow_ups_open=[], dismiss_line=json.dumps(line, sort_keys=True))
+            out.append(p)
+            continue
         if p["action"] in ("absorbed", "duplicate") and loops(tid):
             refused.append(dict(p, why="a loop: %s -> %s comes back to itself" % (tid, p["target"])))
             continue
@@ -479,6 +618,11 @@ def show(data):
             print("  stage %s (%d task(s), %d open)" % (sg["stage"], sg["tasks"], sg["open"]))
             for f in sg["findings"]:
                 print("    %s: %s" % (f["kind"], f["detail"]))
+    if data["requirements"] is None:
+        print("  no docs/requirements.md: requirements not checked")
+    for r in data["requirements"] or []:
+        for f in r["findings"]:
+            print("  %s %s: %s" % (r["id"], f["kind"], f["detail"]))
     for f in data["milestone"]:
         print("  %s: %s" % (f["kind"], f["detail"]))
 

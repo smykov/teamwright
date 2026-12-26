@@ -720,7 +720,7 @@ def gate_times(log_dirs):
 
 
 def requirement_counts(top):
-    """FR of section 4 (its `After release` list apart), NFR of section 5, and the same in
+    """FR of section 4 (its `After release` and `Retired` lists apart), NFR of section 5, and the same in
     docs/requirements.inherited.md (a template's block the project took over)."""
     def read(rel):
         try:
@@ -739,9 +739,17 @@ def requirement_counts(top):
         return None
     out = {}
     if own is not None:
-        s4 = re.split(r"(?im)^\W*after release\b", section(own, 4), maxsplit=1)
-        out["fr_own"] = len(set(_FR_ID.findall(s4[0])))
-        out["fr_after_release"] = len(set(_FR_ID.findall(s4[1]))) if len(s4) > 1 else 0
+        # the lists that may close the section; a retired FR keeps its row and counts nowhere
+        parts, name = {"": "", "after release": "", "retired": ""}, ""
+        for line in section(own, 4).splitlines():
+            m = re.match(r"(?i)^\W*(after release\b|retired\W*$)", line)
+            if m:
+                name = "retired" if m.group(1).lower().startswith("retired") else "after release"
+            parts[name] += line + "\n"
+        gone = set(re.findall(r"(?m)^\W*(FR-\d+)", parts["retired"]))
+        out["fr_own"] = len(set(_FR_ID.findall(parts[""])) - gone)
+        out["fr_after_release"] = len(set(_FR_ID.findall(parts["after release"])) - gone)
+        out["fr_retired"] = len(gone)
         out["nfr_own"] = len(set(_NFR_ID.findall(section(own, 5))))
     out["fr_inherited"] = len(set(_FR_ID.findall(inh))) if inh is not None else None
     out["nfr_inherited"] = len(set(_NFR_ID.findall(inh))) if inh is not None else None

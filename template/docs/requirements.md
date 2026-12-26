@@ -33,7 +33,10 @@ Source: <the owner's documents this was built from, or "interview">
 
 <!-- EARS: "When <trigger>, the system shall <response>." Unwanted behaviour:
      "If <condition>, then the system shall <response>." — that line is the failure branch.
-     Acceptance via Example Mapping: a rule, concrete examples, at least one failing example. -->
+     Acceptance via Example Mapping: a rule, concrete examples, at least one failing example.
+     Two lists may close this section, each under a line of its own. An FR in them is not work of the first release:
+     After release:   moved here by the owner, "- FR-07 <text>"
+     Retired:         no longer wanted, "- FR-05 - decisions.md #12"; its row above stays, its id is not reused -->
 
 | ID | Requirement (EARS) | Acceptance: examples, including a failing one | Priority | Release |
 |---|---|---|---|---|

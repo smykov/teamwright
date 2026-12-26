@@ -158,6 +158,97 @@ expect_rc "the seam is back: dismissed" "0" "$(drop1 | row "len(d['proposals'])"
 echo note >> docs/tasks/T-1.md; expect_rc "its record changed: proposed again" "1" "$(drop1 | row "len(d['proposals'])")"; git checkout -q docs/tasks/T-1.md
 before="$(git status --porcelain)"; drop1 > /dev/null
 expect_rc "--check writes nothing" "$before" "$(git status --porcelain)"
+
+# ---- requirements (#119) ----
+w="$TMP/reqs"; mkdir -p "$w/docs" "$w/.teamwright" "$w/specs/001-x"; cd "$w" || exit 1
+git init -q -b main .
+export GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z"
+cat > docs/requirements.md <<'MD'
+# Requirements
+
+## 2. First release: goal
+
+FR-02 matters most.
+
+## 4. Functional requirements
+
+<!-- FR-90 in a comment
+Retired:
+-->
+
+| ID | Requirement (EARS) | Acceptance |
+|---|---|---|
+| FR-01 | When asked, the system shall export (see FR-02) | csv |
+| FR-02 | When asked, the system shall import | csv |
+| FR-03 | When asked, the system shall sync, OQ-01 | x |
+| FR-04 | When asked, the system shall fax | x |
+| FR-05 | When asked, the system shall print | x |
+| FR-06 | When asked, the system shall beep | x |
+
+After release:
+- FR-07 later
+
+Retired:
+- FR-05 - decisions.md #1, replaced by FR-01
+- FR-06 - nobody wants it
+
+## 5. Non-functional requirements
+
+| NFR-01 | fast |
+MD
+printf '| ID | Question | Status |\n|---|---|---|\n| OQ-01 | q | open |\n' > docs/open-questions.md
+printf '| # | Date | Task | Question | Was | Decided | Why | Proposed by | Decided by |\n|---|---|---|---|---|---|---|---|---|\n| 1 | d | - | FR-05, FR-04 | w | **retire** | y | agent | owner |\n' > docs/decisions.md
+echo 'FR-101 of this spec' > specs/001-x/spec.md
+mk T-1 DONE; echo FR-01 >> docs/tasks/T-1.md
+mk T-2 DONE; printf 'FR-02\n\n## Tests\n\ntest_import\n' >> docs/tasks/T-2.md
+mk T-3 DEFERRED 'dropped: "decisions.md #1"'; echo FR-03 >> docs/tasks/T-3.md
+mk T-4 TODO; echo "FR-05 FR-101" >> docs/tasks/T-4.md
+mk T-5 TODO; echo FR-99 >> docs/tasks/T-5.md
+printf '# Plan\n\n## Stages\n\n| Stage | Scope (FR-NN) | Done when | Target date | Status |\n|---|---|---|---|---|\n| 0 — A | FR-02, FR-05 | runs | x | in work |\n| 1 — B | FR-06 | runs | x | in work |\n' > docs/plan.md
+git add -A; git commit -qm init
+export GIT_AUTHOR_DATE="2026-02-01T00:00:00Z" GIT_COMMITTER_DATE="2026-02-01T00:00:00Z"
+echo '| 2 | d | - | FR-04 | w | **no fax** | y | agent | owner |' >> docs/decisions.md; git commit -qam "docs: decision"
+unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+# the records are months old here: `old` is not what these cases are about
+kinds_now() { kinds "$1" | sed "s/, .old.//"; }
+fr() { python3 "$G" --project . --json | python3 -c "import json,sys; d=json.load(sys.stdin); print([f['kind'] for r in d['requirements'] if r['id']=='$1' for f in r['findings']])"; }
+expect_rc "a finished task with no test and no verify record" "['fr-unverified']" "$(fr FR-01)"
+expect_rc "a finished task with tests: no finding" "[]" "$(fr FR-02)"
+expect_rc "only a dropped task, and an open question" "['fr-no-task', 'fr-open-question']" "$(fr FR-03)"
+expect_rc "no task; the later decision counts, the one of the same day does not" "fr-no-task fr-decided-since decisions.md #2" \
+  "$(python3 "$G" --project . --json | python3 -c "import json,sys; d=json.load(sys.stdin); f=[r for r in d['requirements'] if r['id']=='FR-04'][0]['findings']; print(*[x['kind'] for x in f], *f[-1]['evidence'])")"
+expect_rc "after the release: no task is expected" "[]" "$(fr FR-07)"
+expect_rc "retired with no decision on record" "['retired-no-decision']" "$(fr FR-06)"
+expect_rc "retired on record, NFR, a comment: not listed" "FR-01 FR-02 FR-03 FR-04 FR-06 FR-07" \
+  "$(python3 "$G" --project . --json | python3 -c "import json,sys; print(*[r['id'] for r in json.load(sys.stdin)['requirements']])")"
+expect_rc "an open task names a retired FR; an id of a spec is known" "['names-retired-fr', 'no-seam']" "$(kinds_now T-4)"
+expect_rc "an FR nobody defines" "['names-unknown-fr', 'no-seam']" "$(kinds_now T-5)"
+expect_rc "a stage whose only FR is retired is not an empty stage" "[]" "$(stage 1)"
+expect_rc "a retired FR is not a stage's missing one" "[]" "$(stage 0)"
+expect_rc "the first release counts neither list" "['FR-01', 'FR-02', 'FR-03', 'FR-04']" \
+  "$(python3 -c 'import importlib.util as u,sys; s=u.spec_from_file_location("n",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m); print(m.first_release_fr("."))' "$KIT/scripts/tw-next.py")"
+expect_rc "progress leaves the retired FR out of the stage" "['FR-02'] []" \
+  "$(python3 "$KIT/scripts/tw-progress.py" --project . --json | python3 -c "import json,sys; print(*[s['frs'] for s in json.load(sys.stdin)['by_stage']])")"
+expect_rc "a stage whose requirements are all retired is not the current one for ever" "None" \
+  "$(python3 "$KIT/scripts/tw-progress.py" --project . --json | python3 -c "import json,sys; print(json.load(sys.stdin)['current_stage'])")"
+expect_rc "tw-req says it is retired" "- FR-05 - decisions.md #1, replaced by FR-01||" \
+  "$(python3 "$KIT/template/scripts/tw-req" --project . --json FR-05 FR-01 FR-07 | python3 -c 'import json,sys; print("|".join(r["retired"] for r in json.load(sys.stdin)))')"
+F1() { python3 -c 'import json,sys; a=sys.argv[1:]; print(json.dumps([{"id": a[0], "action": a[1], "reason": "r", "evidence": [{"ref": x} for x in a[2:]]}]))' "$@"; }
+expect_rc "retire with a decision: to the owner, with the tasks that name it" "retire [] False" "$(F1 FR-04 retire "decisions.md #2" | check | row "d['proposals'][0]['action'], d['proposals'][0]['dependents'], d['proposals'][0]['second_check']" | tr -d "(),'")"
+expect_rc "retire with nothing on record: a question" "['ask']" "$(F1 FR-04 retire | check | row "[p['action'] for p in d['proposals']]")"
+for a in "FR-04 retire decisions.md_#9" "FR-04 retire FR-88" "FR-88 retire" "FR-05 retire" "FR-04 done" "FR-07 after-release"; do
+  # shellcheck disable=SC2086
+  set -- $a; expect_rc "refused: $a" "0 1" "$(F1 "$1" "$2" ${3:+"$(printf '%s' "$3" | tr _ ' ')"} | check | row "len(d['proposals']), len(d['refused'])" | tr -d '(),')"
+done
+F1 FR-04 retire "decisions.md #2" | check | python3 -c 'import json,sys; print(json.load(sys.stdin)["proposals"][0]["dismiss_line"])' > docs/tasks/_groom-dismissed.jsonl
+expect_rc "dismissed: not proposed again" "0 1" "$(F1 FR-04 retire "decisions.md #2" | check | row "len(d['proposals']), len(d['dismissed'])" | tr -d '(),')"
+sedi 's/shall fax/shall fax twice/' docs/requirements.md
+expect_rc "the requirement changed: proposed again" "1" "$(F1 FR-04 retire "decisions.md #2" | check | row "len(d['proposals'])")"
+git checkout -q docs/requirements.md; before="$(git status --porcelain)"; python3 "$G" --project . >/dev/null
+expect_rc "the requirement facts write nothing" "$before" "$(git status --porcelain)"
+git rm -q docs/requirements.md
+python3 "$G" --project . | grep -q "no docs/requirements.md: requirements not checked" && ok "no requirements: said in one line" || bad "no requirements: said in one line"
+expect_rc "no requirements: the tasks are groomed as before" "None ['no-seam']" "$(python3 "$G" --project . --json | row "d['requirements']") $(kinds_now T-5)"
 cd "$KIT" || exit 1
 
 finish

@@ -243,6 +243,17 @@ checks that evidence exists, not that it proves the point: that is the second ag
 owner's part. What the owner turned down is kept in `docs/tasks/_groom-dismissed.jsonl` with a
 fingerprint of the record and its seam, and is not proposed again until either changes.
 
+`requirements` in the JSON holds each FR-NN of section 4 of `docs/requirements.md` with its tasks
+and findings: `fr-no-task`, `fr-unverified` (its tasks are `DONE` with no tests written and no
+`PASS` verify record), `fr-decided-since` (a decision newer than its line names it, by `git
+blame`), `fr-open-question`, `retired-no-decision`. Open tasks get `names-retired-fr` and
+`names-unknown-fr`. `null` without the file. Proposals for an FR-NN (`after-release`, `retire`,
+`rework`, `task`, `ask`, `keep`) go through the same `--check`; evidence may be `decisions.md #N`.
+
+A line `Retired:` in section 4 opens the list of requirements the owner no longer wants, a line
+`After release:` those that wait. `tw-next.py` (`requirements`) is the reader the kit's scripts
+share; `scripts/tw-req` and `tw-metrics` read the same two lines.
+
 ## tw-ready.py: may the contour take this task
 
 `python3 scripts/tw-ready.py check [ID ...]` says what each task still lacks to be finished with

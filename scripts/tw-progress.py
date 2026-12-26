@@ -177,12 +177,14 @@ def area_of(tid, extra, areas, adapt=None):
 
 def stages_of(project):
     out = []
+    gone = _load("tw-next").retired_frs(project)   # the owner retired them: not work of any stage
     for cells in _rows(_section(_read(os.path.join(project, "docs", "plan.md")), "Stages")):
         if len(cells) < 2 or _placeholder(cells[0]):
             continue
         out.append({
             "stage": cells[0],
-            "frs": sorted(set(FR_RE.findall(cells[1])), key=lambda x: int(x[3:])),
+            "frs": sorted(set(FR_RE.findall(cells[1])) - gone, key=lambda x: int(x[3:])),
+            "retired": sorted(set(FR_RE.findall(cells[1])) & gone, key=lambda x: int(x[3:])),
             "done_when": cells[2] if len(cells) > 2 and not _placeholder(cells[2]) else "",
             "target": cells[3] if len(cells) > 3 and not _placeholder(cells[3]) else "",
             "plan_status": cells[4] if len(cells) > 4 else "",
@@ -363,7 +365,7 @@ def report(project):
                    frs_without_tasks=[f for f in sg["frs"] if f not in covered],
                    by_area={a: _tally([t for t in sel if t["area"] == a])
                             for a in sorted({t["area"] for t in sel})})
-        if current is None and (row["frs_without_tasks"] or not sel or tal["done"] < tal["total"]):
+        if current is None and (row["frs_without_tasks"] or not sel and (sg["frs"] or not sg["retired"]) or tal["done"] < tal["total"]):
             current = sg["stage"]
         by_stage.append(row)
 
