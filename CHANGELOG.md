@@ -2,6 +2,16 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.51.0] - 2026-12-28
+
+### Added
+- **`/teamwright:progress --html`: a page for the owner** (#122). One HTML file, `.teamwright/logs/progress.html` by default: the date by which the planned work is done with 85 % probability, four signals (schedule, flow, quality, decisions) with their rules, what changed in a week, what waits for the owner, a burn-up with the forecast, the age of the work, the plan stages with the requirements that already work; folded below, the sprint and the queue, quality, agent roles, cost by role. Scripts count and render it, no agent does; it has no script of its own and loads nothing. A number without data says so: no zero, no green signal.
+- `dashboard` in `.teamwright/progress.json`: `target_date` and the thresholds of the signals.
+- `tw-metrics --format json`: each task also has `started`, `reached_review`, `returned_review`, `returned_acceptance`, `returned_to_analysis`, `returned_to_code` and `cost_by_role`.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.50.0] - 2026-12-26
 
 ### Added
