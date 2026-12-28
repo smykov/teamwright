@@ -1,0 +1,494 @@
+"""tw-dashboard-page.py - the HTML of the owner's progress page (module of tw-dashboard.py).
+
+One file: inline CSS, charts as SVG and plain rows, no script, nothing from the network. Every
+text that comes from the repository goes through `esc`. Headings are fixed templates chosen by the
+numbers; the words are in STRINGS, one table per language, English where a language has none.
+"""
+import math
+
+ROLE_COLOURS = ("#3987e5", "#d95926", "#199e70", "#c98500", "#7f97ae")
+MAX_ROWS = 12
+
+STRINGS = {
+    "en": {
+        "months": "January February March April May June July August September October November December".split(),
+        "title": "Project progress", "date": "{d} {m}", "date_year": "{d} {m} {y}", "point": ".", "money": "${v}",
+        "data": "{project}. Data as of {day}, commit {head}.", "dirty": "{n} uncommitted files are included.",
+        "gh_off": "GitHub was not checked.", "paused": "Work is paused.",
+        "h_p85": "All planned tasks are done by {day} with 85 % probability",
+        "h_finished": "All planned tasks are done: {done} of {scope}", "h_none": "{done} of {scope} tasks are done",
+        "h_empty": "No tasks yet",
+        "lead_done": "{done} of {scope} tasks are done.", "lead_target": "The target {day} is met in {p} % of the runs.",
+        "lead_short": "Too little history for a forecast: {weeks} of {mw} weeks, {n} of {md} done tasks.",
+        "lead_diverges": "No date can be given: the scope grows about as fast as the work is closed.",
+        "lead_unplanned": "Not in the forecast: requirements without tasks ({frs}). They move the date further.",
+        "lead_spec": "The spec tool lists {n} more items without a task; they are not counted here.",
+        "lead_released": "The first release went out on {day}.",
+        "ok": "good", "mid": "attention", "bad": "bad", "none": "no data",
+        "schedule": "Schedule", "flow": "Flow", "quality": "Quality", "decisions": "Decisions",
+        "l_share": "The target is met in {p} % of the runs, good from 85 %", "l_no_target": "No target date is set",
+        "l_short": "Too few done tasks to judge", "l_finished": "Everything planned is done",
+        "l_diverges": "The scope grows as fast as the work is closed", "l_idle": "Nothing is in work",
+        "l_oldest": "{task} in work for {n} days, usual limit {u}",
+        "l_pass": "Accepted first time: {p} %, good from {ok} %", "l_grew": "Open review findings: {a}, were {b}",
+        "l_dec0": "Nothing waits for you", "l_dec": "One decision holds up to {n} tasks, limit {m}",
+        "changed": "What changed since {day}", "c_closed": "Tasks closed: {n}", "c_added": "Tasks added: {n}",
+        "c_stuck": "Newly stuck: {n}", "c_later": "The date moved {n} days later", "c_sooner": "The date moved {n} days sooner",
+        "c_same": "The date did not move", "c_was": "It was {day}", "c_nothing": "No task was closed or added", "more": "and {n} more",
+        "waits": "Waiting for you: {n}", "waits0": "Nothing waits for your decision", "answer": "Answer with {cmd}",
+        "holds": "holds tasks: {n}",
+        "k_question": "Question", "k_escalated": "The reviewer stopped, your choice is needed", "k_acceptance": "Accept or send back",
+        "k_blocked": "Blocked", "k_held": "Held", "k_tree": "Working tree", "k_stopped": "The autonomous chain stopped",
+        "k_failed": "A stage of the chain failed", "k_stalled": "The chain died, set the label again",
+        "k_merge": "A pull request waits", "k_follow-up": "Review findings without a decision",
+        "k_degraded": "Checked without the context tool", "k_handoff": "A stage stopped with a question",
+        "k_not-ready": "In the queue, but not ready", "k_refused": "A stage refuses the task",
+        "burn_grow": "The scope is growing: {a} new tasks in {w} weeks", "burn_flat": "The scope is steady",
+        "burn_less": "The scope shrank by {a} tasks in {w} weeks",
+        "burn_steady": "With no new tasks, 85 % of the runs end by {day}.",
+        "burn_note": "{runs} runs over the pace and the scope growth of the last {w} complete weeks. It assumes the coming weeks look like these; it promises nothing.",
+        "scope": "Scope", "closed": "Done", "today": "today", "as_table": "The same numbers as a table", "week_to": "Week to",
+        "burn_alt": "Done tasks and total scope by week",
+        "age_own": "Stuck tasks: {n}, waiting for you: {o}", "age_ok": "Nothing is stuck", "age_none": "How long the tasks have been in work",
+        "age_empty": "No task is in work", "own": "Waits for you", "agents": "With the agents",
+        "age_line": "White line: {u} days, 85 % of the tasks are done within it", "age_noline": "Too few done tasks to say what is usual",
+        "days": "{n} days", "stuck": "stuck",
+        "stages": "Plan stages and what already works", "in_work": "In work or blocked", "todo": "Not started", "of": "{a} of {b}",
+        "works": "Works: {list}", "works0": "No requirement is complete yet", "no_tasks": "{frs}: no tasks",
+        "works_note": "A requirement works when all its tasks are done.", "no_stages": "No stages in docs/plan.md",
+        "details": "Details", "sprint": "Sprint {n}", "sprint_sum": "tasks left: {n}", "no_sprint": "No active sprint",
+        "queue_sum": "autonomous queue: {list}", "t_task": "Task", "t_state": "Status", "t_queue": "Queue", "t_block": "In the way", "nothing": "nothing",
+        "p_blocked": "blocked", "p_verify": "verification failed", "p_depends": "waits for {x}", "p_overlap": "same files as {x}",
+        "p_chain": "the chain stopped", "p_ci": "CI is red", "p_owner": "your decision",
+        "q_note": "Tasks done in the last 4 weeks ({new}) against the 4 weeks before ({old}).",
+        "q_sum_none": "too few tasks to compare", "q_sum_same": "no change beyond chance", "q_sum": "changed: {list}",
+        "metric": "Measure", "was": "Before", "is": "Now", "result": "Result",
+        "better": "better", "worse": "worse", "chance": "within chance", "few": "too few tasks", "grow": "growing", "fall": "falling", "same": "same",
+        "first_pass": "Accepted first time", "cycle": "Days per task, median", "cost": "Cost per task, median", "follow": "Open review findings",
+        "roles": "Agent roles", "roles_note": "How many tasks the next stage did not send back because of this role. A role is compared only with itself: the roles do different work, so there are no places.",
+        "roles_none": "The task-validator and the technical-writer have no such data.",
+        "problem-investigator": "Investigator", "test-writer": "Test writer", "developer": "Developer", "code-reviewer": "Reviewer",
+        "task-validator": "Validator", "technical-writer": "Technical writer", "other": "Other",
+        "money_h": "Cost by role", "money_sum": "{v} in 4 weeks, known for {a} of {b} tasks", "money_none": "no data in the journal",
+        "money_note": "Tokens at list prices, from the hook journal; on a subscription this is not a bill. The main session is not included.",
+        "sources": "Sources and limits", "src": "Tasks, stages and questions: docs/tasks, docs/plan.md, docs/open-questions.md. Dates: status transitions in git. DEFERRED tasks ({n}) are not counted. The gates were not run for this page.",
+        "src_missing": "Not read: {list}.", "s_hooks": "hook journal", "s_transcripts": "session transcripts", "s_github": "GitHub", "s_metrics": "metrics",
+    },
+    "ru": {
+        "months": "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(),
+        "title": "Прогресс проекта", "point": ",",
+        "data": "{project}. Данные на {day}, коммит {head}.", "dirty": "Учтены незакоммиченные файлы: {n}.",
+        "gh_off": "GitHub не проверен.", "paused": "Работа на паузе.",
+        "h_p85": "Все запланированные задачи с вероятностью 85 % будут готовы не позже {day}",
+        "h_finished": "Все запланированные задачи готовы: {done} из {scope}", "h_none": "Готово задач: {done} из {scope}",
+        "h_empty": "Задач пока нет",
+        "lead_done": "Готово задач: {done} из {scope}.", "lead_target": "К цели {day} успеваем в {p} % случаев.",
+        "lead_short": "Для прогноза мало истории: недель {weeks} из {mw}, готовых задач {n} из {md}.",
+        "lead_diverges": "Назвать дату нельзя: объём растёт почти так же быстро, как закрываются задачи.",
+        "lead_unplanned": "В прогноз не вошли требования без задач ({frs}): с ними срок сдвинется дальше.",
+        "lead_spec": "В списках спецификаций есть ещё пункты без задач ({n}), здесь они не учтены.",
+        "lead_released": "Первый релиз вышел {day}.",
+        "ok": "хорошо", "mid": "внимание", "bad": "плохо", "none": "нет данных",
+        "schedule": "Срок", "flow": "Поток", "quality": "Качество", "decisions": "Решения",
+        "l_share": "К цели успеваем в {p} % случаев, хорошо от 85 %", "l_no_target": "Целевая дата не задана",
+        "l_short": "Мало готовых задач, чтобы судить", "l_finished": "Всё запланированное готово",
+        "l_diverges": "Объём растёт так же быстро, как закрываются задачи", "l_idle": "В работе ничего нет",
+        "l_oldest": "{task} в работе {n} дн., обычный предел {u}",
+        "l_pass": "Принято с первого раза: {p} %, хорошо от {ok} %", "l_grew": "Открытых замечаний ревью: {a}, было {b}",
+        "l_dec0": "Вас ничего не ждёт", "l_dec": "Одно решение держит задач: {n}, предел {m}",
+        "changed": "Что изменилось с {day}", "c_closed": "Закрыто задач: {n}", "c_added": "Добавлено задач: {n}",
+        "c_stuck": "Застряло задач: {n}", "c_later": "Срок сдвинулся на {n} дн. позже", "c_sooner": "Срок сдвинулся на {n} дн. раньше",
+        "c_same": "Срок не изменился", "c_was": "Было не позже {day}", "c_nothing": "Задачи не закрывались и не добавлялись", "more": "и ещё {n}",
+        "waits": "Ждут вашего решения: {n}", "waits0": "Вашего решения ничего не ждёт", "answer": "Ответить: {cmd}",
+        "holds": "держит задач: {n}",
+        "k_question": "Вопрос", "k_escalated": "Ревьюер остановился, нужен ваш выбор", "k_acceptance": "Принять или вернуть",
+        "k_blocked": "Заблокирована", "k_held": "Отложена", "k_tree": "Рабочее дерево", "k_stopped": "Автономная цепочка остановилась",
+        "k_failed": "Этап цепочки завершился ошибкой", "k_stalled": "Цепочка оборвалась, поставьте метку заново",
+        "k_merge": "Ждёт pull request", "k_follow-up": "Замечания ревью без решения",
+        "k_degraded": "Проверено без context tool", "k_handoff": "Этап остановился с вопросом",
+        "k_not-ready": "В очереди, но не готова", "k_refused": "Этап отказывается от задачи",
+        "burn_grow": "Объём растёт: новых задач {a}, недель {w}", "burn_flat": "Объём не меняется",
+        "burn_less": "Объём сократился: задач {a}, недель {w}",
+        "burn_steady": "Без новых задач 85 % прогонов заканчиваются к {day}.",
+        "burn_note": "Прогонов: {runs}, по темпу и росту объёма за последние полные недели ({w}). Прогноз считает, что дальше будет так же, и не обещает срок.",
+        "scope": "Объём", "closed": "Готово", "today": "сегодня", "as_table": "Те же числа таблицей", "week_to": "Неделя до",
+        "burn_alt": "Готовые задачи и общий объём по неделям",
+        "age_own": "Застряло задач: {n}, из них ждут вас: {o}", "age_ok": "Застрявших задач нет", "age_none": "Сколько задачи находятся в работе",
+        "age_empty": "В работе ничего нет", "own": "Ждёт вас", "agents": "В работе у агентов",
+        "age_line": "Белая черта: {u} дн., за них закрываются 85 % задач", "age_noline": "Готовых задач мало, обычный срок неизвестен",
+        "days": "{n} дн.", "stuck": "застряла",
+        "stages": "Этапы плана и что уже работает", "in_work": "В работе или заблокировано", "todo": "Не начато", "of": "{a} из {b}",
+        "works": "Работает: {list}", "works0": "Готовых требований пока нет", "no_tasks": "{frs}: нет задач",
+        "works_note": "Требование работает, когда закрыты все его задачи.", "no_stages": "В docs/plan.md нет этапов",
+        "details": "Подробности", "sprint": "Спринт {n}", "sprint_sum": "осталось задач: {n}", "no_sprint": "Активного спринта нет",
+        "queue_sum": "автономная очередь: {list}", "t_task": "Задача", "t_state": "Статус", "t_queue": "Очередь", "t_block": "Что мешает", "nothing": "ничего",
+        "p_blocked": "заблокирована", "p_verify": "проверка не пройдена", "p_depends": "ждёт {x}", "p_overlap": "те же файлы, что у {x}",
+        "p_chain": "цепочка остановилась", "p_ci": "CI красный", "p_owner": "ваше решение",
+        "q_note": "Задачи, закрытые за последние 4 недели ({new}), против предыдущих 4 недель ({old}).",
+        "q_sum_none": "мало задач для сравнения", "q_sum_same": "всё в пределах случайного", "q_sum": "изменилось: {list}",
+        "metric": "Показатель", "was": "Было", "is": "Стало", "result": "Вывод",
+        "better": "лучше", "worse": "хуже", "chance": "в пределах случайного", "few": "мало задач", "grow": "растут", "fall": "убывают", "same": "без изменений",
+        "first_pass": "Принято с первого раза", "cycle": "Дней на задачу, медиана", "cost": "Стоимость задачи, медиана", "follow": "Открытые замечания ревью",
+        "roles": "Роли агентов", "roles_note": "Сколько задач следующий этап не вернул из-за этой роли. Роль сравнивается только с собой: роли делают разную работу, поэтому мест здесь нет.",
+        "roles_none": "Для валидатора и технического писателя таких данных нет.",
+        "problem-investigator": "Аналитик", "test-writer": "Автор тестов", "developer": "Разработчик", "code-reviewer": "Ревьюер",
+        "task-validator": "Валидатор", "technical-writer": "Технический писатель", "other": "Остальные",
+        "money_h": "Стоимость по ролям", "money_sum": "{v} за 4 недели, известно для {a} задач из {b}", "money_none": "в журнале нет данных",
+        "money_note": "Токены по прайс-листу, из журнала хуков; при подписке это не счёт. Основная сессия не входит.",
+        "sources": "Источники и ограничения", "src": "Задачи, этапы и вопросы: docs/tasks, docs/plan.md, docs/open-questions.md. Даты: переходы статусов в git. Задачи DEFERRED ({n}) не учтены. Проверки gate для этой страницы не запускались.",
+        "src_missing": "Не прочитано: {list}.", "s_hooks": "журнал хуков", "s_transcripts": "транскрипты сессий", "s_github": "GitHub", "s_metrics": "метрики",
+    },
+}
+
+CSS = """
+:root{color-scheme:dark;--bg:#0a2540;--deep:#071b30;--line:#2b4a6b;--ink:#fff;--soft:#b9cde0;--done:#8fd3ff;--work:#3f86bd;--todo:#29496a;--bad:#ff7a9e;--ok:#5fd6a0;--mid:#ffd166}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;overflow-wrap:break-word}
+header,section{padding:clamp(24px,3.4vw,48px) max(5vw,16px)}
+header>*,section>*{max-width:1180px;margin-inline:auto}
+.deep{background:var(--deep)}
+h1{font-size:clamp(28px,4.2vw,44px);line-height:1.1;font-weight:600;margin:0 auto 12px;text-wrap:balance}
+h2{font-size:23px;line-height:1.25;font-weight:600;margin:0 auto 8px}
+p{margin:0 auto 12px}ul,ol{list-style:none;padding:0;margin-block:0}
+small,.note,.key,th{color:var(--soft);font-size:14px;font-weight:400}small{display:block}
+.top{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:22px}
+.lamps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 28px;margin:24px auto 34px}
+.lamps li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:0 12px}.lamps svg{width:34px;height:34px}
+b{font-weight:600}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:clamp(28px,5vw,72px)}
+.list li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 24px;padding:13px 0;border-top:1px solid var(--line)}
+.list li>div{flex:1 1 260px}.warn{color:var(--bad);font-weight:600}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px}.key i,.pie i{display:inline-block;flex:none;width:12px;height:12px;border-radius:3px;margin-right:7px}
+.row{display:grid;grid-template-columns:280px minmax(0,1fr) 170px;gap:4px 18px;align-items:center;margin-top:14px}
+.track{position:relative;height:18px;display:flex;gap:2px}.track i{height:100%;border-radius:0 3px 3px 0}
+.track u{position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--ink)}
+.burn{display:block;width:100%;height:auto;margin-top:12px}.burn text{font:13px system-ui,sans-serif;fill:var(--soft)}.burn .big{font-size:15px;font-weight:600;fill:var(--ink)}
+.narrow{display:none}
+table{width:100%;border-collapse:collapse}th{text-align:left}th,td{padding:10px 14px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.n{text-align:right;font-variant-numeric:tabular-nums}.scroll{overflow-x:auto}
+details{border-top:1px solid var(--line)}summary{cursor:pointer;padding-block:14px;font-size:18px}summary span{color:var(--soft);font-size:15px;margin-left:10px}
+details>:last-child{margin-bottom:24px}:focus-visible{outline:2px solid var(--done);outline-offset:3px}
+.pie{max-width:420px}.pie svg{width:170px;height:170px}.pie li{display:flex;align-items:baseline;padding:3px 0}.pie li span{margin-left:auto}
+@media(max-width:900px){.lamps{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:minmax(0,1fr)}.two>:last-child{order:-1}}
+@media(max-width:700px){.row{grid-template-columns:minmax(0,1fr)}.wide{display:none}.narrow{display:block}table{font-size:14px}}
+@media(max-width:420px){.lamps{grid-template-columns:minmax(0,1fr)}}
+@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+"""
+
+SHAPES = {"ok": '<circle cx="17" cy="17" r="14" fill="var(--ok)"/>',
+          "mid": '<path d="M17 3 32 30H2Z" fill="var(--mid)"/>',
+          "bad": '<path d="M11 3h12l8 8v12l-8 8H11l-8-8V11Z" fill="var(--bad)"/>',
+          "none": '<circle cx="17" cy="17" r="13" fill="none" stroke="var(--soft)" stroke-width="2" stroke-dasharray="4 4"/>'}
+
+
+class Words:
+    def __init__(self, lang, esc):
+        self.table, self.esc = dict(STRINGS["en"], **STRINGS.get(lang, {})), esc
+
+    def __call__(self, key, **kw):
+        """The phrase with its values escaped."""
+        return self.table[key].format(**{k: self.esc(v) for k, v in kw.items()})
+
+    def day(self, d, year=False):
+        return self("date_year" if year else "date", d=d.day, m=self.table["months"][d.month - 1], y=d.year)
+
+    def num(self, v):
+        text = "%.1f" % v
+        return (text[:-2] if text.endswith(".0") else text).replace(".", self.table["point"])
+
+    def usd(self, v):
+        text = "%.2f" % v if v < 10 else "%.0f" % v
+        return self("money", v=text.replace(".", self.table["point"]))
+
+
+def table(heads, rows, num=()):
+    cell = lambda tag, i, c: "<%s%s>%s</%s>" % (tag, ' class="n"' if i in num else "", c, tag)  # noqa: E731
+    line = lambda tag, r: "<tr>%s</tr>" % "".join(cell(tag, i, c) for i, c in enumerate(r))  # noqa: E731
+    return '<div class="scroll"><table>%s%s</table></div>' % (line("th", heads), "".join(line("td", r) for r in rows))
+
+
+def headline(d, w):
+    f, year = d["forecast"], lambda x: w.day(x, x.year != d["today"].year)
+    if not d["scope"]:
+        h = w("h_empty")
+    elif f.get("p85"):
+        h = w("h_p85", day=year(f["p85"]))
+    else:
+        h = w("h_finished" if f["why"] == "finished" else "h_none", done=d["done"], scope=d["scope"])
+    lead = []
+    if d["released"]:
+        lead.append(w("lead_released", day=d["released"]))
+    if f.get("p85"):
+        lead.append(w("lead_done", done=d["done"], scope=d["scope"]))
+        if f["target_share"] is not None:
+            lead.append(w("lead_target", day=year(d["target"]), p=round(100 * f["target_share"])))
+    elif f["why"] == "short" and d["scope"]:
+        lead.append(w("lead_short", weeks=f["weeks"], mw=8, n=f["done"], md=10))
+    elif f["why"] == "diverges":
+        lead.append(w("lead_diverges"))
+    if d["unplanned"]:
+        lead.append(w("lead_unplanned", frs=some(d["unplanned"], 6, w)))
+    if d["spec_items"]:
+        lead.append(w("lead_spec", n=d["spec_items"]))
+    return "<h1>%s</h1><p>%s</p>" % (h, " ".join(lead))
+
+
+def some(names, n, w):
+    return ", ".join(names[:n]) + (" " + w("more", n=len(names) - n) if len(names) > n else "")
+
+
+def lamps(d, w):
+    x, out = d["lights"], []
+    f = x["schedule"]
+    text = {"schedule": w("l_share", p=round(100 * f["share"])) if "share" in f else w("l_" + f["why"])}
+    f = x["flow"]
+    text["flow"] = w("l_oldest", task=f["oldest"]["task"], n=f["oldest"]["days"], u=w.num(d["usual"])) \
+        if "oldest" in f else w("l_" + f["why"])
+    f = x["quality"]
+    said = [w("l_pass", p=round(f["pct"]), ok=d["settings"]["first_pass_ok"]) if "pct" in f else w("l_short")]
+    if f["grew"]:
+        said.append(w("l_grew", a=d["follow_ups"]["after"], b=d["follow_ups"]["before"]))
+    text["quality"] = ". ".join(said)
+    f = x["decisions"]
+    text["decisions"] = w("l_dec", n=f["holds"], m=d["settings"]["holds_bad"]) if f["n"] else w("l_dec0")
+    for k in ("schedule", "flow", "quality", "decisions"):
+        out.append('<li data-light="%s-%s"><svg viewBox="0 0 34 34" aria-hidden="true">%s</svg><div><b>%s: %s</b><small>%s</small></div></li>'
+                   % (k, x[k]["state"], SHAPES[x[k]["state"]], w(k), w(x[k]["state"]), text[k]))
+    return '<ul class="lamps">%s</ul>' % "".join(out)
+
+
+def changed(d, w):
+    c, rows = d["changes"], []
+    names = lambda ts: some(["%s %s" % (t["task"], t["title"]) for t in ts], 3, w)  # noqa: E731
+    for key in ("closed", "added", "stuck"):
+        if c[key]:
+            rows.append((w("c_" + key, n=len(c[key])), w.esc(names(c[key]))))
+    if not c["closed"] and not c["added"]:
+        rows.insert(0, (w("c_nothing"), ""))
+    now = d["forecast"].get("p85")
+    if now and c["was_p85"]:
+        n = (now - c["was_p85"]).days
+        rows.append((w("c_later", n=n) if n > 0 else w("c_sooner", n=-n) if n else w("c_same"),
+                     w("c_was", day=w.day(c["was_p85"], c["was_p85"].year != d["today"].year)) if n else ""))
+    return "<div><h2>%s</h2><ul class=\"list\">%s</ul></div>" % (
+        w("changed", day=w.day(c["since"])), "".join("<li><div><b>%s</b><small>%s</small></div></li>" % r for r in rows))
+
+
+def decisions(d, w):
+    items = d["decisions"]
+    if not items:
+        return "<div><h2>%s</h2></div>" % w("waits0")
+    # the owner's own words lead; a text the kit composed follows its translated kind
+    plain = ("question", "blocked", "held")
+    rows = []
+    for it in sorted(items, key=lambda i: -len(i["unblocks"]))[:MAX_ROWS]:
+        kind = w("k_" + it["kind"])
+        first = it["need"] if it["kind"] in plain else (it.get("title") or it["need"])
+        second = " ".join(x for x in (it["id"], it.get("title") if it["kind"] in plain else None) if x)
+        holds = '<span class="warn">%s</span>' % w("holds", n=len(it["unblocks"])) if it["unblocks"] else ""
+        rows.append("<li><div><b>%s</b><small>%s%s</small></div>%s</li>" % (
+            w.esc(first), kind, ". " + w.esc(second) if second else "", holds))
+    more = "<p class=\"note\">%s</p>" % w("more", n=len(items) - MAX_ROWS) if len(items) > MAX_ROWS else ""
+    return '<div><h2>%s</h2><ol class="list">%s</ol>%s<p class="note">%s</p></div>' % (
+        w("waits", n=len(items)), "".join(rows), more, w("answer", cmd="/teamwright:blockers"))
+
+
+def burn_svg(d, w, width, height, cls):
+    pts, f = d["weeks"], d["forecast"]
+    first, last = pts[0][0], pts[-1][0]
+    end = f.get("p85") or last
+    span = max((end - first).days, 1)
+    top = max([p[2] for p in pts] + [1])
+    grow = 0
+    if f.get("p85"):
+        # the dotted scope goes on at the average of the weeks shown, for the eye only
+        grow = (pts[-1][2] - pts[max(0, len(pts) - 13)][2]) / max((last - pts[max(0, len(pts) - 13)][0]).days, 1)
+    high = lambda day: max(pts[-1][2] + grow * (day - last).days, pts[-1][1])  # noqa: E731
+    top = max(top, high(end)) * 1.12
+    L, R, T, B = 34, 12, 48 if width > 600 else 66, 30   # narrow: the two labels above take two lines
+    x = lambda day: L + (day - first).days / span * (width - L - R)  # noqa: E731
+    y = lambda v: height - B - v / top * (height - T - B)  # noqa: E731
+    step = next(s for s in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 5000, 10 ** 6) if top / s <= 5)
+    o = []
+    for v in range(0, int(top) + 1, step):
+        o.append('<path d="M%d %.1fH%d" stroke="var(--line)"/><text x="%d" y="%.1f" text-anchor="end">%d</text>'
+                 % (L, y(v), width - R, L - 7, y(v) + 4, v))
+    path = lambda i: " ".join("%.1f,%.1f" % (x(p[0]), y(p[i])) for p in pts)  # noqa: E731
+    o.append('<polygon points="%.1f,%.1f %s %.1f,%.1f" fill="var(--done)"/>' % (x(first), y(0), path(1), x(last), y(0)))
+    o.append('<polyline points="%s" fill="none" stroke="#fff" stroke-width="2"/>' % path(2))
+    dots = '<path d="M%.1f %.1fL%.1f %.1f" stroke="%s" stroke-width="2" stroke-dasharray="3 5"/>'
+    if f.get("p85"):
+        a, b = f["p50"], f["p85"]
+        o.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="var(--done)" opacity=".3"/>' % (
+            x(a), y(high(a)), max(x(b) - x(a), 3), y(0) - y(high(a))))
+        o.append(dots % (x(last), y(pts[-1][2]), x(b), y(high(b)), "#fff"))
+        o.append(dots % (x(last), y(pts[-1][1]), x(a), y(high(a)), "var(--done)"))
+        o.append('<text class="big" x="%d" y="%d" text-anchor="end">%s</text>' % (
+            width - R, T - 34, ", ".join("%d %%: %s" % (p, w.day(when)) for p, when in ((50, a), (85, b)))))
+        o.append('<path d="M%.1f %dV%.1f" stroke="var(--soft)"/><text x="%.1f" y="%d" text-anchor="end">%s</text>' % (
+            x(last), T - 22, y(0), x(last) - 6, T - 12, w("today")))
+    o.append('<text class="big" x="%d" y="14">%s: %d → %d</text>' % (L, w("scope"), pts[0][2], pts[-1][2]))
+    if y(0) - y(pts[-1][1]) > 60:   # inside the filled area, when it is tall enough to hold it
+        o.append('<text class="big" x="%.1f" y="%.1f" text-anchor="end" style="fill:#0a2540;paint-order:stroke;stroke:var(--done);stroke-width:4px">%s: %d</text>'
+                 % (x(last) - 6, y(0) - 8, w("closed"), pts[-1][1]))
+    o.append('<text x="%d" y="%d">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (
+        L, height - 8, w.day(first), width - R, height - 8, w.day(end)))
+    for i, p in enumerate(pts):
+        left = x(pts[i - 1][0]) if i else x(first)
+        o.append('<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="transparent"><title>%s: %d / %d</title></rect>' % (
+            left, T, max(x(p[0]) - left, 2), height - T - B, w.day(p[0]), p[1], p[2]))
+    return '<svg class="burn %s" viewBox="0 0 %d %d" role="img" aria-label="%s">%s</svg>' % (
+        cls, width, height, w("burn_alt"), "".join(o))
+
+
+def burn(d, w):
+    pts = d["weeks"]
+    if not d["scope"] or len(pts) < 3:   # two points are no trend
+        return ""
+    back = pts[max(0, len(pts) - 13):]
+    diff, span = back[-1][2] - back[0][2], len(back) - 1
+    head = w("burn_grow", a=diff, w=span) if diff > 0 else w("burn_less", a=-diff, w=span) if diff < 0 else w("burn_flat")
+    steady, note = d["steady"].get("p85"), ""
+    if d["forecast"].get("p85"):
+        note = '<p class="note">%s</p>' % w("burn_note", runs=4000, w=min(12, len(pts) - 1))
+    rows = [(w.day(p[0], True), p[1] - (pts[i - 1][1] if i else 0), p[1], p[2]) for i, p in enumerate(pts)]
+    return '<section class="deep"><h2>%s</h2>%s%s%s%s<details><summary>%s</summary>%s</details></section>' % (
+        head, '<p class="note">%s</p>' % w("burn_steady", day=w.day(steady)) if steady and diff > 0 else "",
+        burn_svg(d, w, 1180, 360, "wide"), burn_svg(d, w, 460, 320, "narrow"), note, w("as_table"),
+        table([w("week_to"), "+", w("closed"), w("scope")], rows, (1, 2, 3)))
+
+
+def age(d, w):
+    rows, u = d["age"], d["usual"]
+    if not rows:
+        return "<section><h2>%s</h2></section>" % w("age_empty")
+    stuck = [a for a in rows if a["stuck"]]
+    head = w("age_none") if u is None else w("age_own", n=len(stuck), o=sum(a["owner"] for a in stuck)) if stuck else w("age_ok")
+    top = max([a["days"] for a in rows] + [u or 0, 1]) * 1.1
+    out = []
+    for a in rows[:MAX_ROWS]:
+        out.append('<div class="row"><div>%s<small>%s</small></div><div class="track"><i style="width:%.1f%%;background:var(--%s)"></i>%s</div><div%s>%s%s</div></div>' % (
+            w.esc("%s %s" % (a["task"], a["title"])), w.esc(a["status"]), max(100 * a["days"] / top, .6), "mid" if a["owner"] else "done",
+            '<u style="left:%.1f%%"></u>' % (100 * u / top) if u is not None else "",
+            ' class="warn"' if a["stuck"] else "", w("days", n=a["days"]), ", " + w("stuck") if a["stuck"] else ""))
+    if len(rows) > MAX_ROWS:
+        out.append('<p class="note">%s</p>' % w("more", n=len(rows) - MAX_ROWS))
+    return '<section><h2>%s</h2>%s%s</section>' % (head, key(
+        [("mid", w("own")), ("done", w("agents"))], w("age_line", u=w.num(u)) if u is not None else w("age_noline")), "".join(out))
+
+
+def key(colours, text=""):
+    return '<div class="key">%s%s</div>' % ("".join('<span><i style="background:var(--%s)"></i>%s</span>' % c for c in colours),
+                                            "<span>%s</span>" % text if text else "")
+
+
+def stages(d, w):
+    rows = d["stages"]
+    if not rows:
+        return '<section class="deep"><h2>%s</h2><p class="note">%s</p></section>' % (w("stages"), w("no_stages"))
+    top, out = max([s["total"] for s in rows] + [1]), []
+    for s in rows:
+        done = [("%s %s" % (r["fr"], r["title"])).strip() for r in s["works"]]
+        out.append('<div class="row"><div>%s<small>%s</small></div><div class="track">%s</div><div>%s%s</div></div>' % (
+            w.esc(s["stage"]), w("works", list=some(done, 4, w)) if done else w("works0"),
+            "".join('<i style="width:%.1f%%;background:var(--%s)"></i>' % (100 * s[k] / top, k) for k in ("done", "work", "todo") if s[k]),
+            w("of", a=s["done"], b=s["total"]),
+            '<div class="warn">%s</div>' % w("no_tasks", frs=some(s["no_tasks"], 6, w)) if s["no_tasks"] else ""))
+    return '<section class="deep"><h2>%s</h2>%s%s<p class="note" style="margin-top:16px">%s</p></section>' % (
+        w("stages"), key([("done", w("closed")), ("work", w("in_work")), ("todo", w("todo"))]), "".join(out), w("works_note"))
+
+
+def fold(title, summary, body):
+    if not body:
+        return '<p class="note">%s</p>' % ", ".join(x for x in (title, summary) if x)
+    return "<details><summary>%s<span>%s</span></summary>%s</details>" % (title, summary, body)
+
+
+def sprint(d, w):
+    s, g = d["sprint"], d["github"]
+    queue = w("queue_sum", list=", ".join("%s %d" % kv for kv in g["counts"].items())) if g.get("counts") else ""
+    if not s:
+        return fold(w("no_sprint"), queue, "")
+    rows = []
+    for t in s["open_tasks"]:
+        if t["status"] == "DEFERRED":
+            continue
+        why = [w("p_" + p["kind"], x=", ".join(t["waits_for"] if p["kind"] == "depends" else t["overlaps"])) +
+               (": " + w.esc(t["blocked_on"]) if p["kind"] == "blocked" and t["blocked_on"] else "") for p in t["problems"]]
+        rows.append((w.esc("%s %s" % (t["id"], t["title"])), w.esc(t["status"]),
+                     w.esc((t["issue"] or {}).get("state") or "—"), "; ".join(why) or w("nothing")))
+    return fold(w("sprint", n=s["sprint"]), ", ".join(x for x in (w("sprint_sum", n=s["count"]), queue) if x),
+                table([w("t_task"), w("t_state"), w("t_queue"), w("t_block")], rows))
+
+
+def value(p, side, w):
+    v = p[side]
+    if not v:
+        return "—"
+    if p["kind"] == "share":
+        return w("of", a=sum(v), b=len(v))
+    xs = sorted(v)
+    mid = (xs[(len(xs) - 1) // 2] + xs[len(xs) // 2]) / 2
+    return w.usd(mid) if p["kind"] == "usd" else w.num(mid)
+
+
+def compared(pairs, w):
+    rows = [(w(p["name"]), value(p, "before", w), value(p, "after", w), w(p["verdict"])) for p in pairs]
+    moved = [w(p["name"]) for p in pairs if p["verdict"] in ("better", "worse")]
+    said = w("q_sum", list=", ".join(moved)) if moved else \
+        w("q_sum_none") if all(p["verdict"] == "few" for p in pairs) else w("q_sum_same")
+    return rows, said
+
+
+def details(d, w):
+    heads, win = [w("metric"), w("was"), w("is"), w("result")], d["window"]
+    note = '<p class="note">%s</p>' % w("q_note", new=win["new"], old=win["old"])
+    rows, said = compared(d["quality"], w)
+    f = d["follow_ups"]
+    if f["after"] is not None:
+        trend = "grow" if f["after"] > f["before"] else "fall" if f["after"] < f["before"] else "same"
+        rows.append((w("follow"), f["before"], f["after"], w(trend)))
+        if trend != "same":
+            said += "; %s: %s" % (w("follow"), w(trend))
+    r_rows, r_said = compared(d["roles"], w)
+    c = d["cost"]
+    if c["total"]:
+        round_, at, arcs = 2 * math.pi * 60, 0, []
+        for (role, v), colour in zip(c["parts"], ROLE_COLOURS):
+            size = v / c["total"] * round_
+            arcs.append('<circle cx="85" cy="85" r="60" fill="none" stroke="%s" stroke-width="28" stroke-dasharray="%.2f %.2f" stroke-dashoffset="%.2f" transform="rotate(-90 85 85)"/>'
+                        % (colour, max(size - 2, .5), round_ - max(size - 2, .5), -at))
+            at += size
+        name = lambda role: w(role) if role in w.table else w.esc(role)  # noqa: E731
+        money = '<div class="pie"><svg viewBox="0 0 170 170" role="img" aria-label="%s">%s</svg><ul>%s</ul></div><p class="note">%s</p>' % (
+            w("money_h"), "".join(arcs), "".join('<li><i style="background:%s"></i>%s<span>%s</span></li>' % (colour, name(role), w.usd(v))
+                                                 for (role, v), colour in zip(c["parts"], ROLE_COLOURS)), w("money_note"))
+        m_said = w("money_sum", v=w.usd(c["total"]), a=c["known"], b=win["new"])
+    else:
+        money, m_said = '<p class="note">%s</p>' % w("money_note"), w("money_none")
+    missing = [w("s_" + k) for k in ("hooks", "transcripts") if d["sources"] and not d["sources"].get(k)]
+    if not d["sources"]:
+        missing.append(w("s_metrics"))
+    if not d["github"].get("checked"):
+        missing.append(w("s_github"))
+    src = '<p class="note">%s %s</p>%s' % (w("src", n=d["deferred"]), w("src_missing", list=", ".join(missing)) if missing else "",
+                                           "".join('<p class="warn">%s</p>' % w.esc(e) for e in d["errors"]))
+    return "<section><h2>%s</h2>%s%s%s%s%s</section>" % (
+        w("details"), sprint(d, w), fold(w("quality"), said, note + table(heads, rows, (1, 2))),
+        fold(w("roles"), r_said, '<p class="note">%s</p>%s<p class="note">%s</p>' % (w("roles_note"), table(heads, r_rows, (1, 2)), w("roles_none"))),
+        fold(w("money_h"), m_said, money), fold(w("sources"), "", src))
+
+
+def page(d, lang, mark, esc):
+    w = Words(lang, esc)
+    top = [w("data", project=d["project"], day=w.day(d["today"], True), head=(d["git"]["head"] or "—").split(" ")[0])]
+    if d["git"]["uncommitted"]:
+        top.append(w("dirty", n=d["git"]["uncommitted"]))
+    if d["github"].get("applicable") and not d["github"].get("checked"):
+        top.append(w("gh_off"))
+    if d["paused"]:
+        top.append(w("paused"))
+    return ('<!doctype html>\n<html lang="%s"><head><meta charset="utf-8">\n%s\n<meta name="viewport" content="width=device-width,initial-scale=1">\n'
+            '<title>%s</title>\n<style>%s</style></head><body>\n<header><p class="note top">%s</p>%s%s<div class="two">%s%s</div></header>\n%s\n%s\n%s\n%s\n</body></html>\n' % (
+                lang if lang in STRINGS else "en", mark, w("title"), CSS, " ".join(top), headline(d, w), lamps(d, w),
+                changed(d, w), decisions(d, w), burn(d, w), age(d, w), stages(d, w), details(d, w)))

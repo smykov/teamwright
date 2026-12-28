@@ -1,13 +1,13 @@
 ---
 name: progress
-description: Progress report for the owner — tasks done by sprint, plan stage, milestone and area in percent, what is in flight, the next tasks, what waits for the owner, risks and git state. With --adapt, studies how this repository keeps and counts its work (an existing progress command, the spec tool's task lists, areas, the milestone) and writes the project's adaptation. With --sprint, only the open tasks of the active sprint and what blocks each. Use when the owner asks for status, progress, what is done and what is left.
-argument-hint: "[--sprint] [--gate] [--adapt]"
+description: Progress report for the owner — tasks done by sprint, plan stage, milestone and area in percent, what is in flight, the next tasks, what waits for the owner, risks and git state. With --adapt, studies how this repository keeps and counts its work (an existing progress command, the spec tool's task lists, areas, the milestone) and writes the project's adaptation. With --sprint, only the open tasks of the active sprint and what blocks each. With --html, one visual page for the owner (forecast, signals, decisions, charts). Use when the owner asks for status, progress, what is done and what is left.
+argument-hint: "[--sprint] [--html [FILE]] [--gate] [--adapt]"
 allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-progress.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-install.py" check-commands *) Bash(git status *) Bash(git log *) Bash(git fetch *)
 ---
 
 # /teamwright:progress
 
-Arguments: `$ARGUMENTS`. Without `--adapt` the command is read-only. `--sprint` gives only the section **Left in the active sprint** (pass `--sprint` to the script too). `--gate` also runs every configured command (about a minute or more). `--adapt` runs the adaptation below and then the report.
+Arguments: `$ARGUMENTS`. Without `--adapt` the command is read-only. `--sprint` gives only the section **Left in the active sprint** (pass `--sprint` to the script too). `--html` writes the page (section 4) instead of the report. `--gate` also runs every configured command (about a minute or more). `--adapt` runs the adaptation below and then the report.
 
 The report is for the owner, in the language of `language` in `.teamwright/config.yml` (or the language the owner writes in). **Every number comes from the script and the commands below** — never from the session's memory or an estimate.
 
@@ -91,3 +91,15 @@ Then propose, as one diff the owner approves:
 - An existing progress command → keep, or replace with `/teamwright:progress` (owner decides; removal is `git rm` on "yes").
 
 Run the script again and show the result before committing; commit on "yes" (`docs(progress): adapt the report to this repository`).
+
+## 4. The page (`--html [FILE]`)
+
+```bash
+git fetch -q; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-progress.py" --html
+```
+
+(add the file when the owner named one). The script counts and renders; do not edit the file, and do not write a page of your own instead. Answer with the path it printed and three lines from the page: the headline, the signals that are not green, and how many decisions wait.
+
+- No target date and the owner wants the Schedule signal → propose `dashboard.target_date` in `.teamwright/progress.json`; write it on "yes".
+- "Not written: the file exists" → name another file; never delete the owner's.
+- The page holds open questions and costs. Publish it (an artifact, a site, a message) only when the owner asks for that, exactly as the file is, and private where there is a choice.

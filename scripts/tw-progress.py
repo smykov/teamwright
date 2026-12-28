@@ -5,10 +5,11 @@ Counts task records (docs/tasks/<ID>.md) by status, sprint, plan stage and area,
 what is next, what waits for the owner and what looks risky. The skill renders the JSON;
 every number comes from the records, the plan and git, never from an agent's estimate.
 
-  python3 tw-progress.py [--project PATH] [--json] [--sprint]
+  python3 tw-progress.py [--project PATH] [--json] [--sprint] [--html [FILE]]
 
 `--sprint` gives only the open tasks of the active sprint (`active_sprint` in the JSON) and
-what stands in the way of each.
+what stands in the way of each. `--html` writes the owner's page (scripts/tw-dashboard.py) to
+FILE, by default .teamwright/logs/progress.html, and prints its path: the only thing it writes.
 
 Done means status DONE; DEFERRED tasks are counted separately and left out of the
 percentages (their scope moved to the rca task that absorbed them).
@@ -667,16 +668,38 @@ def human(r):
     return "\n".join(lines)
 
 
+def write_html(project, path):
+    dash = _load("tw-dashboard")
+    data = dash.build(project)
+    if not data.get("installed"):
+        print("teamwright progress: " + data["reason"])
+        return 0
+    out = os.path.abspath(path) if path else os.path.join(project, dash.DEFAULT_OUT)
+    try:
+        dash.write(out, dash.render(data, dash.language_of(project)))
+    except (OSError, ValueError) as e:
+        print("tw-progress: page not written: %s" % e, file=sys.stderr)
+        return 1
+    print(out)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--project", default=os.getcwd(), help="project root (default: cwd)")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--sprint", action="store_true", help="only the open tasks of the active sprint")
+    ap.add_argument("--html", nargs="?", const="", metavar="FILE",
+                    help="write the owner's page as one HTML file (default .teamwright/logs/progress.html)")
     args = ap.parse_args(argv)
     project = os.path.abspath(args.project)
     if not os.path.isdir(project):
         print("tw-progress: no such project: %s" % project, file=sys.stderr)
         return 2
+    if args.html is not None:
+        if args.json or args.sprint:
+            ap.error("--html goes without --json and --sprint")
+        return write_html(project, args.html)
     r = report(project)
     show = human
     if args.sprint:

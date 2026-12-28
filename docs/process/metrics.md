@@ -223,7 +223,7 @@ trailer-coverage break detector), so the two never disagree on what a fix or a t
 
 ```bash
 python3 scripts/metrics/tw-metrics                                # Markdown, whole history
-python3 scripts/metrics/tw-metrics --format json                  # every week, every task
+python3 scripts/metrics/tw-metrics --format json                  # every week, every task (when it started, what sent it back, cost by role)
 python3 scripts/metrics/tw-metrics --since 2026-01-05 --until 2026-03-29
 python3 scripts/metrics/tw-metrics --event gates-on=2026-02-02 --window-days 21
 python3 scripts/metrics/tw-metrics --write                        # + docs/metrics/metrics-<date>.md

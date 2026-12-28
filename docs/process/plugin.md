@@ -13,6 +13,7 @@ commands/ or skills/              /teamwright:adopt, :init, :requirements, :flow
 scripts/tw-install.py             deterministic installer called by those commands
 scripts/tw-next.py                read-only router for /teamwright:flow, :router and the stage commands (next action, stage, candidates; JSON or summary)
 scripts/tw-progress.py            read-only progress report for /teamwright:progress (JSON or summary)
+scripts/tw-dashboard.py           the owner's page of /teamwright:progress --html (numbers; tw-dashboard-page.py renders)
 scripts/tw-blockers.py            read-only: what waits for a person, by class and by what it unblocks (blockers)
 scripts/tw-github.py              read-only: the autonomous queue on GitHub, Issues, runs and pull requests (blockers, progress)
 scripts/tw-context.py             read-only: does the context tool index the areas' languages, is it used (status)
@@ -201,6 +202,35 @@ the record; an item's id is `<feature>:T033`, because the numbers restart in eve
 warns about an open task whose seam names a feature's file while the task names no feature. Both
 adaptation files are written by `/teamwright:progress --adapt` or the progress step of adopt and init,
 from what the repository already has (an earlier progress command, the spec tool's task lists).
+
+### The page: `--html [FILE]`
+
+`tw-progress.py --html` writes one HTML file (default `.teamwright/logs/progress.html`, git-ignored) and
+prints its path. It is the only option that writes, and it replaces only a page of its own. No agent takes part:
+`scripts/tw-dashboard.py` collects, `scripts/tw-dashboard-page.py` renders, with fixed headings in the
+project's `language` (English and Russian; others get English). Text from the records is escaped; the
+page has no script and loads nothing.
+
+| Number | Source and rule |
+|---|---|
+| Done, scope per week | the transitions `tw-metrics` reads, else the `status:` history of `docs/tasks/<ID>.md`; a task is in the scope from its first commit until it is `DEFERRED` |
+| Forecast | 4000 runs with a fixed seed: each week draws one of the last 12 complete weeks since the first done task, with its closed tasks and its net scope growth. Needs 8 weeks and 10 done tasks; no date when more than 15 % of the runs do not end within two years. Requirements without tasks are named as left out |
+| Usual time | the 85th percentile of cycle time over all done tasks, from 10 tasks |
+| Waits for the owner | `tw-blockers.py`; a task counts as the owner's when an item names it |
+| A requirement works | every task that names it is `DONE` (a `DEFERRED` one that was dropped leaves it unfinished) |
+| Quality, roles, cost | tasks done in the last 28 days against the 28 before. "Within chance": a permutation test at 10 %; under 5 tasks on a side, no verdict |
+| Roles | reviewed tasks not sent back because of the role: to `ANALYSIS` (investigator), to `IN_PROGRESS` (developer), by a review with a `toothless-test` or `weakened-test` finding (test-writer), by acceptance or verify after an approval (reviewer) |
+| Cost by role | tokens of each subagent in the hook journal, for the tasks it can be tied to; the main session is left out |
+
+| Signal | Yellow | Red |
+|---|---|---|
+| Schedule | the target is met in under 85 % of the runs | under 50 % |
+| Flow | the oldest task in work is past the usual time | twice the usual time |
+| Quality | first-pass acceptance under `first_pass_ok` (75), or open follow-ups grew | under `first_pass_bad` (50) |
+| Decisions | something waits for the owner | one item holds `holds_bad` (3) tasks or more |
+
+Without data a signal is grey, never green. The target is `dashboard.target_date` in
+`.teamwright/progress.json`, else the deadline of `process.release`.
 
 ## tw-blockers.py: what waits for a person
 
