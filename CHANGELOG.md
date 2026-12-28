@@ -2,6 +2,20 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.51.2] - 2026-12-28
+
+### Fixed
+More wrong conclusions on the page of `/teamwright:progress --html` (part of #124, #125).
+- **Waiting is no longer counted as work.** The age of a task stops at `CODE_COMPLETE`; the days after it are shown apart, as waiting for the check. They turn Flow yellow at most.
+- **An accepted check without the context tool leaves the owner's list**: a row in `docs/decisions.md` that names the record (`T-5.reviews/2`) settles it until a newer record has the same gap.
+- The queue on the page leaves out finished tasks and counts written ones apart, as waiting for a check; its words follow the page's language.
+- Finished code no longer "waits for" the tasks it depended on, in the sprint list of `/teamwright:progress` too.
+- The page says how "accepted first time" is counted, and how many open findings are Medium or higher without a decision.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- Checks without the context tool that you had already accepted: add one row to `docs/decisions.md` that names those records.
+
 ## [0.51.1] - 2026-12-28
 
 ### Fixed

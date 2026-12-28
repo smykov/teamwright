@@ -215,6 +215,7 @@ page has no script and loads nothing.
 |---|---|
 | Done, scope per week | the transitions `tw-metrics` reads, else the `status:` history of `docs/tasks/<ID>.md`; a task is in the scope from its first commit until it is `DEFERRED` |
 | Forecast | 4000 runs with a fixed seed: each week draws one of the last 12 complete weeks since the first done task, with its closed tasks and its net scope growth. Needs 8 weeks and 10 done tasks; no date when more than 15 % of the runs do not end within two years. Requirements without tasks are named as left out |
+| Age of the work | from the first start to `CODE_COMPLETE`; the days after it are shown apart as waiting for the check |
 | Usual time | the 85th percentile of cycle time over all done tasks, from 10 tasks |
 | Waits for the owner | `tw-blockers.py`; a task counts as the owner's when an item names it. "Holds" counts the other tasks an answer frees. A blocked task whose reason says it was postponed by a numbered decision (`postponed ... decisions.md #N`) is listed apart and is not in the age of the work |
 | Tasks of a stage | they name its FR-NN, their spec (`design_ref`, `feature`) does, or the Scope names their ids, alone or as a range (`T-001 ... T-007`); a task can count in several stages |
@@ -226,7 +227,7 @@ page has no script and loads nothing.
 | Signal | Yellow | Red |
 |---|---|---|
 | Schedule | the target is met in under 85 % of the runs | under 50 %, or no date can be given while a target is set |
-| Flow | the oldest task in work is past the usual time | twice the usual time, or a chain of the autonomous queue is stopped, failed or dead |
+| Flow | the oldest task in work is past the usual time, or written code has waited for its check longer than that | twice the usual time, or a chain of the autonomous queue is stopped, failed or dead |
 | Quality | first-pass acceptance under `first_pass_ok` (75), or open follow-ups grew | under `first_pass_bad` (50) |
 | Decisions | something waits for the owner | one item holds `holds_bad` (3) tasks or more |
 

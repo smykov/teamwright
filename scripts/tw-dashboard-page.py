@@ -30,11 +30,13 @@ STRINGS = {
         "l_share": "The target is met in {p} % of the runs, good from 85 %", "l_no_target": "No target date is set",
         "l_short": "Too few done tasks to judge", "l_finished": "Everything planned is done",
         "l_diverges": "The scope grows as fast as the work is closed", "l_idle": "Nothing is in work",
+        "l_waits": "{task} is written and has waited {n} days for its check", "waits_check": "waits for its check: {n} days",
+        "q_running": "running {n}", "q_halted": "stopped {n}", "q_queued": "queued {n}", "q_written": "waiting for a check {n}", "q_finished": "finished {n}",
         "l_history": "Too little history for a forecast", "l_halted": "Stopped chains in the autonomous queue: {n}",
         "l_running": "The autonomous queue is working on tasks: {n}", "l_queued": "Queued, but nothing is running: {n}",
         "l_blind": "GitHub was not checked: the autonomous queue may be working or stopped",
         "l_oldest": "{task} in work for {n} days, usual limit {u}",
-        "l_pass": "Accepted first time: {p} %, good from {ok} %", "l_grew": "Open review findings: {a}, were {b}",
+        "l_pass": "Accepted first time: {p} %, good from {ok} %", "l_grew": "Open review findings: {a}, were {b}; Medium or higher without a decision: {m}",
         "l_dec0": "Nothing waits for you", "l_dec": "One decision holds up to {n} tasks, limit {m}", "l_dec_free": "Waiting for you: {n}, no other task is held",
         "changed": "What changed since {day}", "c_closed": "Tasks closed: {n}", "c_added": "Tasks added: {n}",
         "c_stuck": "Newly stuck: {n}", "c_later": "The date moved {n} days later", "c_sooner": "The date moved {n} days sooner",
@@ -66,7 +68,7 @@ STRINGS = {
         "queue_sum": "autonomous queue: {list}", "t_task": "Task", "t_state": "Status", "t_queue": "Queue", "t_block": "In the way", "nothing": "nothing",
         "p_blocked": "blocked", "p_verify": "verification failed", "p_depends": "waits for {x}", "p_overlap": "same files as {x}",
         "p_chain": "the chain stopped", "p_ci": "CI is red", "p_owner": "your decision",
-        "q_note": "Tasks done in the last 4 weeks ({new}) against the 4 weeks before ({old}).",
+        "q_note": "Tasks done in the last 4 weeks ({new}) against the 4 weeks before ({old}). Accepted first time: at most one review round, and neither review nor acceptance sent the task back. Open findings at Medium or higher without a decision: {m}.",
         "q_sum_none": "too few tasks to compare", "q_sum_same": "no change beyond chance", "q_sum": "changed: {list}",
         "metric": "Measure", "was": "Before", "is": "Now", "result": "Result",
         "better": "better", "worse": "worse", "chance": "within chance", "few": "too few tasks", "grow": "growing", "fall": "falling", "same": "same",
@@ -100,11 +102,13 @@ STRINGS = {
         "l_share": "К цели успеваем в {p} % случаев, хорошо от 85 %", "l_no_target": "Целевая дата не задана",
         "l_short": "Мало готовых задач, чтобы судить", "l_finished": "Всё запланированное готово",
         "l_diverges": "Объём растёт так же быстро, как закрываются задачи", "l_idle": "В работе ничего нет",
+        "l_waits": "{task}: код готов и ждёт проверки {n} дн.", "waits_check": "ждёт проверки: {n} дн.",
+        "q_running": "работает {n}", "q_halted": "остановлено {n}", "q_queued": "ждёт запуска {n}", "q_written": "ждёт проверки {n}", "q_finished": "закончено {n}",
         "l_history": "Мало истории для прогноза", "l_halted": "В автономной очереди остановилось цепочек: {n}",
         "l_running": "Автономная очередь работает, задач: {n}", "l_queued": "В очереди задач: {n}, но ничего не запущено",
         "l_blind": "GitHub не проверен: очередь может работать или стоять",
         "l_oldest": "{task} в работе {n} дн., обычный предел {u}",
-        "l_pass": "Принято с первого раза: {p} %, хорошо от {ok} %", "l_grew": "Открытых замечаний ревью: {a}, было {b}",
+        "l_pass": "Принято с первого раза: {p} %, хорошо от {ok} %", "l_grew": "Открытых замечаний ревью: {a}, было {b}; важных без решения: {m}",
         "l_dec0": "Вас ничего не ждёт", "l_dec": "Одно решение держит задач: {n}, предел {m}", "l_dec_free": "Ждут вас: {n}, другие задачи не стоят",
         "changed": "Что изменилось с {day}", "c_closed": "Закрыто задач: {n}", "c_added": "Добавлено задач: {n}",
         "c_stuck": "Застряло задач: {n}", "c_later": "Срок сдвинулся на {n} дн. позже", "c_sooner": "Срок сдвинулся на {n} дн. раньше",
@@ -136,7 +140,7 @@ STRINGS = {
         "queue_sum": "автономная очередь: {list}", "t_task": "Задача", "t_state": "Статус", "t_queue": "Очередь", "t_block": "Что мешает", "nothing": "ничего",
         "p_blocked": "заблокирована", "p_verify": "проверка не пройдена", "p_depends": "ждёт {x}", "p_overlap": "те же файлы, что у {x}",
         "p_chain": "цепочка остановилась", "p_ci": "CI красный", "p_owner": "ваше решение",
-        "q_note": "Задачи, закрытые за последние 4 недели ({new}), против предыдущих 4 недель ({old}).",
+        "q_note": "Задачи, закрытые за последние 4 недели ({new}), против предыдущих 4 недель ({old}). Принято с первого раза: не больше одного раунда ревью, и ни ревью, ни приёмка не вернули задачу. Открытых замечаний уровня Medium и выше без решения: {m}.",
         "q_sum_none": "мало задач для сравнения", "q_sum_same": "всё в пределах случайного", "q_sum": "изменилось: {list}",
         "metric": "Показатель", "was": "Было", "is": "Стало", "result": "Вывод",
         "better": "лучше", "worse": "хуже", "chance": "в пределах случайного", "few": "мало задач", "grow": "растут", "fall": "убывают", "same": "без изменений",
@@ -254,12 +258,13 @@ def lamps(d, w):
     f = x["schedule"]
     text = {"schedule": w("l_share", p=round(100 * f["share"])) if "share" in f else w("l_" + f["why"])}
     f = x["flow"]
-    text["flow"] = w("l_oldest", task=f["oldest"]["task"], n=f["oldest"]["days"], u=w.num(d["usual"])) \
+    late = "oldest" in f and f["state"] == "mid" and f["oldest"]["waits"] is not None and not f["oldest"]["stuck"]
+    text["flow"] = w("l_waits", task=f["oldest"]["task"], n=f["oldest"]["waits"]) if late else w("l_oldest", task=f["oldest"]["task"], n=f["oldest"]["days"], u=w.num(d["usual"])) \
         if "oldest" in f else w("l_" + f["why"], n=f.get("n", 0))
     f = x["quality"]
     said = [w("l_pass", p=round(f["pct"]), ok=d["settings"]["first_pass_ok"]) if "pct" in f else w("l_short")]
     if f["grew"]:
-        said.append(w("l_grew", a=d["follow_ups"]["after"], b=d["follow_ups"]["before"]))
+        said.append(w("l_grew", a=d["follow_ups"]["after"], b=d["follow_ups"]["before"], m=d["follow_ups"]["undecided"]))
     text["quality"] = ". ".join(said)
     f = x["decisions"]
     text["decisions"] = w("l_dec", n=f["holds"], m=d["settings"]["holds_bad"]) if f["holds"] else \
@@ -377,13 +382,15 @@ def age(d, w):
         return "<section><h2>%s</h2></section>" % w("age_empty")
     stuck = [a for a in rows if a["stuck"]]
     head = w("age_none") if u is None else w("age_own", n=len(stuck), o=sum(a["owner"] for a in stuck)) if stuck else w("age_ok")
-    top = max([a["days"] for a in rows] + [u or 0, 1]) * 1.1
+    top = max([a["days"] + (a["waits"] or 0) for a in rows] + [u or 0, 1]) * 1.1
     out = []
     for a in rows[:MAX_ROWS]:
-        out.append('<div class="row"><div>%s<small>%s</small></div><div class="track"><i style="width:%.1f%%;background:var(--%s)"></i>%s</div><div%s>%s%s</div></div>' % (
+        out.append('<div class="row"><div>%s<small>%s</small></div><div class="track"><i style="width:%.1f%%;background:var(--%s)"></i>%s%s</div><div%s>%s%s%s</div></div>' % (
             w.esc("%s %s" % (a["task"], a["title"])), w.esc(a["status"]), max(100 * a["days"] / top, .6), "mid" if a["owner"] else "done",
+            '<i style="width:%.1f%%;background:var(--todo)"></i>' % (100 * a["waits"] / top) if a["waits"] else "",
             '<u style="left:%.1f%%"></u>' % (100 * u / top) if u is not None else "",
-            ' class="warn"' if a["stuck"] else "", w("days", n=a["days"]), ", " + w("stuck") if a["stuck"] else ""))
+            ' class="warn"' if a["stuck"] else "", w("days", n=a["days"]), ", " + w("stuck") if a["stuck"] else "",
+            "<small>%s</small>" % w("waits_check", n=a["waits"]) if a["waits"] else ""))
     if len(rows) > MAX_ROWS:
         out.append('<p class="note">%s</p>' % w("more", n=len(rows) - MAX_ROWS))
     return '<section><h2>%s</h2>%s%s</section>' % (head, key(
@@ -420,8 +427,9 @@ def fold(title, summary, body):
 
 
 def sprint(d, w):
-    s, g = d["sprint"], d["github"]
-    queue = w("queue_sum", list=", ".join("%s %d" % kv for kv in g["counts"].items())) if g.get("counts") else ""
+    s = d["sprint"]
+    said = [w("q_" + k, n=d["queue"][k]) for k in ("running", "halted", "queued", "written", "finished") if d["queue"][k]]
+    queue = w("queue_sum", list=", ".join(said)) if said else ""
     if not s:
         return fold(w("no_sprint"), queue, "")
     rows = []
@@ -457,7 +465,7 @@ def compared(pairs, w):
 
 def details(d, w):
     heads, win = [w("metric"), w("was"), w("is"), w("result")], d["window"]
-    note = '<p class="note">%s</p>' % w("q_note", new=win["new"], old=win["old"])
+    note = '<p class="note">%s</p>' % w("q_note", new=win["new"], old=win["old"], m=d["follow_ups"]["undecided"])
     rows, said = compared(d["quality"], w)
     f = d["follow_ups"]
     if f["after"] is not None:

@@ -21,7 +21,8 @@ item the team cannot move by itself:
   merge        a pull request from task/T-NNN waits for the owner
   open-pr      the chain finished, its branch is not merged and no pull request is open
   follow-up    findings at Medium or higher with no decision: a task, or closed with a reason
-  degraded     the latest review or acceptance of an open task ran without the context tool
+  degraded     the latest review or acceptance of an open task ran without the context tool, and
+               no row of docs/decisions.md accepts that record by name (`T-5.reviews/2`)
   handoff      a stage stopped with a question and left what it knows in the record's ## Handoff
   not-ready    labelled for the queue, but the record is not enough to finish it (tw-ready.py)
   refused      a stage ended `escalate` again and again for one task with no commit on it: the
@@ -314,11 +315,14 @@ def report(project):
             "with a reason (/teamwright:sprint, section 1b)"
             % (len(undecided), ", ".join(sorted({i["task"] for i in undecided}, key=_num))),
             [], sorted({i["file"] for i in undecided}), qid="follow-ups", cls="decision")
+    decided = _record_text(project, "docs/decisions.md") or ""
     for tid in sorted(open_, key=_num):
         for sub_dir, what in ((".reviews", "review"), (".validation", "acceptance")):
             rel = _latest(project, tid, sub_dir)
             said = str(task.parse(_record_text(project, rel) or "").get("context_tool") or "") if rel else ""
-            if said.startswith("builtin"):
+            # accepted by the owner: a decision that names this very record; the next one asks again
+            if said.startswith("builtin") and not re.search(
+                    r"(?m)^\|.*(?<![\w-])%s(?!\d)" % re.escape(rel[len("docs/tasks/"):-len(".md")]), decided):
                 add("degraded", "the latest %s of %s ran without the context tool (%s): callers may be "
                     "missed; re-run it, or accept that" % (what, tid, said), [tid], [rel], cls="decision")
 

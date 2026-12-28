@@ -40,6 +40,7 @@ SETTINGS = {"target_date": None, "first_pass_ok": 75, "first_pass_bad": 50, "hol
 # a finding in these categories is about the tests, so the return counts against their author
 TEST_CATEGORIES = re.compile(r"\|\s*`?(toothless-test|weakened-test)`?\s*\|")
 # what waits for the owner without holding a task of its own
+WRITTEN = ("CODE_COMPLETE", "DEPLOYED", "VERIFIED")   # the code is done, the check of it is not
 NOT_HOLDING = ("tree", "follow-up", "degraded")
 
 
@@ -231,7 +232,8 @@ def build(project, today=None):
     settings, errors = settings_of(adapt)
     met, met_error = metrics_json(project)
     rows = {t["id"]: t for t in (met or {}).get("tasks") or []}
-    line = timeline(tasks, record_history(tw, project), rows, today)
+    hist = record_history(tw, project)
+    line = timeline(tasks, hist, rows, today)
     title = lambda tid: tasks[tid]["title"] or tid  # noqa: E731
     week_ago = today - dt.timedelta(days=7)
 
@@ -255,9 +257,18 @@ def build(project, today=None):
     age = [{"task": tid, "title": title(tid), "status": t["status"], "days": (today - line[tid]["started"]).days,
             "owner": tid in waiting} for tid, t in tasks.items()
            if t["status"] not in ("TODO", "DONE", "DEFERRED") and tid not in put_off]
-    age.sort(key=lambda a: (-a["days"], tw._num(a["task"])))
     for a in age:
+        # written code is no longer work: its days stop there, and what follows is waiting
+        a["waits"], since = None, None
+        for day, status in reversed((hist.get(a["task"]) or {"status": []})["status"]):
+            if status not in WRITTEN:
+                break
+            since = day
+        if a["status"] in WRITTEN:
+            since = max(since or today, line[a["task"]]["started"])
+            a["days"], a["waits"] = (since - line[a["task"]]["started"]).days, (today - since).days
         a["stuck"] = usual is not None and a["days"] > usual
+    age.sort(key=lambda a: (-a["days"] - (a["waits"] or 0), tw._num(a["task"])))
 
     # plan stages, and what already works: a task that names the requirement is done, and so is
     # every task that names it or reaches it through its spec
@@ -313,14 +324,15 @@ def build(project, today=None):
     def follow_ups(day):
         got = [w["follow_ups"] for w in (met or {}).get("weekly") or [] if _day(w["week"]) <= day and w["follow_ups"]]
         return got[-1]["open_end"] if got else None
-    follow = {"after": follow_ups(today), "before": follow_ups(cut)}
+    follow = {"after": follow_ups(today), "before": follow_ups(cut), "undecided": rep["follow_ups"]["needs_task"]}
 
     # the queue on GitHub, without Issues whose task is finished here
     queue = [i for i in rep["github"].get("issues") or []
              if (tasks.get(i["task"]) or {}).get("status") not in ("DONE", "DEFERRED")]
-    count = lambda *states: sum(i["state"] in states for i in queue)  # noqa: E731
+    written = [i for i in queue if i["state"] in ("queued", "waiting") and (tasks.get(i["task"]) or {}).get("status") in WRITTEN]
+    count = lambda *states: sum(i["state"] in states and i not in written for i in queue)  # noqa: E731
     queue = {"halted": count("stopped", "failed", "stalled"), "running": count("running", "waiting-ci"),
-             "queued": count("queued", "waiting")}
+             "queued": count("queued", "waiting"), "finished": count("finished"), "written": len(written)}
 
     cost = {}
     for t in new:
@@ -332,7 +344,7 @@ def build(project, today=None):
     recent = lambda key: sorted((t for t in line if line[t][key] and line[t][key] > week_ago), key=tw._num)  # noqa: E731
     changes = {"since": week_ago, "closed": [{"task": t, "title": title(t)} for t in recent("done")],
                "added": [{"task": t, "title": title(t)} for t in recent("created") if tasks[t]["status"] != "DEFERRED"],
-               "stuck": [a for a in age if a["stuck"] and a["days"] - 7 <= usual],
+               "stuck": [a for a in age if a["stuck"] and a["waits"] is None and a["days"] - 7 <= usual],
                "was_p85": before.get("p85")}
     data = {"installed": True, "today": today, "project": os.path.basename(os.path.abspath(project)),
             "git": rep["git"], "paused": bool(rep["paused"]), "github": rep["github"],
@@ -367,7 +379,8 @@ def lights(d, first_pass):
         out["schedule"] = {"state": "none", "why": "no_target"}
     else:
         out["schedule"] = {"state": "ok" if share >= .85 else "mid" if share >= .5 else "bad", "share": share}
-    oldest, q = d["age"][0] if d["age"] else None, d["queue"]
+    oldest, q = max(d["age"], key=lambda a: a["days"], default=None), d["queue"]
+    idle = max((a for a in d["age"] if a["waits"] is not None), key=lambda a: a["waits"], default=None)
     blind = d["github"].get("applicable") and not d["github"].get("checked")
     if q["halted"]:
         out["flow"] = {"state": "bad", "why": "halted", "n": q["halted"]}
@@ -382,6 +395,8 @@ def lights(d, first_pass):
         out["flow"] = {"state": "none", "why": "short"}
     else:
         ratio = oldest["days"] / d["usual"] if d["usual"] else 0
+        if ratio <= 1 and idle and idle["waits"] > d["usual"]:
+            ratio, oldest = 1.5, idle    # finished code left unchecked: attention, not "work is slow"
         out["flow"] = {"state": "none", "why": "blind"} if ratio <= 1 and blind else \
             {"state": "bad" if ratio >= 2 else "mid" if ratio > 1 else "ok", "oldest": oldest}
     fu = d["follow_ups"]
