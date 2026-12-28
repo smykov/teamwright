@@ -226,6 +226,7 @@ def build(project, today=None):
     extra = prog.records(project, task)
     for tid, wt in tw.with_worktrees(project, task, tasks)[1].items():
         extra.update(prog.records(wt["path"], task, only=tid))
+    lost = [t for t in prog.link_specs(tw, project, extra) if t in tasks and tasks[t]["status"] not in tw.CLOSED]
     adapt, _ = prog.adaptation(project)
     settings, errors = settings_of(adapt)
     met, met_error = metrics_json(project)
@@ -245,34 +246,42 @@ def build(project, today=None):
     cycles = [t["cycle_h"] / 24 for t in rows.values() if t["done"] and t["cycle_h"] is not None]
     usual = quantile(cycles, .85) if len(cycles) >= MIN_DONE else None
     items = blk.report(project).get("items") or []
+    later = [i for i in items if i.get("postponed")]      # the owner has already answered
+    items = [i for i in items if not i.get("postponed")]
+    for i in items:   # what an answer frees besides the item's own task
+        i["holds"] = 0 if i["kind"] in NOT_HOLDING else len(set(i["unblocks"]) - {i["id"]})
+    put_off = {t for i in later for t in i["tasks"]}
     waiting = {i for it in items if it["kind"] not in NOT_HOLDING for i in it["tasks"]}
     age = [{"task": tid, "title": title(tid), "status": t["status"], "days": (today - line[tid]["started"]).days,
             "owner": tid in waiting} for tid, t in tasks.items()
-           if t["status"] not in ("TODO", "DONE", "DEFERRED")]
+           if t["status"] not in ("TODO", "DONE", "DEFERRED") and tid not in put_off]
     age.sort(key=lambda a: (-a["days"], tw._num(a["task"])))
     for a in age:
         a["stuck"] = usual is not None and a["days"] > usual
 
-    # plan stages, and what already works: every task of the requirement is done
-    named = {}
+    # plan stages, and what already works: a task that names the requirement is done, and so is
+    # every task that names it or reaches it through its spec
+    named, via = {}, {}
     for tid, e in extra.items():
         for fr in set(prog.FR_RE.findall(e["text"])):
             named.setdefault(fr, []).append(tid)
+        for fr in e.get("spec_frs") or []:
+            via.setdefault(fr, []).append(tid)
     reqs = tw.requirements(project) or {}
     works = lambda fr: any(tasks[t]["status"] == "DONE" for t in named.get(fr, [])) and all(  # noqa: E731
         tasks[t]["status"] == "DONE" or (tasks[t]["status"] == "DEFERRED" and not tasks[t]["dropped"])
-        for t in named[fr])
+        for t in named[fr] + via.get(fr, []))
     stages = []
     for sg in rep["by_stage"]:
-        ids = {t for fr in sg["frs"] for t in named.get(fr, []) if tasks[t]["status"] != "DEFERRED"}
+        ids = {t for t in sg["tasks"] if tasks[t]["status"] != "DEFERRED"}
         state = [tasks[t]["status"] for t in ids]
         stages.append({"stage": sg["stage"], "done": state.count("DONE"), "todo": state.count("TODO"),
                        "work": sum(s not in ("DONE", "TODO") for s in state), "total": len(state),
                        "works": [{"fr": f, "title": fr_title(reqs[f]["text"]) if f in reqs else ""}
                                  for f in sg["frs"] if works(f)],
-                       "no_tasks": sg["frs_without_tasks"]})
+                       "frs": len(sg["frs"]), "by_spec": sg["frs_by_spec"], "no_tasks": sg["frs_without_tasks"]})
     unplanned = sorted({f for s in stages for f in s["no_tasks"]}
-                       | {f for f, r in reqs.items() if not r["list"] and f not in named}, key=tw._num)
+                       | {f for f, r in reqs.items() if not r["list"] and f not in named and f not in via}, key=tw._num)
 
     # quality and roles: tasks done in the last WINDOW days against the WINDOW before
     cut, start = today - dt.timedelta(days=WINDOW), today - dt.timedelta(days=2 * WINDOW)
@@ -305,8 +314,13 @@ def build(project, today=None):
         got = [w["follow_ups"] for w in (met or {}).get("weekly") or [] if _day(w["week"]) <= day and w["follow_ups"]]
         return got[-1]["open_end"] if got else None
     follow = {"after": follow_ups(today), "before": follow_ups(cut)}
-    if follow["after"] is not None and follow["before"] is None:
-        follow["before"] = 0
+
+    # the queue on GitHub, without Issues whose task is finished here
+    queue = [i for i in rep["github"].get("issues") or []
+             if (tasks.get(i["task"]) or {}).get("status") not in ("DONE", "DEFERRED")]
+    count = lambda *states: sum(i["state"] in states for i in queue)  # noqa: E731
+    queue = {"halted": count("stopped", "failed", "stalled"), "running": count("running", "waiting-ci"),
+             "queued": count("queued", "waiting")}
 
     cost = {}
     for t in new:
@@ -326,6 +340,7 @@ def build(project, today=None):
             "spec_items": rep["overall"]["spec_tool"]["total"] if rep.get("overall") else 0,
             "target": target, "forecast": now, "steady": forecast(line, today, target, grow=False),
             "released": rel.get("released"), "unplanned": unplanned, "changes": changes, "decisions": items,
+            "postponed": sorted(put_off, key=tw._num), "lost_specs": lost, "queue": queue,
             "weeks": [(e,) + totals(line, e) for e in weeks_of(line, today)] + [(today, done, scope)],
             "usual": usual, "age": age, "stages": stages, "sprint": rep["active_sprint"],
             "quality": quality, "roles": roles, "follow_ups": follow, "window": {"old": len(old), "new": len(new)},
@@ -346,28 +361,38 @@ def lights(d, first_pass):
     if f.get("why") == "finished":
         out["schedule"] = {"state": "ok", "why": "finished"}
     elif f.get("why"):
-        out["schedule"] = {"state": "bad" if f["why"] == "diverges" else "none", "why": f["why"]}
+        out["schedule"] = {"state": "none", "why": "history"} if f["why"] == "short" else \
+            {"state": "bad", "why": "diverges"} if d["target"] else {"state": "none", "why": "no_target"}
     elif share is None:
         out["schedule"] = {"state": "none", "why": "no_target"}
     else:
         out["schedule"] = {"state": "ok" if share >= .85 else "mid" if share >= .5 else "bad", "share": share}
-    oldest = d["age"][0] if d["age"] else None
-    if not oldest:
-        out["flow"] = {"state": "ok", "why": "idle"}
+    oldest, q = d["age"][0] if d["age"] else None, d["queue"]
+    blind = d["github"].get("applicable") and not d["github"].get("checked")
+    if q["halted"]:
+        out["flow"] = {"state": "bad", "why": "halted", "n": q["halted"]}
+    elif not oldest and q["running"]:
+        out["flow"] = {"state": "ok", "why": "running", "n": q["running"]}
+    elif not oldest and not blind:
+        out["flow"] = {"state": "ok", "why": "finished"} if d["scope"] and d["done"] >= d["scope"] else \
+            {"state": "none", "why": "queued", "n": q["queued"]} if q["queued"] else {"state": "none", "why": "idle"}
+    elif not oldest:
+        out["flow"] = {"state": "none", "why": "blind"}
     elif d["usual"] is None:
         out["flow"] = {"state": "none", "why": "short"}
     else:
         ratio = oldest["days"] / d["usual"] if d["usual"] else 0
-        out["flow"] = {"state": "bad" if ratio >= 2 else "mid" if ratio > 1 else "ok", "oldest": oldest}
+        out["flow"] = {"state": "none", "why": "blind"} if ratio <= 1 and blind else \
+            {"state": "bad" if ratio >= 2 else "mid" if ratio > 1 else "ok", "oldest": oldest}
     fu = d["follow_ups"]
-    grew = fu["after"] is not None and fu["after"] > fu["before"]
+    grew = None not in (fu["after"], fu["before"]) and fu["after"] > fu["before"]
     if len(first_pass) < MIN_SAMPLE:
         out["quality"] = {"state": "mid" if grew else "none", "why": "short", "grew": grew}
     else:
         pct = 100 * sum(first_pass) / len(first_pass)
         out["quality"] = {"state": "bad" if pct < s["first_pass_bad"] else
                           "mid" if pct < s["first_pass_ok"] or grew else "ok", "pct": pct, "grew": grew}
-    holds = max([len(i["unblocks"]) for i in d["decisions"]] or [0])
+    holds = max([i["holds"] for i in d["decisions"]] or [0])
     out["decisions"] = {"state": "ok" if not d["decisions"] else "bad" if holds >= s["holds_bad"] else "mid",
                         "holds": holds, "n": len(d["decisions"])}
     return out

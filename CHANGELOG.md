@@ -2,6 +2,22 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.51.1] - 2026-12-28
+
+### Fixed
+Wrong conclusions on the page of `/teamwright:progress --html`, found on real projects (part of #124, #125, #126).
+- **Flow was green when nothing was known.** It now reads the autonomous queue: a stopped, failed or dead chain is red, a running one is work, and idle or an unread GitHub has no colour.
+- **A leftover worktree reopened a `DONE` task**, on the page and in the router, which offered to merge it again. `DONE` in the checkout now wins.
+- **Requirements "without tasks" and "works"** follow the spec a task's `design_ref` or `feature` points to: an open task there means the requirement does not work yet, and one linked only through a spec is shown as such, not as missing. The report of `/teamwright:progress` counts the same way.
+- **Stages said "0 of 0".** Task ids in the plan's Scope count, ranges too; a stage without any link says "not linked to tasks".
+- The kit's unfilled `FR-01` row is no longer a requirement, for the router and `/teamwright:groom` as well.
+- **A finished chain without a pull request is listed as the owner's action** (`open-pr`), in `/teamwright:blockers` too. A queued Issue whose branch is already past the start is no longer "not ready".
+- Decisions: a task no longer "holds" itself, checks without the context tool hold nothing, and tasks postponed by a numbered decision are listed apart.
+- Review findings without earlier data are not shown as growth from zero; a diverging forecast is red only against a target date; the forecast names only the condition that is missing; the scope headline and its chart use the same window.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.51.0] - 2026-12-28
 
 ### Added

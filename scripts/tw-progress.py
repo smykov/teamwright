@@ -15,7 +15,8 @@ Done means status DONE; DEFERRED tasks are counted separately and left out of th
 percentages (their scope moved to the rca task that absorbed them).
 
 Plan stage of a task: the stage in docs/plan.md ("## Stages" table) whose Scope names an
-FR-NN that the task's title, design_ref or body names. Area of a task: the configured area
+FR-NN that the task's title, design_ref or body names, by the FR-NN in the spec its design_ref
+points to, or by the task ids the stage's Scope names. Area of a task: the configured area
 (.teamwright/config.yml) whose source_dirs, test_dirs or workdir the task's analysis.seam names, else
 its text; with a single area every task belongs to it. Tasks that match no area are listed
 as `unassigned` - name the area's directory in the seam instead of guessing.
@@ -132,6 +133,52 @@ def records(project, task, only=None):
     return out
 
 
+# files a design_ref may point to that name requirements of the whole product, not of one task
+_NOT_SPECS = ("docs/requirements.md", "docs/plan.md", "docs/decisions.md", "docs/open-questions.md")
+
+
+def link_specs(tw, project, extra):
+    """Fill `spec_frs` of every record: the product's FR ids named in the spec its `design_ref` (or
+    `feature`) points to: that file and the spec.md beside it. An indirect link: the spec says what
+    it touches, not which of its tasks delivers it. Returns the ids whose design_ref names a file
+    that is not there."""
+    known = set(tw.requirements(project) or {}) | {f for s in stages_of(project) for f in s["frs"]}
+    root, lost, seen = os.path.realpath(project), [], {}
+
+    def frs(path):
+        if path not in seen:
+            seen[path] = set(FR_RE.findall(_read(path))) & known if os.path.isfile(path) else set()
+        return seen[path]
+
+    for tid, e in extra.items():
+        found = set()
+        m = re.search(r"[^\s()\[\]`'\"<>#]*(?:/|\.md)[^\s()\[\]`'\"<>#]*", e.get("design_ref") or "")
+        if m and "://" not in m.group(0):
+            tries = [os.path.realpath(os.path.join(root, base, m.group(0))) for base in ("", "docs/tasks")]
+            path = next((p for p in tries if p.startswith(root + os.sep) and os.path.exists(p)), None)
+            if path is None:
+                lost.append(tid)
+            elif os.path.relpath(path, root).replace(os.sep, "/") not in _NOT_SPECS:
+                folder = path if os.path.isdir(path) else os.path.dirname(path)
+                found = frs(path) | frs(os.path.join(folder, "spec.md"))
+        if e.get("feature"):
+            found |= frs(os.path.join(root, "specs", os.path.basename(e["feature"]), "spec.md"))
+        e["spec_frs"] = sorted(found - set(FR_RE.findall(e["text"])), key=lambda x: int(x[3:]))
+    return sorted(lost, key=tw._num)
+
+
+_IDS = re.compile(r"\b((?!FR-|NFR-|OQ-)[A-Z][A-Z0-9]*)-(\d+)\b(?:\s*(?:\u2026|\.{2,3}|\u2013|\u2014|-|to)\s*(?:\1-)?(\d+)\b)?")
+
+
+def ids_named(cell, ids):
+    """The task ids of `ids` that a cell names, alone or in a range (`T-001 ... T-007`)."""
+    out = []
+    for m in _IDS.finditer(cell):
+        lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
+        out += [i for i in ids if i.rpartition("-")[0] == m.group(1) and lo <= int(i.rpartition("-")[2]) <= hi]
+    return sorted(set(out), key=lambda i: (i.rpartition("-")[0], int(i.rpartition("-")[2])))
+
+
 def areas_of(project, config):
     try:
         cfg = config.parse_yaml(_read(os.path.join(project, config.CONFIG))) or {}
@@ -184,6 +231,7 @@ def stages_of(project):
             continue
         out.append({
             "stage": cells[0],
+            "scope": cells[1],
             "frs": sorted(set(FR_RE.findall(cells[1])) - gone, key=lambda x: int(x[3:])),
             "retired": sorted(set(FR_RE.findall(cells[1])) & gone, key=lambda x: int(x[3:])),
             "done_when": cells[2] if len(cells) > 2 and not _placeholder(cells[2]) else "",
@@ -321,13 +369,14 @@ def report(project):
     _own, wts = tw.with_worktrees(project, task, base)
     for tid, wt in wts.items():
         extra.update(records(wt["path"], task, only=tid))
+    link_specs(tw, project, extra)
     areas = areas_of(project, config)
     adapt, adapt_error = adaptation(project)
     tasks = []
     for tid, t in base.items():
         e = extra.get(tid) or {"sprint": "", "type": "feature", "seam": "", "text": t["title"], "recurrence_of": []}
         tasks.append(dict(t, sprint=e["sprint"], type=e["type"], area=area_of(tid, e, areas, adapt),
-                          frs=sorted(set(FR_RE.findall(e["text"]))), recurrence_of=e["recurrence_of"]))
+                          frs=sorted(set(FR_RE.findall(e["text"]))), spec_frs=e.get("spec_frs") or [], recurrence_of=e["recurrence_of"]))
     tasks = tw._sorted(tasks)
 
     by_status = {}
@@ -358,12 +407,17 @@ def report(project):
 
     by_stage, current = [], None
     for sg in stages_of(project):
-        sel = [t for t in tasks if set(t["frs"]) & set(sg["frs"])]
-        covered = {f for t in sel for f in t["frs"]}
+        by_id = ids_named(sg["scope"], [t["id"] for t in tasks])
+        sel = [t for t in tasks if (set(t["frs"]) | set(t["spec_frs"])) & set(sg["frs"]) or t["id"] in by_id]
+        direct = {f for t in sel for f in t["frs"]}
+        covered = direct | {f for t in sel for f in t["spec_frs"]}
         tal = _tally(sel)
         row = dict(tal, stage=sg["stage"], target=sg["target"], done_when=sg["done_when"],
                    plan_status=sg["plan_status"], frs=sg["frs"],
                    frs_without_tasks=[f for f in sg["frs"] if f not in covered],
+                   # reached only through the spec a task's design_ref points to
+                   frs_by_spec=[f for f in sg["frs"] if f in covered and f not in direct],
+                   tasks=[t["id"] for t in sel], tasks_named=by_id,
                    by_area={a: _tally([t for t in sel if t["area"] == a])
                             for a in sorted({t["area"] for t in sel})})
         if current is None and (row["frs_without_tasks"] or not sel and (sg["frs"] or not sg["retired"]) or tal["done"] < tal["total"]):
@@ -375,8 +429,8 @@ def report(project):
     if ms and ms.get("stages"):
         names_ = [str(x) for x in ms["stages"]]
         rows = [sg for sg in by_stage if sg["stage"] in names_]
-        frs = {f for sg in rows for f in sg["frs"]}
-        sel = [t for t in tasks if set(t["frs"]) & frs]
+        of = {i for sg in rows for i in sg["tasks"]}
+        sel = [t for t in tasks if t["id"] in of]
         milestone = dict(_tally(sel), name=str(ms.get("name") or "milestone"), stages=names_,
                          missing_stages=[n for n in names_ if n not in {sg["stage"] for sg in rows}],
                          frs_without_tasks=[f for sg in rows for f in sg["frs_without_tasks"]],
@@ -472,7 +526,8 @@ def branch_records(tw, task, project):
     """({id: {branch, status, title, sprint}}, branches left unread): the task records on
     `task/<ID>` / `tw/<ID>` branches, local or already fetched, that are not merged into this
     checkout. Only a record this checkout has never had: after a squash merge the old branch
-    still counts as unmerged, but its record is in the history here and says nothing new."""
+    still counts as unmerged, but its record is in the history here (or on the upstream, when this
+    checkout is behind it) and says nothing new."""
     try:
         cap = int(os.environ.get("TEAMWRIGHT_PROGRESS_BRANCHES") or MAX_BRANCHES)
     except ValueError:
@@ -487,12 +542,13 @@ def branch_records(tw, task, project):
         if m:
             refs.append((ref, short, m.group(1)))
     found = {}
+    past = ["HEAD"] + (["@{u}"] if tw.git(project, "rev-parse", "-q", "--verify", "@{u}")[0] == 0 else [])
     for ref, short, tid in refs[:cap]:
         path = "docs/tasks/%s.md" % tid
         rc, blob = tw.git(project, "rev-parse", "-q", "--verify", "%s:%s" % (ref, path))
         if rc or tid in found:
             continue
-        _, hist = tw.git(project, "log", "--format=", "--raw", "--no-abbrev", "HEAD", "--", path)
+        _, hist = tw.git(project, "log", "--format=", "--raw", "--no-abbrev", *past, "--", path)
         if blob.strip() in hist:
             continue
         rc, text = tw.git(project, "show", "%s:%s" % (ref, path))
@@ -637,7 +693,7 @@ def human(r):
     for a in r["by_area"]:
         lines.append("  area %s: %s" % (a["area"], _pct(a)))
     for sg in r["by_stage"]:
-        lines.append("  stage %s: %s%s" % (sg["stage"], _pct(sg),
+        lines.append("  stage %s: %s%s" % (sg["stage"], _pct(sg) if sg["tasks"] else "not linked to tasks",
                                           ", no tasks for " + ", ".join(sg["frs_without_tasks"])
                                           if sg["frs_without_tasks"] else ""))
     m = r.get("milestone")

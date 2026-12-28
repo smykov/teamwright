@@ -19,6 +19,7 @@ item the team cannot move by itself:
   failed       a stage of that chain failed (tw:failed); the queue does not move past it
   stalled      the Issue names a stage but no run is alive: the chain died without saying so
   merge        a pull request from task/T-NNN waits for the owner
+  open-pr      the chain finished, its branch is not merged and no pull request is open
   follow-up    findings at Medium or higher with no decision: a task, or closed with a reason
   degraded     the latest review or acceptance of an open task ran without the context tool
   handoff      a stage stopped with a question and left what it knows in the record's ## Handoff
@@ -29,6 +30,8 @@ item the team cannot move by itself:
 Each item carries a class read from its text (credentials, infrastructure, external
 service, device or manual check, decision, other), the open tasks it unblocks (its
 task and everything that depends on it, directly or not), and the records to read.
+A blocked or held item whose reason says it was postponed by a recorded decision
+(`postponed ... decisions.md #N`) has `postponed: true`: it needs no answer now.
 Items are ordered by what they unblock: highest priority, then count.
 
   python3 tw-blockers.py [--project PATH] [--json]
@@ -42,6 +45,12 @@ import sys
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+# "postponed until the launch (decisions.md #12)": both the word and the decision are needed, so a
+# reason that only quotes a decision still reaches the owner
+_POSTPONED = re.compile(r"(?i)\b(postpone\w*|deferred|on hold|parked|\u043e\u0442\u043b\u043e\u0436\w*)")
+_DECISION = re.compile(r"(?i)\b(decisions?(\.md)?|\u0440\u0435\u0448\u0435\u043d\w*)`?\s*#\s*\d+")
+MERGED = ("CODE_COMPLETE", "DEPLOYED", "VERIFIED", "DONE", "DEFERRED")
 
 CLASSES = (
     ("credentials", r"\b(token|api[- ]?key|secret|password|credential|login|sign[- ]?in|account|"
@@ -62,6 +71,10 @@ def _router():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def postponed(reason):
+    return bool(_POSTPONED.search(reason or "") and _DECISION.search(reason))
 
 
 def classify(text):
@@ -132,6 +145,13 @@ def _latest(project, tid, sub):
 
 def _github():
     spec = importlib.util.spec_from_file_location("tw_github", os.path.join(HERE, "tw-github.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _progress():
+    spec = importlib.util.spec_from_file_location("tw_progress", os.path.join(HERE, "tw-progress.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -212,9 +232,10 @@ def report(project):
         free = t["blocked_on"] if not tw.OQ_RE.search(t["blocked_on"]) else ""
         if t["status"] == "BLOCKED" and not tw.OQ_RE.search(t["blocked_on"]):
             add("blocked", free or "BLOCKED, no reason recorded", [tid], ["docs/tasks/%s.md" % tid],
-                status=t["status"], title=t["title"])
+                status=t["status"], title=t["title"], postponed=postponed(free))
         elif t["status"] == "TODO" and free:
-            add("held", free, [tid], ["docs/tasks/%s.md" % tid], status=t["status"], title=t["title"])
+            add("held", free, [tid], ["docs/tasks/%s.md" % tid], status=t["status"], title=t["title"],
+                postponed=postponed(free))
 
     for (tid, stage), s in sorted(tw.escalation_stops(project).items(), key=lambda kv: (_num(kv[0][0]), kv[0][1])):
         if tid not in open_:
@@ -250,8 +271,19 @@ def report(project):
     need = {"stopped": "the autonomous chain stopped", "failed": "a stage of the autonomous chain failed",
             "stalled": "the Issue names a stage but no run is alive: restart by setting the label again"}
     ready = tw._ready_mod().collect(project) or {}
+    away = _progress().branch_records(tw, task, project)[0] if gh.get("issues") else {}
+    with_pr = {p["task"] for p in gh.get("pull_requests") or []}
     for i in gh.get("issues") or []:
-        if i["state"] in ("queued", "waiting") and ready.get(i["task"]):
+        here = tasks.get(i["task"])
+        if i["state"] == "finished" and here and i["task"] not in with_pr and here["status"] not in MERGED:
+            br = away.get(i["task"])
+            add("open-pr", "the chain finished, but no pull request is open: " + (
+                "open one from %s and merge it" % br["branch"] if br else
+                "its branch is not in this clone (git fetch, or pull if it is already merged)"),
+                [i["task"]], [i["url"]], cls="decision", issue=i["number"], title=here["title"])
+            continue
+        if i["state"] in ("queued", "waiting") and ready.get(i["task"]) \
+                and away.get(i["task"], {"status": "TODO"})["status"] == "TODO":   # else its branch is past the start
             # a label set by hand goes past tw-sprint.py: the router starts no stage on it
             add("not-ready", "in the queue, but no stage starts: %s" % "; ".join(ready[i["task"]]), [i["task"]],
                 ["docs/tasks/%s.md" % i["task"], i["url"]], cls="decision", issue=i["number"], title=i["title"])
@@ -310,7 +342,7 @@ def human(r):
     lines = ["Waiting for a person: %d item(s), holding %d of %d open task(s)%s"
              % (len(r["items"]), r["stuck_tasks"], r["open_tasks"], " - team PAUSED" if r["paused"] else "")]
     for it in r["items"]:
-        head = "%s %s [%s]" % (it["kind"], it["id"] or "", it["cls"])
+        head = "%s %s [%s]" % (it["kind"], it["id"] or "", "postponed by a decision" if it.get("postponed") else it["cls"])
         if it["top_priority"]:
             head += " %s, unblocks %d: %s" % (it["top_priority"], len(it["unblocks"]),
                                               ", ".join(it["unblocks"][:8]))

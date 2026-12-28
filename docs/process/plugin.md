@@ -216,20 +216,21 @@ page has no script and loads nothing.
 | Done, scope per week | the transitions `tw-metrics` reads, else the `status:` history of `docs/tasks/<ID>.md`; a task is in the scope from its first commit until it is `DEFERRED` |
 | Forecast | 4000 runs with a fixed seed: each week draws one of the last 12 complete weeks since the first done task, with its closed tasks and its net scope growth. Needs 8 weeks and 10 done tasks; no date when more than 15 % of the runs do not end within two years. Requirements without tasks are named as left out |
 | Usual time | the 85th percentile of cycle time over all done tasks, from 10 tasks |
-| Waits for the owner | `tw-blockers.py`; a task counts as the owner's when an item names it |
-| A requirement works | every task that names it is `DONE` (a `DEFERRED` one that was dropped leaves it unfinished) |
+| Waits for the owner | `tw-blockers.py`; a task counts as the owner's when an item names it. "Holds" counts the other tasks an answer frees. A blocked task whose reason says it was postponed by a numbered decision (`postponed ... decisions.md #N`) is listed apart and is not in the age of the work |
+| Tasks of a stage | they name its FR-NN, their spec (`design_ref`, `feature`) does, or the Scope names their ids, alone or as a range (`T-001 ... T-007`); a task can count in several stages |
+| A requirement works | a task that names it is `DONE`, and no task that names it, or whose spec does, is open (a `DEFERRED` one that was dropped leaves it unfinished). One reached only through a spec is shown as such and not judged |
 | Quality, roles, cost | tasks done in the last 28 days against the 28 before. "Within chance": a permutation test at 10 %; under 5 tasks on a side, no verdict |
 | Roles | reviewed tasks not sent back because of the role: to `ANALYSIS` (investigator), to `IN_PROGRESS` (developer), by a review with a `toothless-test` or `weakened-test` finding (test-writer), by acceptance or verify after an approval (reviewer) |
 | Cost by role | tokens of each subagent in the hook journal, for the tasks it can be tied to; the main session is left out |
 
 | Signal | Yellow | Red |
 |---|---|---|
-| Schedule | the target is met in under 85 % of the runs | under 50 % |
-| Flow | the oldest task in work is past the usual time | twice the usual time |
+| Schedule | the target is met in under 85 % of the runs | under 50 %, or no date can be given while a target is set |
+| Flow | the oldest task in work is past the usual time | twice the usual time, or a chain of the autonomous queue is stopped, failed or dead |
 | Quality | first-pass acceptance under `first_pass_ok` (75), or open follow-ups grew | under `first_pass_bad` (50) |
 | Decisions | something waits for the owner | one item holds `holds_bad` (3) tasks or more |
 
-Without data a signal is grey, never green. The target is `dashboard.target_date` in
+Without data a signal is grey, never green: Flow too, when nothing is in work or GitHub did not answer. The target is `dashboard.target_date` in
 `.teamwright/progress.json`, else the deadline of `process.release`.
 
 ## tw-blockers.py: what waits for a person
