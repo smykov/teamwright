@@ -70,7 +70,7 @@ expect_rc "every open task is counted once" "3 1 1 2 True" \
   "$(d '"%d %d %d %d %s" % (*[len(D["where"][k]) for k in ("near", "other", "after", "none")], sum(map(len, D["where"].values())) == D["scope"] - D["done"])')"
 
 before="$(d 'R["forecast"]')"
-[ "$(d 'R["forecast"]["p85"] is not None')" = True ]; expect_rc "the stage has a forecast" 0 "$?"
+expect_rc "the stage has a forecast" True "$(d 'R["forecast"].get("p85") is not None')"
 sed 's/^id: .*/id: T-50/' docs/tasks/T-31.md > docs/tasks/T-50.md; git add -A; git commit -qm "docs(tasks): more"
 expect_rc "a new task in no stage does not move its date" "$before" "$(d 'R["forecast"]')"
 
