@@ -96,7 +96,7 @@ expect_rc "the same day and commit give the same dates" "$(d 'D["forecast"]')" "
 expect_rc "no new tasks is never later than growth" True "$(d 'D["steady"]["p85"] <= D["forecast"]["p85"]')"
 expect_rc "a requirement without tasks is named as left out" "['FR-04']" "$(d 'D["unplanned"]')"
 grep -q 'Not in the forecast: requirements without tasks (FR-04)' "$H" && ok "the page says what the forecast leaves out" || bad "the page says what the forecast leaves out"
-grep -Eq '<h1>All planned tasks are done by [^<]* with 85 % probability</h1>' "$H" && ok "the headline gives the date with its probability" || bad "the headline gives the date with its probability" "$(grep -o '<h1>.*</h1>' "$H")"
+grep -Eq '<h3>All planned tasks are done by [^<]* with 85 % probability</h3>' "$H" && ok "the backlog gives the date with its probability" || bad "the backlog gives the date with its probability" "$(grep -o '<h1>.*</h1>' "$H")"
 expect_rc "under eight weeks: too short, not a date" "short" \
   "$(d 'M.forecast({i: dict(t, created=D["today"] - __import__("datetime").timedelta(days=20), done=t["done"] and D["today"]) for i, t in M.timeline({"T-%d" % n: {"status": "DONE" if n < 12 else "TODO"} for n in range(20)}, {}, {}, D["today"]).items()}, D["today"])["why"]')"
 expect_rc "scope growing faster than the work: no date" "diverges" "$(d '(lambda dt, t: M.forecast({"T-%d" % n: {"created": t - dt.timedelta(days=7 * (n % 12)), "done": t - dt.timedelta(days=7 * (n % 12)) if n < 12 else None, "left": None, "started": None} for n in range(60)}, t)["why"])(__import__("datetime"), D["today"])')"
@@ -126,7 +126,7 @@ grep -q '&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;co&quot;' "$H" && ! g
 grep -Eiq '(src|href)=|url\(|@import|https?://' "$H" && bad "the page loads nothing" "$(grep -Eio '.{20}((src|href)=|url\(|https?://).{40}' "$H" | head -3)" || ok "the page loads nothing"
 python3 - "$H" <<'PY' && ok "every tag is closed in order" || bad "every tag is closed in order"
 import html.parser, sys
-void, stack = {"meta", "path", "circle", "polygon", "polyline"}, []
+void, stack = {"meta", "br", "path", "circle", "polygon", "polyline"}, []
 class P(html.parser.HTMLParser):
     def handle_starttag(self, t, a):
         if t not in void: stack.append(t)
@@ -161,8 +161,8 @@ expect_rc "a target far ahead is green" ok "$(d 'D["lights"]["schedule"]["state"
 e="$TMP/bare"; mkdir -p "$e/docs/tasks"; cd "$e" || exit 1
 printf -- '---\nid: T-1\ntitle: one\nstatus: IN_PROGRESS\n---\nbody\n' > docs/tasks/T-1.md
 python3 "$PROG" --project . --html "$TMP/bare.html" >/dev/null; expect_rc "no git, plan, sprint or journal: still a page" 0 "$?"
-expect_rc "signals without data have no colour" "schedule-none flow-none quality-none decisions-ok" \
-  "$(grep -o 'data-light="[a-z-]*"' "$TMP/bare.html" | cut -d'"' -f2 | tr '\n' ' ' | sed 's/ $//')"
+expect_rc "signals without data have no colour" "decisions-ok flow-none quality-none schedule-none" \
+  "$(grep -o 'data-light="[a-z-]*"' "$TMP/bare.html" | cut -d'"' -f2 | sort | tr '\n' ' ' | sed 's/ $//')"
 grep -q 'no data in the journal' "$TMP/bare.html" && grep -q 'Not read: ' "$TMP/bare.html" && ok "what was not read is named" || bad "what was not read is named"
 mkdir -p "$TMP/none"; cd "$TMP/none" || exit 1
 python3 "$PROG" --project . --html "$TMP/none.html" | grep -q adopt; expect_rc "not set up: says so" 0 "$?"

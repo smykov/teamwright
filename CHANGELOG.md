@@ -2,6 +2,18 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.52.0] - 2026-12-28
+
+### Changed
+- **The page of `/teamwright:progress --html` opens with the nearest release** (#127): the first undelivered stage of `docs/plan.md`, its date and the chance to make it, the task that holds it, what is needed from the owner now, what users got this week. Then what is left of the stage, the longest chain, the requirements and their state. The whole backlog with its forecast, the flow, quality, roles and cost are folded under Details; the row of four signals is gone, each signal stands beside its section.
+- The forecast of a stage does not move when tasks are added elsewhere. A task added to a delivered stage is listed as an addition, and the stage stays delivered.
+- The owner's decisions are apart from the team's work (records that are not ready, uncommitted files), and each says whether the nearest stage needs it.
+- Open tasks are split by stage and add up to the total; a cost trend needs the cost of 80 % of the tasks; the chart names the years when it crosses one and keeps most of its width for the work done; the page shows the time of the snapshot.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- In `docs/plan.md` give the nearest stage a Target date as a day (`2027-03-01`) and set Status to `delivered` for the stages that are out.
+
 ## [0.51.2] - 2026-12-28
 
 ### Fixed

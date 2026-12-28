@@ -10,11 +10,17 @@ weeks (tasks closed and net scope growth of the same week, at most the last 12),
 fixed seed, so the same day and commit give the same dates. It needs MIN_WEEKS weeks and MIN_DONE
 done tasks; requirements without tasks are not in it, and the page says so.
 
+The first screen is about the nearest stage of docs/plan.md that its Status does not call delivered
+and that has something left: its Target date, its tasks and the open tasks they depend on. Its
+forecast takes the project's whole pace (the team works on this stage first) and only the stage's
+own growth, so a new task elsewhere does not move it. Without such a stage the page is about the
+whole backlog.
+
 "within chance": a permutation test (fixed seed) on the two periods; under MIN_SAMPLE tasks in
 either, no verdict at all.
 
 Settings, all optional, in .teamwright/progress.json:
-  {"dashboard": {"target_date": "2027-03-01",   else the deadline of process.release
+  {"dashboard": {"target_date": "2027-03-01",   for the whole backlog; else the deadline of process.release
                  "first_pass_ok": 75, "first_pass_bad": 50,   percent, the Quality signal
                  "holds_bad": 3}}                a decision that holds this many tasks is red
 """
@@ -40,6 +46,12 @@ SETTINGS = {"target_date": None, "first_pass_ok": 75, "first_pass_bad": 50, "hol
 # a finding in these categories is about the tests, so the return counts against their author
 TEST_CATEGORIES = re.compile(r"\|\s*`?(toothless-test|weakened-test)`?\s*\|")
 # what waits for the owner without holding a task of its own
+# the plan's Status of a delivered stage; "not started", "done 3/5", "partly done" are not
+DELIVERED = re.compile(r"(?i)^\W*(done|delivered|shipped|released|live|completed?|closed|finished|"
+                       r"\u0432\u044b\u0448\u0435\u043b|\u0432\u044b\u043f\u0443\u0449\u0435\u043d\w*|\u0433\u043e\u0442\u043e\u0432\w?|\u0437\u0430\u0432\u0435\u0440\u0448[\u0435\u0451]\u043d\w*|\u0437\u0430\u043a\u0440\u044b\u0442\w*|\u0441\u0434\u0430\u043d\w*)\b(?!.*(\d+\s*/\s*\d+|except|\u043a\u0440\u043e\u043c\u0435))")
+# for the team to put right, not for the owner to decide
+TEAM = ("not-ready",)
+MIN_KNOWN = .8   # a cost trend needs the cost of this share of the tasks
 WRITTEN = ("CODE_COMPLETE", "DEPLOYED", "VERIFIED")   # the code is done, the check of it is not
 NOT_HOLDING = ("tree", "follow-up", "degraded")
 
@@ -124,9 +136,12 @@ def weeks_of(line, day):
 
 # ---------------------------------------------------------------- forecast
 
-def forecast(line, day, target=None, grow=True):
-    """{"p50", "p85", "target_share"} as of `day`, or {"why": reason}."""
-    done, scope = totals(line, day)
+def forecast(line, day, target=None, grow=True, inside=None):
+    """{"p50", "p85", "target_share"} as of `day`, or {"why": reason}. With `inside` (task ids):
+    when these are done, at the pace of the whole project and with their own growth since the
+    work on them began (before that the list was being written, not growing)."""
+    part = line if inside is None else {t: line[t] for t in inside}
+    done, scope = totals(part, day)
     if scope and done >= scope:
         return {"why": "finished"}
     ends = weeks_of(line, day)
@@ -135,8 +150,14 @@ def forecast(line, day, target=None, grow=True):
     start = next((i for i, p in enumerate(points) if p[0]), len(points))
     pairs = [(points[i][0] - (points[i - 1][0] if i else 0), points[i][1] - points[i - 1][1] if i else 0)
              for i in range(start, len(points))]
-    if len(pairs) < MIN_WEEKS or done < MIN_DONE:
-        return {"why": "short", "weeks": len(pairs), "done": done}
+    closed_all = points[-1][0] if points else 0
+    if len(pairs) < MIN_WEEKS or max(closed_all, totals(line, day)[0]) < MIN_DONE:
+        return {"why": "short", "weeks": len(pairs), "done": totals(line, day)[0]}
+    if inside is not None:
+        began = min((t["started"] for t in part.values() if t["started"]), default=None)
+        own = [totals(part, e)[1] for e in ends]
+        pairs = [(pairs[i - start][0], own[i] - own[i - 1] if i and began and ends[i - 1] >= began else 0)
+                 for i in range(start, len(points))]
     pairs = pairs[-SAMPLE_WEEKS:]
     rnd, runs = random.Random(20), []
     for _ in range(RUNS):
@@ -172,6 +193,13 @@ def verdict(before, after, higher_is_better):
     if not real or hits / n >= .1:
         return "chance"
     return "better" if (real > 0) == higher_is_better else "worse"
+
+
+def known_enough(pair, old, new):
+    """No trend from a number known for too few of the period's tasks."""
+    if pair["verdict"] != "few" and (len(pair["before"]) < MIN_KNOWN * old or len(pair["after"]) < MIN_KNOWN * new):
+        pair["verdict"] = "partial"
+    return pair
 
 
 # ---------------------------------------------------------------- data
@@ -214,6 +242,65 @@ def fr_title(text):
     if len(cells) > 1 and re.fullmatch(r"FR-\d+", cells[0]):
         return cells[1]
     return re.sub(r"^\W*FR-\d+\W*", "", text).strip()
+
+
+def chain_of(tasks, scope):
+    """The longest chain of open tasks in `scope`, first task first: each waits for the one before."""
+    memo = {}
+
+    def ending(tid, seen):
+        if tid not in memo:
+            before = [ending(d, seen | {tid}) for d in tasks[tid]["depends_on"] if d in scope and d not in seen | {tid}]
+            memo[tid] = max(before, key=len, default=[]) + [tid]
+        return memo[tid]
+    return max((ending(t, frozenset()) for t in sorted(scope)), key=len, default=[])
+
+
+def plan_date(cell):
+    """The day in a Target date cell: 2027-01-15 or 15.01.2027."""
+    m = re.search(r"\b(\d{4})-(\d\d)-(\d\d)\b", cell) or re.search(r"\b(\d\d?)\.(\d\d?)\.(\d{4})\b", cell)
+    if not m:
+        return None
+    y, mo, d = m.groups() if len(m.group(1)) == 4 else m.groups()[::-1]
+    try:
+        return dt.date(int(y), int(mo), int(d))
+    except ValueError:
+        return None
+
+
+def nearest_stage(tw, tasks, line, rows, stages, items, today):
+    """The facts of the nearest undelivered stage, or None."""
+    left = [s for s in stages if not s["delivered"]]
+    s = next((s for s in left if s["open"] or s["no_tasks"]), None) or next((s for s in left if s["total"]), None)
+    if not s:
+        return None
+    is_open = lambda t: tasks[t]["status"] not in tw.CLOSED  # noqa: E731
+    scope, stack = set(), list(s["open"])
+    while stack:
+        t = stack.pop()
+        if t not in scope:
+            scope.add(t)
+            stack += [d for d in tasks[t]["depends_on"] if d in tasks and is_open(d)]
+    inside = scope | set(s["ids"])
+    chain = chain_of(tasks, scope)
+    behind = set(chain[:1])       # everything of the scope that waits for the head, directly or not
+    while True:
+        more = {t for t in scope - behind if set(tasks[t]["depends_on"]) & behind}
+        if not more:
+            break
+        behind |= more
+    for i in items:
+        touched = (set(i["tasks"]) | set(i["unblocks"])) & scope if i["kind"] not in NOT_HOLDING else set(i["tasks"]) & scope
+        i["when"] = "chain" if len(chain) > 1 and chain[0] in touched else "stage" if touched else "later"
+    at = stages.index(s)
+    return dict(s, target=plan_date(s["target_text"]), scope=sorted(scope, key=tw._num),
+                outside=len(scope - set(s["open"])),
+                chain=[{"task": t, "title": tasks[t]["title"] or t, "status": tasks[t]["status"]} for t in chain],
+                behind=len(behind) - 1 if chain else 0,
+                previous=next((x["stage"] for x in reversed(stages[:at]) if x["delivered"]), None),
+                unmarked=[x["stage"] for x in stages[:at] if not x["delivered"] and x["total"]],
+                forecast=forecast(line, today, plan_date(s["target_text"]), inside=inside),
+                steady=forecast(line, today, grow=False, inside=inside))
 
 
 def build(project, today=None):
@@ -282,11 +369,22 @@ def build(project, today=None):
     works = lambda fr: any(tasks[t]["status"] == "DONE" for t in named.get(fr, [])) and all(  # noqa: E731
         tasks[t]["status"] == "DONE" or (tasks[t]["status"] == "DEFERRED" and not tasks[t]["dropped"])
         for t in named[fr] + via.get(fr, []))
+
+    def fr_state(fr):
+        ids_ = [t for t in named.get(fr, []) + via.get(fr, []) if tasks[t]["status"] != "DEFERRED"]
+        state = {tasks[t]["status"] for t in ids_}
+        return "r_works" if works(fr) else "r_none" if not ids_ else "r_spec" if fr not in named else \
+            "r_todo" if state <= {"TODO"} else "r_written" if state <= set(WRITTEN) | {"DONE"} else "r_work"
     stages = []
     for sg in rep["by_stage"]:
         ids = {t for t in sg["tasks"] if tasks[t]["status"] != "DEFERRED"}
         state = [tasks[t]["status"] for t in ids]
-        stages.append({"stage": sg["stage"], "done": state.count("DONE"), "todo": state.count("TODO"),
+        stages.append({"stage": sg["stage"], "target_text": sg["target"].strip(" -\u2014"), "ids": sorted(ids, key=tw._num),
+                       "delivered": bool(DELIVERED.match(sg["plan_status"] or "")),
+                       "open": sorted((t for t in ids if tasks[t]["status"] != "DONE"), key=tw._num),
+                       "written": sum(s in WRITTEN for s in state),
+                       "reqs": [{"fr": f, "title": fr_title(reqs[f]["text"]) if f in reqs else f, "state": fr_state(f)} for f in sg["frs"]],
+                       "done": state.count("DONE"), "todo": state.count("TODO"),
                        "work": sum(s not in ("DONE", "TODO") for s in state), "total": len(state),
                        "works": [{"fr": f, "title": fr_title(reqs[f]["text"]) if f in reqs else ""}
                                  for f in sg["frs"] if works(f)],
@@ -316,6 +414,7 @@ def build(project, today=None):
     quality = [first_pass,
                pair("cycle", lambda t: t["cycle_h"] / 24 if t["cycle_h"] is not None else None, False, "days"),
                pair("cost", lambda t: t["cost_usd_est"], False, "usd")]
+    known_enough(quality[2], len(old), len(new))
     roles = [pair("problem-investigator", reviewed(lambda t: not t["returned_to_analysis"]), True, "share"),
              pair("test-writer", reviewed(lambda t: not tests_sent_back(t["id"])), True, "share"),
              pair("developer", reviewed(lambda t: not t["returned_to_code"]), True, "share"),
@@ -346,7 +445,24 @@ def build(project, today=None):
                "added": [{"task": t, "title": title(t)} for t in recent("created") if tasks[t]["status"] != "DEFERRED"],
                "stuck": [a for a in age if a["stuck"] and a["waits"] is None and a["days"] - 7 <= usual],
                "was_p85": before.get("p85")}
-    data = {"installed": True, "today": today, "project": os.path.basename(os.path.abspath(project)),
+    # what the team puts right by itself is not a question to the owner
+    team = [i for i in items if i["kind"] in TEAM or i.get("files")]
+    items = [i for i in items if i not in team]
+    near = nearest_stage(tw, tasks, line, rows, stages, items, today)
+    # every open task once: the nearest stage, later stages, additions to delivered ones, no stage
+    rest, where = {t for t in tasks if tasks[t]["status"] not in tw.CLOSED}, {}
+    for name, of in (("near", [near] if near else []), ("other", [s for s in stages if not s["delivered"]]),
+                     ("after", [s for s in stages if s["delivered"]])):
+        where[name] = sorted(rest & {t for s in of for t in s["open"]}, key=tw._num)
+        rest -= set(where[name])
+    where["none"] = sorted(rest, key=tw._num)
+    ended = lambda fr: max([line[t]["done"] for t in named.get(fr, []) if line[t]["done"]] or [today])  # noqa: E731
+    news = [{"fr": r["fr"], "title": r["title"], "day": ended(r["fr"])}
+            for r in {r["fr"]: r for s in stages for r in s["works"]}.values() if ended(r["fr"]) > week_ago]
+    data = {"installed": True, "today": today, "time": dt.datetime.now(dt.timezone.utc).strftime("%H:%M"),
+            "release": near, "team": team, "where": where, "news": news,
+            "open_week_ago": (lambda p: p[1] - p[0])(totals(line, week_ago)),
+            "improve": [{"task": t, "title": title(t)} for t in where["after"]], "project": os.path.basename(os.path.abspath(project)),
             "git": rep["git"], "paused": bool(rep["paused"]), "github": rep["github"],
             "done": done, "scope": scope, "deferred": rep["total"]["deferred"],
             "spec_items": rep["overall"]["spec_tool"]["total"] if rep.get("overall") else 0,
@@ -367,18 +483,21 @@ def build(project, today=None):
 
 def lights(d, first_pass):
     """Four signals, each {state: ok|mid|bad|none, ...facts}; no data is `none`, never ok."""
-    f, s = d["forecast"], d["settings"]
-    out = {}
+    r, s, out = d["release"], d["settings"], {}
+    # a stage with a date of its own is what the schedule is about, else the whole backlog
+    own = bool(r and r["target"])
+    f, target = (r["forecast"], r["target"]) if own else (d["forecast"], d["target"])
     share = f.get("target_share")
     if f.get("why") == "finished":
         out["schedule"] = {"state": "ok", "why": "finished"}
     elif f.get("why"):
         out["schedule"] = {"state": "none", "why": "history"} if f["why"] == "short" else \
-            {"state": "bad", "why": "diverges"} if d["target"] else {"state": "none", "why": "no_target"}
+            {"state": "bad", "why": "diverges"} if target else {"state": "none", "why": "no_target"}
     elif share is None:
         out["schedule"] = {"state": "none", "why": "no_target"}
     else:
         out["schedule"] = {"state": "ok" if share >= .85 else "mid" if share >= .5 else "bad", "share": share}
+    out["schedule"]["all"] = not own
     oldest, q = max(d["age"], key=lambda a: a["days"], default=None), d["queue"]
     idle = max((a for a in d["age"] if a["waits"] is not None), key=lambda a: a["waits"], default=None)
     blind = d["github"].get("applicable") and not d["github"].get("checked")

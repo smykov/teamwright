@@ -4,6 +4,7 @@ One file: inline CSS, charts as SVG and plain rows, no script, nothing from the 
 text that comes from the repository goes through `esc`. Headings are fixed templates chosen by the
 numbers; the words are in STRINGS, one table per language, English where a language has none.
 """
+import datetime as dt
 import math
 
 ROLE_COLOURS = ("#3987e5", "#d95926", "#199e70", "#c98500", "#7f97ae")
@@ -12,8 +13,24 @@ MAX_ROWS = 12
 STRINGS = {
     "en": {
         "months": "January February March April May June July August September October November December".split(),
+        "s_ok": "On time", "s_mid": "At risk", "s_bad": "Probably late", "s_none": "No assessment",
+        "h_stage": "{stage}: due {day}", "h_left": "{stage}: {n} of {m} tasks left", "h_ready": "{stage}: every task is done",
+        "ready_note": "docs/plan.md does not call it delivered yet.", "no_date": "The plan has no target date for it.",
+        "bad_date": "The plan's target \u201c{text}\u201d is not a date the page can compare with.",
+        "p85_stage": "With 85 % probability it is done by {day}, if the team works on it first.", "p85_steady": "Without new tasks in it: by {day}.",
+        "stage_no_tasks": "Not in the forecast: requirements without tasks ({frs}).", "previous": "Delivered before it: {stage}.",
+        "unmarked": "All tasks are done, but the plan does not say delivered: {list}.",
+        "q_held": "What holds it", "held_by": "{status}. {n} more tasks wait for it down the chain.", "held0": "No task of it waits for another",
+        "q_need": "What is needed from you now", "need0": "Nothing for this stage", "need_none": "Nothing", "q_news": "New this week",
+        "news0": "No requirement was completed", "news_tasks": "Tasks closed: {n}", "news_day": "{fr}, completed {day}",
+        "left": "Left until this stage is done: {n} of {m} tasks", "outside": "It also depends on open tasks outside it: {n}.",
+        "written": "Written, waits for a check", "working": "In work or blocked", "chain": "The longest chain", "c_you": "waits for you", "c_after": "waits for {task}",
+        "will": "What will work", "r_works": "works", "r_none": "no tasks", "r_spec": "linked only through a spec", "r_todo": "not started", "r_written": "waits for a check", "r_work": "in work",
+        "team": "For the team: {n}", "team0": "Nothing for the team to put right", "w_chain": "Now: the chain starts with it", "w_stage": "For this stage", "w_later": "Not for this stage",
+        "backlog": "The whole backlog", "b_open": "open tasks: {n}", "b_split": "In this stage: {near}. In other stages: {other}. Additions to delivered stages: {after}. In no stage: {none}. A week ago {was} tasks were open.",
+        "improve": "Additions to delivered stages", "l_all": "Whole backlog: {text}", "partial": "not enough data", "plan": "All plan stages",
         "title": "Project progress", "date": "{d} {m}", "date_year": "{d} {m} {y}", "point": ".", "money": "${v}",
-        "data": "{project}. Data as of {day}, commit {head}.", "dirty": "{n} uncommitted files are included.",
+        "data": "{project}. Snapshot of {day}, {time} UTC, commit {head}.", "dirty": "{n} uncommitted files are included.",
         "gh_off": "GitHub was not checked.", "paused": "Work is paused.",
         "h_p85": "All planned tasks are done by {day} with 85 % probability",
         "h_finished": "All planned tasks are done: {done} of {scope}", "h_none": "{done} of {scope} tasks are done",
@@ -84,8 +101,24 @@ STRINGS = {
     },
     "ru": {
         "months": "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(),
+        "s_ok": "Успеваем", "s_mid": "Под угрозой", "s_bad": "Скорее не успеваем", "s_none": "Оценки нет",
+        "h_stage": "{stage}: срок {day}", "h_left": "{stage}: осталось задач {n} из {m}", "h_ready": "{stage}: все задачи закрыты",
+        "ready_note": "В docs/plan.md этап ещё не отмечен как выпущенный.", "no_date": "Срок этапа в плане не задан.",
+        "bad_date": "Срок в плане, «{text}», не дата: сравнить с ним нельзя.",
+        "p85_stage": "С вероятностью 85 % этап будет готов не позже {day}, если сначала делать его.", "p85_steady": "Без новых задач в нём: не позже {day}.",
+        "stage_no_tasks": "В прогноз не вошли требования без задач ({frs}).", "previous": "До него вышел этап «{stage}».",
+        "unmarked": "Все задачи закрыты, но в плане выпуск не отмечен: {list}.",
+        "q_held": "Что держит этап", "held_by": "{status}. По цепочке за ней ждут ещё задачи: {n}.", "held0": "Ни одна задача этапа не ждёт другую",
+        "q_need": "Что нужно от вас сейчас", "need0": "Для этого этапа ничего", "need_none": "Ничего", "q_news": "Новое за неделю",
+        "news0": "Новых готовых требований нет", "news_tasks": "Закрыто задач: {n}", "news_day": "{fr}, готово {day}",
+        "left": "До готовности этапа осталось задач: {n} из {m}", "outside": "Этап зависит и от открытых задач вне его: {n}.",
+        "written": "Код готов, ждёт проверки", "working": "В работе или заблокировано", "chain": "Самая длинная цепочка", "c_you": "ждёт вас", "c_after": "ждёт {task}",
+        "will": "Что будет работать", "r_works": "работает", "r_none": "нет задач", "r_spec": "связано только через спецификацию", "r_todo": "не начато", "r_written": "ждёт проверки", "r_work": "в работе",
+        "team": "Для команды: {n}", "team0": "Команде исправлять нечего", "w_chain": "Нужно сейчас: с этого начинается цепочка", "w_stage": "Нужно для этого этапа", "w_later": "Не для этого этапа",
+        "backlog": "Весь бэклог", "b_open": "открыто задач: {n}", "b_split": "В этом этапе: {near}. В других этапах: {other}. Дополнения к вышедшим этапам: {after}. Ни в одном этапе: {none}. Неделю назад было открыто: {was}.",
+        "improve": "Дополнения к вышедшим этапам", "l_all": "Весь бэклог: {text}", "partial": "мало данных", "plan": "Все этапы плана",
         "title": "Прогресс проекта", "point": ",",
-        "data": "{project}. Данные на {day}, коммит {head}.", "dirty": "Учтены незакоммиченные файлы: {n}.",
+        "data": "{project}. Снимок: {day}, {time} UTC, коммит {head}.", "dirty": "Учтены незакоммиченные файлы: {n}.",
         "gh_off": "GitHub не проверен.", "paused": "Работа на паузе.",
         "h_p85": "Все запланированные задачи с вероятностью 85 % будут готовы не позже {day}",
         "h_finished": "Все запланированные задачи готовы: {done} из {scope}", "h_none": "Готово задач: {done} из {scope}",
@@ -99,7 +132,7 @@ STRINGS = {
         "lead_released": "Первый релиз вышел {day}.",
         "ok": "хорошо", "mid": "внимание", "bad": "плохо", "none": "нет данных",
         "schedule": "Срок", "flow": "Поток", "quality": "Качество", "decisions": "Решения",
-        "l_share": "К цели успеваем в {p} % случаев, хорошо от 85 %", "l_no_target": "Целевая дата не задана",
+        "l_share": "Шанс успеть к сроку: {p} %, хорошо от 85 %", "l_no_target": "Целевая дата не задана",
         "l_short": "Мало готовых задач, чтобы судить", "l_finished": "Всё запланированное готово",
         "l_diverges": "Объём растёт так же быстро, как закрываются задачи", "l_idle": "В работе ничего нет",
         "l_waits": "{task}: код готов и ждёт проверки {n} дн.", "waits_check": "ждёт проверки: {n} дн.",
@@ -168,9 +201,13 @@ h2{font-size:23px;line-height:1.25;font-weight:600;margin:0 auto 8px}
 p{margin:0 auto 12px}ul,ol{list-style:none;padding:0;margin-block:0}
 small,.note,.key,th{color:var(--soft);font-size:14px;font-weight:400}small{display:block}
 .top{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:22px}
-.lamps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 28px;margin:24px auto 34px}
 .lamps li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:0 12px}.lamps svg{width:34px;height:34px}
 b{font-weight:600}
+.state{display:flex;gap:12px;align-items:center;margin-bottom:10px;font-weight:600}.state svg{width:26px;height:26px;flex:none}
+dl{display:grid;grid-template-columns:230px minmax(0,1fr);margin-block:26px 0}dt,dd{margin:0;padding:15px 0;border-top:1px solid var(--line)}dt{color:var(--soft)}dd b{display:block}
+.bar{display:flex;gap:2px;height:22px;margin-block:14px 8px}.bar i{border-radius:3px}.half{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px clamp(28px,5vw,64px);margin-top:26px}
+.pairs li{display:flex;justify-content:space-between;gap:20px;padding:12px 0;border-top:1px solid var(--line)}.pairs li>:last-child{flex:none;max-width:45%;color:var(--soft);text-align:right}.pairs li>.warn{color:var(--bad)}
+summary svg{width:16px;height:16px;margin-left:10px;vertical-align:-2px}h3{font-size:18px;font-weight:600;margin:18px 0 6px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:clamp(28px,5vw,72px)}
 .list li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 24px;padding:13px 0;border-top:1px solid var(--line)}
 .list li>div{flex:1 1 260px}.warn{color:var(--bad);font-weight:600}
@@ -185,9 +222,9 @@ table{width:100%;border-collapse:collapse}th{text-align:left}th,td{padding:10px 
 details{border-top:1px solid var(--line)}summary{cursor:pointer;padding-block:14px;font-size:18px}summary span{color:var(--soft);font-size:15px;margin-left:10px}
 details>:last-child{margin-bottom:24px}:focus-visible{outline:2px solid var(--done);outline-offset:3px}
 .pie{max-width:420px}.pie svg{width:170px;height:170px}.pie li{display:flex;align-items:baseline;padding:3px 0}.pie li span{margin-left:auto}
-@media(max-width:900px){.lamps{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:minmax(0,1fr)}.two>:last-child{order:-1}}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.two>:last-child{order:-1}}
+@media(max-width:760px){.half,dl{grid-template-columns:minmax(0,1fr)}dt{padding-bottom:0}dd{border:0;padding-top:2px}}
 @media(max-width:700px){.row{grid-template-columns:minmax(0,1fr)}.wide{display:none}.narrow{display:block}table{font-size:14px}}
-@media(max-width:420px){.lamps{grid-template-columns:minmax(0,1fr)}}
 @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 """
 
@@ -223,6 +260,13 @@ def table(heads, rows, num=()):
     return '<div class="scroll"><table>%s%s</table></div>' % (line("th", heads), "".join(line("td", r) for r in rows))
 
 
+def short(f, w):
+    """Why there is no date."""
+    if f["why"] == "short":
+        return [w(k, n=n, m=m) for k, n, m in (("lead_weeks", f["weeks"], 8), ("lead_tasks", f["done"], 10)) if n < m]
+    return [w("lead_diverges")] if f["why"] == "diverges" else []
+
+
 def headline(d, w):
     f, year = d["forecast"], lambda x: w.day(x, x.year != d["today"].year)
     if not d["scope"]:
@@ -238,23 +282,22 @@ def headline(d, w):
         lead.append(w("lead_done", done=d["done"], scope=d["scope"]))
         if f["target_share"] is not None:
             lead.append(w("lead_target", day=year(d["target"]), p=round(100 * f["target_share"])))
-    elif f["why"] == "short" and d["scope"]:
-        lead += [w(k, n=n, m=m) for k, n, m in (("lead_weeks", f["weeks"], 8), ("lead_tasks", f["done"], 10)) if n < m]
-    elif f["why"] == "diverges":
-        lead.append(w("lead_diverges"))
+    elif d["scope"]:
+        lead += short(f, w)
     if d["unplanned"]:
         lead.append(w("lead_unplanned", frs=some(d["unplanned"], 6, w)))
     if d["spec_items"]:
         lead.append(w("lead_spec", n=d["spec_items"]))
-    return "<h1>%s</h1><p>%s</p>" % (h, " ".join(lead))
+    return h, " ".join(lead)
 
 
 def some(names, n, w):
     return ", ".join(names[:n]) + (" " + w("more", n=len(names) - n) if len(names) > n else "")
 
 
-def lamps(d, w):
-    x, out = d["lights"], []
+def signals(d, w):
+    """{signal: what it says}."""
+    x = d["lights"]
     f = x["schedule"]
     text = {"schedule": w("l_share", p=round(100 * f["share"])) if "share" in f else w("l_" + f["why"])}
     f = x["flow"]
@@ -269,10 +312,98 @@ def lamps(d, w):
     f = x["decisions"]
     text["decisions"] = w("l_dec", n=f["holds"], m=d["settings"]["holds_bad"]) if f["holds"] else \
         w("l_dec_free", n=f["n"]) if f["n"] else w("l_dec0")
-    for k in ("schedule", "flow", "quality", "decisions"):
-        out.append('<li data-light="%s-%s"><svg viewBox="0 0 34 34" aria-hidden="true">%s</svg><div><b>%s: %s</b><small>%s</small></div></li>'
-                   % (k, x[k]["state"], SHAPES[x[k]["state"]], w(k), w(x[k]["state"]), text[k]))
-    return '<ul class="lamps">%s</ul>' % "".join(out)
+    if x["schedule"]["all"] and d["release"]:
+        text["schedule"] = w.table["l_all"].format(text=text["schedule"])
+    return text
+
+
+def shape(state):
+    return '<svg viewBox="0 0 34 34" aria-hidden="true">%s</svg>' % SHAPES[state]
+
+
+def first(d, w):
+    """The first screen: the nearest stage and its date, what holds it, what the owner does, what is new."""
+    r, x, said = d["release"], d["lights"]["schedule"], signals(d, w)["schedule"]
+    year = lambda day: w.day(day, day.year != d["today"].year)  # noqa: E731
+    state = '<div class="state" data-light="schedule-%s">%s<span>%s. %s</span></div>' % (
+        x["state"], shape(x["state"]), w("s_" + x["state"]), said)
+    if not r:
+        h, lead = headline(d, w)
+        held = None
+    else:
+        lead, f = [], r["forecast"]
+        if not r["open"] and not r["no_tasks"]:
+            h = w("h_ready", stage=r["stage"])
+            lead.append(w("ready_note"))
+        else:
+            h = w("h_stage", stage=r["stage"], day=year(r["target"])) if r["target"] else \
+                w("h_left", stage=r["stage"], n=len(r["open"]), m=r["total"])
+            if not r["target"]:
+                lead.append(w("bad_date", text=r["target_text"]) if r["target_text"] and not r["target_text"].startswith("<") else w("no_date"))
+            if f.get("p85"):
+                lead.append(w("p85_stage", day=year(f["p85"])))
+                if r["steady"].get("p85") and r["steady"]["p85"] != f["p85"]:
+                    lead.append(w("p85_steady", day=year(r["steady"]["p85"])))
+            else:
+                lead += short(f, w)
+            if r["no_tasks"]:
+                lead.append(w("stage_no_tasks", frs=some(r["no_tasks"], 6, w)))
+        if r["previous"]:
+            lead.append(w("previous", stage=r["previous"]))
+        if r["unmarked"]:
+            lead.append(w("unmarked", list=", ".join(r["unmarked"])))
+        lead, c = " ".join(lead), r["chain"]
+        held = ("%s %s" % (c[0]["task"], c[0]["title"]), w("held_by", status=in_words(c[0]["status"], w).capitalize(), n=r["behind"])) if len(c) > 1 else None
+    rows = []
+    if r and r["open"]:
+        rows.append((w("q_held"), w.esc(held[0]) if held else w("held0"), held[1] if held else ""))
+    need = [i for i in ordered(d) if not r or i["when"] != "later"]
+    if need:
+        lead_, second = item_text(need[0], w)
+        rows.append((w("q_need"), lead_, second + ". " + w("answer", cmd="/teamwright:blockers")))
+    else:
+        rows.append((w("q_need"), w("need0" if r else "need_none"), ""))
+    n = d["news"]
+    rows.append((w("q_news"), "<br>".join(w.esc(x["title"] or x["fr"]) for x in n[:3]) if n else w("news0"),
+                 "; ".join(w("news_day", fr=x["fr"], day=w.day(x["day"])) for x in n[:3]) if n else
+                 w("news_tasks", n=len(d["changes"]["closed"]))))
+    return "%s<h1>%s</h1><p>%s</p><dl>%s</dl>" % (state, h, lead, "".join(
+        "<dt>%s</dt><dd><b>%s</b>%s</dd>" % (q, a, "<small>%s</small>" % more if more else "") for q, a, more in rows))
+
+
+def in_words(status, w):
+    return w("r_todo" if status == "TODO" else "r_written" if status in ("CODE_COMPLETE", "DEPLOYED", "VERIFIED") else "r_work")
+
+
+def pairs(rows):
+    return '<ul class="list pairs">%s</ul>' % "".join("<li><div>%s</div>%s</li>" % (
+        a, '<span class="%s">%s</span>' % ("warn" if hot else "soft", b) if b else "") for a, b, hot in rows)
+
+
+def stage_left(d, w):
+    r = d["release"]
+    if not r or not r["total"]:
+        return ""
+    parts = [("done", "var(--done)", r["done"], w("closed")), ("written", "#199e70", r["written"], w("written")),
+             ("work", "var(--work)", r["work"] - r["written"], w("working")), ("todo", "var(--todo)", r["todo"], w("todo"))]
+    bar = '<div class="bar" aria-hidden="true">%s</div><div class="key">%s</div>' % (
+        "".join('<i style="flex:%d;background:%s"></i>' % (n, c) for _, c, n, _t in parts if n),
+        "".join('<span><i style="background:%s"></i>%s: %d</span>' % (c, t, n) for _, c, n, t in parts if n))
+    mine = {t for i in d["decisions"] if i["holds"] or i["kind"] not in ("degraded", "follow-up", "tree") for t in i["tasks"]}
+    chain, before = [], None
+    for c in r["chain"]:
+        you = c["task"] in mine
+        chain.append((w.esc("%s %s" % (c["task"], c["title"])), w("c_you") if you else w("c_after", task=before) if before else in_words(c["status"], w), you))
+        before = c["task"]
+    cols = []
+    if len(chain) > 1:
+        cols.append("<div><h2>%s</h2>%s%s</div>" % (w("chain"), pairs(chain[:8]), '<p class="note">%s</p>' % w("more", n=len(chain) - 8) if len(chain) > 8 else ""))
+    if r["reqs"]:
+        cols.append("<div><h2>%s</h2>%s%s</div>" % (w("will"), pairs([(w.esc(q["title"] or q["fr"]), w(q["state"]), False) for q in r["reqs"][:10]]),
+                                                  '<p class="note">%s</p>' % w("more", n=len(r["reqs"]) - 10) if len(r["reqs"]) > 10 else ""))
+    return '<section class="deep"><h2>%s</h2>%s%s%s</section>' % (
+        w("left", n=len(r["open"]), m=r["total"]), bar, '<p class="note">%s</p>' % w("outside", n=r["outside"]) if r["outside"] else "",
+        '<div class="half">%s</div>' % "".join(cols) if cols else "")
 
 
 def changed(d, w):
@@ -292,30 +423,49 @@ def changed(d, w):
         w("changed", day=w.day(c["since"])), "".join("<li><div><b>%s</b><small>%s</small></div></li>" % r for r in rows))
 
 
+def ordered(d):
+    """The owner's items: what the nearest stage needs first."""
+    rank = {"chain": 0, "stage": 1, "later": 2}
+    return sorted(d["decisions"], key=lambda i: (rank[i.get("when", "later")], -i["holds"]))
+
+
+def item_text(it, w):
+    """(what leads, what follows): the task or the question first, then the kind and the reason."""
+    kind, needs = w("k_" + it["kind"]), w.esc(it["need"])
+    if it["kind"] == "question":
+        return needs, "%s. %s" % (kind, w.esc(it["id"]))
+    if it.get("title"):
+        name = "" if str(it["title"]).startswith("%s:" % it["id"]) else "%s " % (it["id"] or "")
+        return w.esc(name + it["title"]), kind + (": " + needs if it["kind"] in ("blocked", "held", "handoff") else "")
+    return (kind, needs) if it["kind"] in ("follow-up", "degraded", "tree") else (needs, kind)
+
+
 def decisions(d, w):
-    items = d["decisions"]
-    later = '<p class="note">%s</p>' % w("postponed", list=some(d["postponed"], 8, w)) if d["postponed"] else ""
-    if not items:
-        return "<div><h2>%s</h2>%s</div>" % (w("waits0"), later)
-    # the owner's own words lead; a text the kit composed follows its translated kind
-    plain = ("question", "blocked", "held")
-    rows = []
-    for it in sorted(items, key=lambda i: -i["holds"])[:MAX_ROWS]:
-        kind = w("k_" + it["kind"])
-        first = it["need"] if it["kind"] in plain else (it.get("title") or it["need"])
-        second = " ".join(x for x in (it["id"], it.get("title") if it["kind"] in plain else None) if x)
-        holds = '<span class="warn">%s</span>' % w("holds", n=it["holds"]) if it["holds"] else ""
+    items, rows, x = ordered(d), [], d["lights"]["decisions"]
+    for it in items[:MAX_ROWS]:
+        lead, second = item_text(it, w)
+        when = w("w_" + it["when"]) if it.get("when") else ""
         rows.append("<li><div><b>%s</b><small>%s%s</small></div>%s</li>" % (
-            w.esc(first), kind, ". " + w.esc(second) if second else "", holds))
-    more = "<p class=\"note\">%s</p>" % w("more", n=len(items) - MAX_ROWS) if len(items) > MAX_ROWS else ""
-    return '<div><h2>%s</h2><ol class="list">%s</ol>%s%s<p class="note">%s</p></div>' % (
-        w("waits", n=len(items)), "".join(rows), more, later, w("answer", cmd="/teamwright:blockers"))
+            lead, second, "<br>" + when if when else "", '<span class="warn">%s</span>' % w("holds", n=it["holds"]) if it["holds"] else ""))
+    more = '<p class="note">%s</p>' % w("more", n=len(items) - MAX_ROWS) if len(items) > MAX_ROWS else ""
+    later = '<p class="note">%s</p>' % w("postponed", list=some(d["postponed"], 8, w)) if d["postponed"] else ""
+    own = '<div data-light="decisions-%s"><h2>%s</h2>%s%s%s</div>' % (
+        x["state"], w("waits", n=len(items)) if items else w("waits0"),
+        '<ol class="list">%s</ol>' % "".join(rows) if rows else "", more, later)
+    team = []
+    for it in d["team"][:MAX_ROWS]:
+        lead, second = item_text(it, w)
+        team.append("<li><div>%s<small>%s</small></div></li>" % (lead, w.esc(it["need"]) if it["kind"] == "not-ready" else second))
+    return '<section><div class="half" style="margin-top:0">%s<div><h2>%s</h2><ul class="list">%s</ul></div></div></section>' % (
+        own, w("team", n=len(d["team"])) if team else w("team0"), "".join(team))
 
 
 def burn_svg(d, w, width, height, cls):
     pts, f = d["weeks"], d["forecast"]
     first, last = pts[0][0], pts[-1][0]
     end = f.get("p85") or last
+    # the forecast takes at most two fifths of the width, or the work done would shrink to a corner
+    end = min(end, last + dt.timedelta(days=max((last - first).days * 2 // 3, 7)))
     span = max((end - first).days, 1)
     top = max([p[2] for p in pts] + [1])
     grow = 0
@@ -338,12 +488,15 @@ def burn_svg(d, w, width, height, cls):
     dots = '<path d="M%.1f %.1fL%.1f %.1f" stroke="%s" stroke-width="2" stroke-dasharray="3 5"/>'
     if f.get("p85"):
         a, b = f["p50"], f["p85"]
-        o.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="var(--done)" opacity=".3"/>' % (
-            x(a), y(high(a)), max(x(b) - x(a), 3), y(0) - y(high(a))))
-        o.append(dots % (x(last), y(pts[-1][2]), x(b), y(high(b)), "#fff"))
-        o.append(dots % (x(last), y(pts[-1][1]), x(a), y(high(a)), "var(--done)"))
+        if a < end:
+            o.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="var(--done)" opacity=".3"/>' % (
+                x(a), y(high(a)), max(x(min(b, end)) - x(a), 3), y(0) - y(high(a))))
+        o.append(dots % (x(last), y(pts[-1][2]), x(end), y(high(end)), "#fff"))
+        cut = min(a, end)
+        reach = pts[-1][1] + (high(a) - pts[-1][1]) * (cut - last).days / max((a - last).days, 1)
+        o.append(dots % (x(last), y(pts[-1][1]), x(cut), y(reach), "var(--done)"))
         o.append('<text class="big" x="%d" y="%d" text-anchor="end">%s</text>' % (
-            width - R, T - 34, ", ".join("%d %%: %s" % (p, w.day(when)) for p, when in ((50, a), (85, b)))))
+            width - R, T - 34, ", ".join("%d %%: %s" % (p, w.day(when, when.year != d["today"].year)) for p, when in ((50, a), (85, b)))))
         o.append('<path d="M%.1f %dV%.1f" stroke="var(--soft)"/><text x="%.1f" y="%d" text-anchor="end">%s</text>' % (
             x(last), T - 22, y(0), x(last) - 6, T - 12, w("today")))
     o.append('<text class="big" x="%d" y="14">%s: %d → %d</text>' % (L, w("scope"), pts[0][2], pts[-1][2]))
@@ -351,7 +504,7 @@ def burn_svg(d, w, width, height, cls):
         o.append('<text class="big" x="%.1f" y="%.1f" text-anchor="end" style="fill:#0a2540;paint-order:stroke;stroke:var(--done);stroke-width:4px">%s: %d</text>'
                  % (x(last) - 6, y(0) - 8, w("closed"), pts[-1][1]))
     o.append('<text x="%d" y="%d">%s</text><text x="%d" y="%d" text-anchor="end">%s</text>' % (
-        L, height - 8, w.day(first), width - R, height - 8, w.day(end)))
+        L, height - 8, w.day(first, first.year != end.year), width - R, height - 8, w.day(end, first.year != end.year)))
     for i, p in enumerate(pts):
         left = x(pts[i - 1][0]) if i else x(first)
         o.append('<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="transparent"><title>%s: %d / %d</title></rect>' % (
@@ -370,7 +523,7 @@ def burn(d, w):
     if d["forecast"].get("p85"):
         note = '<p class="note">%s</p>' % w("burn_note", runs=4000, w=min(12, len(pts) - 1))
     rows = [(w.day(p[0], True), p[1] - (pts[i - 1][1] if i else 0), p[1], p[2]) for i, p in enumerate(pts)]
-    return '<section class="deep"><h2>%s</h2>%s%s%s%s<details><summary>%s</summary>%s</details></section>' % (
+    return '<h3>%s</h3>%s%s%s%s<details><summary>%s</summary>%s</details>' % (
         head, '<p class="note">%s</p>' % w("burn_steady", day=w.day(steady)) if steady and diff > 0 else "",
         burn_svg(d, w, 1180, 360, "wide"), burn_svg(d, w, 460, 320, "narrow"), note, w("as_table"),
         table([w("week_to"), "+", w("closed"), w("scope")], rows, (1, 2, 3)))
@@ -379,7 +532,7 @@ def burn(d, w):
 def age(d, w):
     rows, u = d["age"], d["usual"]
     if not rows:
-        return "<section><h2>%s</h2></section>" % w("age_empty")
+        return w("age_empty"), ""
     stuck = [a for a in rows if a["stuck"]]
     head = w("age_none") if u is None else w("age_own", n=len(stuck), o=sum(a["owner"] for a in stuck)) if stuck else w("age_ok")
     top = max([a["days"] + (a["waits"] or 0) for a in rows] + [u or 0, 1]) * 1.1
@@ -393,7 +546,7 @@ def age(d, w):
             "<small>%s</small>" % w("waits_check", n=a["waits"]) if a["waits"] else ""))
     if len(rows) > MAX_ROWS:
         out.append('<p class="note">%s</p>' % w("more", n=len(rows) - MAX_ROWS))
-    return '<section><h2>%s</h2>%s%s</section>' % (head, key(
+    return head, "%s%s" % (key(
         [("mid", w("own")), ("done", w("agents"))], w("age_line", u=w.num(u)) if u is not None else w("age_noline")), "".join(out))
 
 
@@ -405,7 +558,7 @@ def key(colours, text=""):
 def stages(d, w):
     rows = d["stages"]
     if not rows:
-        return '<section class="deep"><h2>%s</h2><p class="note">%s</p></section>' % (w("stages"), w("no_stages"))
+        return ""
     top, out = max([s["total"] for s in rows] + [1]), []
     for s in rows:
         done = [("%s %s" % (r["fr"], r["title"])).strip() for r in s["works"]]
@@ -415,15 +568,18 @@ def stages(d, w):
             "".join('<i style="width:%.1f%%;background:var(--%s)"></i>' % (100 * s[k] / top, k) for k in ("done", "work", "todo") if s[k]),
             w("of", a=s["done"], b=s["total"]) if s["total"] else w("unlinked"),
             '<div class="warn">%s</div>' % w("no_tasks", frs=some(s["no_tasks"], 6, w)) if s["no_tasks"] else ""))
-    return '<section class="deep"><h2>%s</h2>%s%s<p class="note" style="margin-top:16px">%s</p></section>' % (
-        w("stages"), key([("done", w("closed")), ("work", w("in_work")), ("todo", w("todo"))]), "".join(out),
+    return '%s%s<p class="note" style="margin-top:16px">%s</p>' % (
+        key([("done", w("closed")), ("work", w("in_work")), ("todo", w("todo"))]), "".join(out),
         w("works_note") + (" " + w("lost_specs", list=some(d["lost_specs"], 8, w)) if d["lost_specs"] else ""))
 
 
-def fold(title, summary, body):
+def fold(title, summary, body, light=None):
+    """`light`: (signal, state) shown beside the title."""
+    mark = ' data-light="%s-%s"' % light if light else ""
     if not body:
-        return '<p class="note">%s</p>' % ", ".join(x for x in (title, summary) if x)
-    return "<details><summary>%s<span>%s</span></summary>%s</details>" % (title, summary, body)
+        return '<p class="note"%s>%s</p>' % (mark, ", ".join(x for x in (title, summary) if x))
+    return "<details%s><summary>%s%s<span>%s</span></summary>%s</details>" % (
+        mark, title, shape(light[1]) if light else "", summary, body)
 
 
 def sprint(d, w):
@@ -496,15 +652,29 @@ def details(d, w):
         missing.append(w("s_github"))
     src = '<p class="note">%s %s</p>%s' % (w("src", n=d["deferred"]), w("src_missing", list=", ".join(missing)) if missing else "",
                                            "".join('<p class="warn">%s</p>' % w.esc(e) for e in d["errors"]))
-    return "<section><h2>%s</h2>%s%s%s%s%s</section>" % (
-        w("details"), sprint(d, w), fold(w("quality"), said, note + table(heads, rows, (1, 2))),
+    x, text = d["lights"], signals(d, w)
+    a_head, a_body = age(d, w)
+    h, lead = headline(d, w)
+    where = d["where"]
+    n_open = sum(len(v) for v in where.values())
+    # before the first week there is nothing to compare with
+    was = d["open_week_ago"]
+    backlog = '%s<p class="note">%s</p>%s%s' % (
+        "<h3>%s</h3><p>%s</p>" % (h, lead) if d["release"] else "",
+        w("b_split", was=was, **{k: len(v) for k, v in where.items()}) if d["stages"] else "", changed(d, w), burn(d, w))
+    state = lambda k: "%s. %s" % (w(x[k]["state"]), text[k])  # noqa: E731
+    return '<section class="deep"><h2>%s</h2>%s%s%s%s%s%s%s%s%s</section>' % (
+        w("details"), fold(w("flow"), state("flow"), "<h3>%s</h3>%s" % (a_head, a_body) if a_body else "", ("flow", x["flow"]["state"])),
+        fold(w("backlog"), w("b_open", n=n_open), backlog), fold(w("plan"), "" if d["stages"] else w("no_stages"), stages(d, w)),
+        fold(w("improve"), str(len(d["improve"])), pairs([(w.esc("%s %s" % (t["task"], t["title"])), "", False) for t in d["improve"]])) if d["improve"] else "",
+        sprint(d, w), fold(w("quality"), state("quality") + "; " + said, note + table(heads, rows, (1, 2)), ("quality", x["quality"]["state"])),
         fold(w("roles"), r_said, '<p class="note">%s</p>%s<p class="note">%s</p>' % (w("roles_note"), table(heads, r_rows, (1, 2)), w("roles_none"))),
         fold(w("money_h"), m_said, money), fold(w("sources"), "", src))
 
 
 def page(d, lang, mark, esc):
     w = Words(lang, esc)
-    top = [w("data", project=d["project"], day=w.day(d["today"], True), head=(d["git"]["head"] or "—").split(" ")[0])]
+    top = [w("data", project=d["project"], time=d["time"], day=w.day(d["today"], True), head=(d["git"]["head"] or "—").split(" ")[0])]
     if d["git"]["uncommitted"]:
         top.append(w("dirty", n=d["git"]["uncommitted"]))
     if d["github"].get("applicable") and not d["github"].get("checked"):
@@ -512,6 +682,6 @@ def page(d, lang, mark, esc):
     if d["paused"]:
         top.append(w("paused"))
     return ('<!doctype html>\n<html lang="%s"><head><meta charset="utf-8">\n%s\n<meta name="viewport" content="width=device-width,initial-scale=1">\n'
-            '<title>%s</title>\n<style>%s</style></head><body>\n<header><p class="note top">%s</p>%s%s<div class="two">%s%s</div></header>\n%s\n%s\n%s\n%s\n</body></html>\n' % (
-                lang if lang in STRINGS else "en", mark, w("title"), CSS, " ".join(top), headline(d, w), lamps(d, w),
-                changed(d, w), decisions(d, w), burn(d, w), age(d, w), stages(d, w), details(d, w)))
+            '<title>%s</title>\n<style>%s</style></head><body>\n<header><p class="note top">%s</p>%s</header>\n%s\n%s\n%s\n</body></html>\n' % (
+                lang if lang in STRINGS else "en", mark, w("title"), CSS, " ".join(top), first(d, w),
+                stage_left(d, w), decisions(d, w), details(d, w)))

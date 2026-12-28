@@ -100,6 +100,6 @@ git fetch -q; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tw-progress.py" --html
 
 (add the file when the owner named one). The script counts and renders; do not edit the file, and do not write a page of your own instead. Answer with the path it printed and three lines from the page: the headline, the signals that are not green, and how many decisions wait.
 
-- No target date and the owner wants the Schedule signal → propose `dashboard.target_date` in `.teamwright/progress.json`; write it on "yes".
+- The nearest stage has no date, or the page says that the plan does not call a finished stage delivered → propose the edit of its Target date or Status in `docs/plan.md`; write it on "yes". `dashboard.target_date` in `.teamwright/progress.json` is for the whole backlog.
 - "Not written: the file exists" → name another file; never delete the owner's.
 - The page holds open questions and costs. Publish it (an artifact, a site, a message) only when the owner asks for that, exactly as the file is, and private where there is a choice.
