@@ -620,6 +620,9 @@ def sprint_left(tw, task, project, tasks, extra, cands, oqs, github):
                 n = max([r for r, _ in task.verify_rounds(project, tid)] or [0])
                 add("verify", "verification failed" + (": docs/tasks/%s.verify/%d.md" % (tid, n) if n
                                                        else ", no verify record"))
+            # finished code waits for its own verification, not for the tasks it was built on
+            if t["status"] in ("CODE_COMPLETE", "DEPLOYED", "VERIFIED"):
+                row["waits_for"] = []
             if row["waits_for"]:
                 add("depends", "waits for " + ", ".join(
                     "%s (%s)" % (d, by_id[d]["status"] if d in by_id else "no record") for d in row["waits_for"]))

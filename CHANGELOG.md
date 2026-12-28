@@ -2,6 +2,32 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.52.0] - 2026-12-28
+
+### Changed
+- **The page of `/teamwright:progress --html` opens with the nearest release** (#127): the first undelivered stage of `docs/plan.md`, its date and the chance to make it, the task that holds it, what is needed from the owner now, what users got this week. Then what is left of the stage, the longest chain, the requirements and their state. The whole backlog with its forecast, the flow, quality, roles and cost are folded under Details; the row of four signals is gone, each signal stands beside its section.
+- The forecast of a stage does not move when tasks are added elsewhere. A task added to a delivered stage is listed as an addition, and the stage stays delivered.
+- The owner's decisions are apart from the team's work (records that are not ready, uncommitted files), and each says whether the nearest stage needs it.
+- Open tasks are split by stage and add up to the total; a cost trend needs the cost of 80 % of the tasks; the chart names the years when it crosses one and keeps most of its width for the work done; the page shows the time of the snapshot.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- In `docs/plan.md` give the nearest stage a Target date as a day (`2027-03-01`) and set Status to `delivered` for the stages that are out.
+
+## [0.51.2] - 2026-12-28
+
+### Fixed
+More wrong conclusions on the page of `/teamwright:progress --html` (part of #124, #125).
+- **Waiting is no longer counted as work.** The age of a task stops at `CODE_COMPLETE`; the days after it are shown apart, as waiting for the check. They turn Flow yellow at most.
+- **An accepted check without the context tool leaves the owner's list**: a row in `docs/decisions.md` that names the record (`T-5.reviews/2`) settles it until a newer record has the same gap.
+- The queue on the page leaves out finished tasks and counts written ones apart, as waiting for a check; its words follow the page's language.
+- Finished code no longer "waits for" the tasks it depended on, in the sprint list of `/teamwright:progress` too.
+- The page says how "accepted first time" is counted, and how many open findings are Medium or higher without a decision.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- Checks without the context tool that you had already accepted: add one row to `docs/decisions.md` that names those records.
+
 ## [0.51.1] - 2026-12-28
 
 ### Fixed

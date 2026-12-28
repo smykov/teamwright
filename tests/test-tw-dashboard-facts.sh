@@ -65,6 +65,23 @@ python3 "$KIT/scripts/tw-next.py" --project . --json | python3 -c 'import json,s
 sed -i.bak 's/^status: DONE/status: IN_PROGRESS/' docs/tasks/T-1.md; rm -f docs/tasks/T-1.md.bak
 expect_rc "an open task still takes its state from its worktree" "T-1 CODE_COMPLETE" "$(d '"%(task)s %(status)s" % D["age"][0]')"
 
+# ---- written code waits, it is not work ----------------------------------------------------------------
+new "$TMP/wait"; git remote add origin https://github.com/acme/widget.git
+at() { export GIT_AUTHOR_DATE="$1 09:00:00 +0000" GIT_COMMITTER_DATE="$1 09:00:00 +0000"; }
+ago() { python3 -c 'import datetime as d,sys; print(d.datetime.now(d.timezone.utc).date()-d.timedelta(days=int(sys.argv[1])))' "$1"; }
+mkdir -p docs/sprints; printf '# Sprint 1\n\n## Tasks\n\n| Task |\n|---|\n| T-1 |\n' > docs/sprints/1.md
+at "$(ago 30)"; mk T-1 TODO ""; mk T-2 TODO ""; save
+at "$(ago 28)"; mk T-1 IN_PROGRESS ""; save "chore(task): T-1 TODO→IN_PROGRESS"
+at "$(ago 25)"; mk T-1 CODE_COMPLETE ""; save "chore(task): T-1 IN_PROGRESS→CODE_COMPLETE"
+at "$(ago 20)"; sed 's/^status: .*/status: DEPLOYED/;s/^depends_on: .*/depends_on: [T-2]/' docs/tasks/T-1.md > x; mv x docs/tasks/T-1.md; save "chore(task): T-1 CODE_COMPLETE→DEPLOYED"
+unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+expect_rc "the work ends with the code, the rest is waiting" "3 25" "$(d '"%(days)d %(waits)d" % D["age"][0]')"
+expect_rc "long waiting is yellow, not red" "mid 25" \
+  "$(d '(lambda f: "%s %d" % (f["state"], f["oldest"]["waits"]))(M.lights(dict(D, usual=4.0, github={}), [])["flow"])')"
+expect_rc "finished code waits for no dependency" "[] []" "$(d '(lambda t: "%s %s" % (t["waits_for"], t["problems"]))(D["sprint"]["open_tasks"][0])')"
+printf '[{"number":1,"title":"T-1: x","labels":[{"name":"teamwright"}],"url":"u","comments":[]},{"number":2,"title":"T-2: x","labels":[{"name":"teamwright"}],"url":"u","comments":[]}]' > "$GH_ISSUES"
+expect_rc "the queue counts it apart from what can start" "1 1" "$(d '"%(queued)d %(written)d" % D["queue"]')"
+
 # ---- plan and specs ----------------------------------------------------------------------------------------
 new "$TMP/plan"
 mkdir -p specs/002-returns
@@ -94,6 +111,10 @@ printf -- '---\ntask: T-009\nround: 1\nverdict: REQUEST_CHANGES\ncontext_tool: b
 for n in 10 11 12; do mk "T-0$n" TODO "" 'depends_on: [T-009]\n'; sed -i.bak '/^depends_on: \[\]$/d' "docs/tasks/T-0$n.md"; done; rm -f docs/tasks/*.bak; save
 expect_rc "a check without the context tool holds nothing: not red" "4 mid" \
   "$(d '"%d %s" % (len([i for i in D["decisions"] if i["kind"] == "degraded"][0]["unblocks"]), L["decisions"]["state"])')"
+printf '| # | Date | Task | Question | Was | Decided |\n|---|---|---|---|---|---|\n| 5 | x | T-009 | T-009.reviews/1 ran without the context tool | - | **accepted** |\n' > docs/decisions.md
+expect_rc "an accepted record leaves the list" "[]" "$(d '[i["id"] for i in D["decisions"] if i["kind"] == "degraded"]')"
+cp docs/tasks/T-009.reviews/1.md docs/tasks/T-009.reviews/12.md
+expect_rc "and a newer one with the same gap asks again" "['T-009']" "$(d '[i["id"] for i in D["decisions"] if i["kind"] == "degraded"]')"
 expect_rc "a diverging forecast is red only against a target date" "none no_target bad diverges" \
   "$(d '(lambda f: "%(state)s %(why)s " % f(None) + "%(state)s %(why)s" % f(D["today"]))(lambda t: M.lights(dict(D, target=t, forecast={"why": "diverges"}), [])["schedule"])')"
 finish
