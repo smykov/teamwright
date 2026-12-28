@@ -19,7 +19,8 @@ STRINGS = {
         "h_finished": "All planned tasks are done: {done} of {scope}", "h_none": "{done} of {scope} tasks are done",
         "h_empty": "No tasks yet",
         "lead_done": "{done} of {scope} tasks are done.", "lead_target": "The target {day} is met in {p} % of the runs.",
-        "lead_short": "Too little history for a forecast: {weeks} of {mw} weeks, {n} of {md} done tasks.",
+        "lead_weeks": "Too little history for a forecast: {n} of {m} complete weeks.",
+        "lead_tasks": "Too few done tasks for a forecast: {n} of {m}.",
         "lead_diverges": "No date can be given: the scope grows about as fast as the work is closed.",
         "lead_unplanned": "Not in the forecast: requirements without tasks ({frs}). They move the date further.",
         "lead_spec": "The spec tool lists {n} more items without a task; they are not counted here.",
@@ -29,18 +30,21 @@ STRINGS = {
         "l_share": "The target is met in {p} % of the runs, good from 85 %", "l_no_target": "No target date is set",
         "l_short": "Too few done tasks to judge", "l_finished": "Everything planned is done",
         "l_diverges": "The scope grows as fast as the work is closed", "l_idle": "Nothing is in work",
+        "l_history": "Too little history for a forecast", "l_halted": "Stopped chains in the autonomous queue: {n}",
+        "l_running": "The autonomous queue is working on tasks: {n}", "l_queued": "Queued, but nothing is running: {n}",
+        "l_blind": "GitHub was not checked: the autonomous queue may be working or stopped",
         "l_oldest": "{task} in work for {n} days, usual limit {u}",
         "l_pass": "Accepted first time: {p} %, good from {ok} %", "l_grew": "Open review findings: {a}, were {b}",
-        "l_dec0": "Nothing waits for you", "l_dec": "One decision holds up to {n} tasks, limit {m}",
+        "l_dec0": "Nothing waits for you", "l_dec": "One decision holds up to {n} tasks, limit {m}", "l_dec_free": "Waiting for you: {n}, no other task is held",
         "changed": "What changed since {day}", "c_closed": "Tasks closed: {n}", "c_added": "Tasks added: {n}",
         "c_stuck": "Newly stuck: {n}", "c_later": "The date moved {n} days later", "c_sooner": "The date moved {n} days sooner",
         "c_same": "The date did not move", "c_was": "It was {day}", "c_nothing": "No task was closed or added", "more": "and {n} more",
         "waits": "Waiting for you: {n}", "waits0": "Nothing waits for your decision", "answer": "Answer with {cmd}",
-        "holds": "holds tasks: {n}",
+        "holds": "holds tasks: {n}", "postponed": "Postponed by your decision: {list}",
         "k_question": "Question", "k_escalated": "The reviewer stopped, your choice is needed", "k_acceptance": "Accept or send back",
         "k_blocked": "Blocked", "k_held": "Held", "k_tree": "Working tree", "k_stopped": "The autonomous chain stopped",
         "k_failed": "A stage of the chain failed", "k_stalled": "The chain died, set the label again",
-        "k_merge": "A pull request waits", "k_follow-up": "Review findings without a decision",
+        "k_open-pr": "The chain finished: open the pull request and merge it", "k_merge": "A pull request waits", "k_follow-up": "Review findings without a decision",
         "k_degraded": "Checked without the context tool", "k_handoff": "A stage stopped with a question",
         "k_not-ready": "In the queue, but not ready", "k_refused": "A stage refuses the task",
         "burn_grow": "The scope is growing: {a} new tasks in {w} weeks", "burn_flat": "The scope is steady",
@@ -55,7 +59,9 @@ STRINGS = {
         "days": "{n} days", "stuck": "stuck",
         "stages": "Plan stages and what already works", "in_work": "In work or blocked", "todo": "Not started", "of": "{a} of {b}",
         "works": "Works: {list}", "works0": "No requirement is complete yet", "no_tasks": "{frs}: no tasks",
-        "works_note": "A requirement works when all its tasks are done.", "no_stages": "No stages in docs/plan.md",
+        "unlinked": "not linked to tasks", "by_ids": "Counted by the tasks the plan names", "by_spec": "Linked only through a spec, not judged: {frs}",
+        "works_note": "A requirement works when a task that names it is done and no task that names it, or whose spec does, is open. A task can count in several stages.",
+        "lost_specs": "The design_ref of these open tasks names a file that is not there, so what they change is not known: {list}.", "no_stages": "No stages in docs/plan.md",
         "details": "Details", "sprint": "Sprint {n}", "sprint_sum": "tasks left: {n}", "no_sprint": "No active sprint",
         "queue_sum": "autonomous queue: {list}", "t_task": "Task", "t_state": "Status", "t_queue": "Queue", "t_block": "In the way", "nothing": "nothing",
         "p_blocked": "blocked", "p_verify": "verification failed", "p_depends": "waits for {x}", "p_overlap": "same files as {x}",
@@ -83,7 +89,8 @@ STRINGS = {
         "h_finished": "Все запланированные задачи готовы: {done} из {scope}", "h_none": "Готово задач: {done} из {scope}",
         "h_empty": "Задач пока нет",
         "lead_done": "Готово задач: {done} из {scope}.", "lead_target": "К цели {day} успеваем в {p} % случаев.",
-        "lead_short": "Для прогноза мало истории: недель {weeks} из {mw}, готовых задач {n} из {md}.",
+        "lead_weeks": "Для прогноза мало истории: полных недель {n} из {m}.",
+        "lead_tasks": "Для прогноза мало готовых задач: {n} из {m}.",
         "lead_diverges": "Назвать дату нельзя: объём растёт почти так же быстро, как закрываются задачи.",
         "lead_unplanned": "В прогноз не вошли требования без задач ({frs}): с ними срок сдвинется дальше.",
         "lead_spec": "В списках спецификаций есть ещё пункты без задач ({n}), здесь они не учтены.",
@@ -93,18 +100,21 @@ STRINGS = {
         "l_share": "К цели успеваем в {p} % случаев, хорошо от 85 %", "l_no_target": "Целевая дата не задана",
         "l_short": "Мало готовых задач, чтобы судить", "l_finished": "Всё запланированное готово",
         "l_diverges": "Объём растёт так же быстро, как закрываются задачи", "l_idle": "В работе ничего нет",
+        "l_history": "Мало истории для прогноза", "l_halted": "В автономной очереди остановилось цепочек: {n}",
+        "l_running": "Автономная очередь работает, задач: {n}", "l_queued": "В очереди задач: {n}, но ничего не запущено",
+        "l_blind": "GitHub не проверен: очередь может работать или стоять",
         "l_oldest": "{task} в работе {n} дн., обычный предел {u}",
         "l_pass": "Принято с первого раза: {p} %, хорошо от {ok} %", "l_grew": "Открытых замечаний ревью: {a}, было {b}",
-        "l_dec0": "Вас ничего не ждёт", "l_dec": "Одно решение держит задач: {n}, предел {m}",
+        "l_dec0": "Вас ничего не ждёт", "l_dec": "Одно решение держит задач: {n}, предел {m}", "l_dec_free": "Ждут вас: {n}, другие задачи не стоят",
         "changed": "Что изменилось с {day}", "c_closed": "Закрыто задач: {n}", "c_added": "Добавлено задач: {n}",
         "c_stuck": "Застряло задач: {n}", "c_later": "Срок сдвинулся на {n} дн. позже", "c_sooner": "Срок сдвинулся на {n} дн. раньше",
         "c_same": "Срок не изменился", "c_was": "Было не позже {day}", "c_nothing": "Задачи не закрывались и не добавлялись", "more": "и ещё {n}",
         "waits": "Ждут вашего решения: {n}", "waits0": "Вашего решения ничего не ждёт", "answer": "Ответить: {cmd}",
-        "holds": "держит задач: {n}",
+        "holds": "держит задач: {n}", "postponed": "Отложено по вашему решению: {list}",
         "k_question": "Вопрос", "k_escalated": "Ревьюер остановился, нужен ваш выбор", "k_acceptance": "Принять или вернуть",
         "k_blocked": "Заблокирована", "k_held": "Отложена", "k_tree": "Рабочее дерево", "k_stopped": "Автономная цепочка остановилась",
         "k_failed": "Этап цепочки завершился ошибкой", "k_stalled": "Цепочка оборвалась, поставьте метку заново",
-        "k_merge": "Ждёт pull request", "k_follow-up": "Замечания ревью без решения",
+        "k_open-pr": "Цепочка закончила: откройте pull request и влейте его", "k_merge": "Ждёт pull request", "k_follow-up": "Замечания ревью без решения",
         "k_degraded": "Проверено без context tool", "k_handoff": "Этап остановился с вопросом",
         "k_not-ready": "В очереди, но не готова", "k_refused": "Этап отказывается от задачи",
         "burn_grow": "Объём растёт: новых задач {a}, недель {w}", "burn_flat": "Объём не меняется",
@@ -119,7 +129,9 @@ STRINGS = {
         "days": "{n} дн.", "stuck": "застряла",
         "stages": "Этапы плана и что уже работает", "in_work": "В работе или заблокировано", "todo": "Не начато", "of": "{a} из {b}",
         "works": "Работает: {list}", "works0": "Готовых требований пока нет", "no_tasks": "{frs}: нет задач",
-        "works_note": "Требование работает, когда закрыты все его задачи.", "no_stages": "В docs/plan.md нет этапов",
+        "unlinked": "не связан с задачами", "by_ids": "Посчитано по задачам, названным в плане", "by_spec": "Связаны только через спецификацию, вывода нет: {frs}",
+        "works_note": "Требование работает, когда закрыта задача, где оно названо, и нет открытых задач, где названо оно само или где на него ссылается их спецификация. Одна задача может входить в несколько этапов.",
+        "lost_specs": "У этих открытых задач design_ref указывает на файл, которого нет, поэтому неизвестно, что они меняют: {list}.", "no_stages": "В docs/plan.md нет этапов",
         "details": "Подробности", "sprint": "Спринт {n}", "sprint_sum": "осталось задач: {n}", "no_sprint": "Активного спринта нет",
         "queue_sum": "автономная очередь: {list}", "t_task": "Задача", "t_state": "Статус", "t_queue": "Очередь", "t_block": "Что мешает", "nothing": "ничего",
         "p_blocked": "заблокирована", "p_verify": "проверка не пройдена", "p_depends": "ждёт {x}", "p_overlap": "те же файлы, что у {x}",
@@ -223,7 +235,7 @@ def headline(d, w):
         if f["target_share"] is not None:
             lead.append(w("lead_target", day=year(d["target"]), p=round(100 * f["target_share"])))
     elif f["why"] == "short" and d["scope"]:
-        lead.append(w("lead_short", weeks=f["weeks"], mw=8, n=f["done"], md=10))
+        lead += [w(k, n=n, m=m) for k, n, m in (("lead_weeks", f["weeks"], 8), ("lead_tasks", f["done"], 10)) if n < m]
     elif f["why"] == "diverges":
         lead.append(w("lead_diverges"))
     if d["unplanned"]:
@@ -243,14 +255,15 @@ def lamps(d, w):
     text = {"schedule": w("l_share", p=round(100 * f["share"])) if "share" in f else w("l_" + f["why"])}
     f = x["flow"]
     text["flow"] = w("l_oldest", task=f["oldest"]["task"], n=f["oldest"]["days"], u=w.num(d["usual"])) \
-        if "oldest" in f else w("l_" + f["why"])
+        if "oldest" in f else w("l_" + f["why"], n=f.get("n", 0))
     f = x["quality"]
     said = [w("l_pass", p=round(f["pct"]), ok=d["settings"]["first_pass_ok"]) if "pct" in f else w("l_short")]
     if f["grew"]:
         said.append(w("l_grew", a=d["follow_ups"]["after"], b=d["follow_ups"]["before"]))
     text["quality"] = ". ".join(said)
     f = x["decisions"]
-    text["decisions"] = w("l_dec", n=f["holds"], m=d["settings"]["holds_bad"]) if f["n"] else w("l_dec0")
+    text["decisions"] = w("l_dec", n=f["holds"], m=d["settings"]["holds_bad"]) if f["holds"] else \
+        w("l_dec_free", n=f["n"]) if f["n"] else w("l_dec0")
     for k in ("schedule", "flow", "quality", "decisions"):
         out.append('<li data-light="%s-%s"><svg viewBox="0 0 34 34" aria-hidden="true">%s</svg><div><b>%s: %s</b><small>%s</small></div></li>'
                    % (k, x[k]["state"], SHAPES[x[k]["state"]], w(k), w(x[k]["state"]), text[k]))
@@ -276,21 +289,22 @@ def changed(d, w):
 
 def decisions(d, w):
     items = d["decisions"]
+    later = '<p class="note">%s</p>' % w("postponed", list=some(d["postponed"], 8, w)) if d["postponed"] else ""
     if not items:
-        return "<div><h2>%s</h2></div>" % w("waits0")
+        return "<div><h2>%s</h2>%s</div>" % (w("waits0"), later)
     # the owner's own words lead; a text the kit composed follows its translated kind
     plain = ("question", "blocked", "held")
     rows = []
-    for it in sorted(items, key=lambda i: -len(i["unblocks"]))[:MAX_ROWS]:
+    for it in sorted(items, key=lambda i: -i["holds"])[:MAX_ROWS]:
         kind = w("k_" + it["kind"])
         first = it["need"] if it["kind"] in plain else (it.get("title") or it["need"])
         second = " ".join(x for x in (it["id"], it.get("title") if it["kind"] in plain else None) if x)
-        holds = '<span class="warn">%s</span>' % w("holds", n=len(it["unblocks"])) if it["unblocks"] else ""
+        holds = '<span class="warn">%s</span>' % w("holds", n=it["holds"]) if it["holds"] else ""
         rows.append("<li><div><b>%s</b><small>%s%s</small></div>%s</li>" % (
             w.esc(first), kind, ". " + w.esc(second) if second else "", holds))
     more = "<p class=\"note\">%s</p>" % w("more", n=len(items) - MAX_ROWS) if len(items) > MAX_ROWS else ""
-    return '<div><h2>%s</h2><ol class="list">%s</ol>%s<p class="note">%s</p></div>' % (
-        w("waits", n=len(items)), "".join(rows), more, w("answer", cmd="/teamwright:blockers"))
+    return '<div><h2>%s</h2><ol class="list">%s</ol>%s%s<p class="note">%s</p></div>' % (
+        w("waits", n=len(items)), "".join(rows), more, later, w("answer", cmd="/teamwright:blockers"))
 
 
 def burn_svg(d, w, width, height, cls):
@@ -345,8 +359,7 @@ def burn(d, w):
     pts = d["weeks"]
     if not d["scope"] or len(pts) < 3:   # two points are no trend
         return ""
-    back = pts[max(0, len(pts) - 13):]
-    diff, span = back[-1][2] - back[0][2], len(back) - 1
+    diff, span = pts[-1][2] - pts[0][2], len(pts) - 1   # the window the chart shows
     head = w("burn_grow", a=diff, w=span) if diff > 0 else w("burn_less", a=-diff, w=span) if diff < 0 else w("burn_flat")
     steady, note = d["steady"].get("p85"), ""
     if d["forecast"].get("p85"):
@@ -390,12 +403,14 @@ def stages(d, w):
     for s in rows:
         done = [("%s %s" % (r["fr"], r["title"])).strip() for r in s["works"]]
         out.append('<div class="row"><div>%s<small>%s</small></div><div class="track">%s</div><div>%s%s</div></div>' % (
-            w.esc(s["stage"]), w("works", list=some(done, 4, w)) if done else w("works0"),
+            w.esc(s["stage"]), ". ".join([w("works", list=some(done, 4, w))] * bool(done) + [w("by_spec", frs=some(s["by_spec"], 6, w))] * bool(s["by_spec"]))
+            or (w("works0") if s["frs"] else w("by_ids") if s["total"] else ""),
             "".join('<i style="width:%.1f%%;background:var(--%s)"></i>' % (100 * s[k] / top, k) for k in ("done", "work", "todo") if s[k]),
-            w("of", a=s["done"], b=s["total"]),
+            w("of", a=s["done"], b=s["total"]) if s["total"] else w("unlinked"),
             '<div class="warn">%s</div>' % w("no_tasks", frs=some(s["no_tasks"], 6, w)) if s["no_tasks"] else ""))
     return '<section class="deep"><h2>%s</h2>%s%s<p class="note" style="margin-top:16px">%s</p></section>' % (
-        w("stages"), key([("done", w("closed")), ("work", w("in_work")), ("todo", w("todo"))]), "".join(out), w("works_note"))
+        w("stages"), key([("done", w("closed")), ("work", w("in_work")), ("todo", w("todo"))]), "".join(out),
+        w("works_note") + (" " + w("lost_specs", list=some(d["lost_specs"], 8, w)) if d["lost_specs"] else ""))
 
 
 def fold(title, summary, body):
@@ -446,8 +461,8 @@ def details(d, w):
     rows, said = compared(d["quality"], w)
     f = d["follow_ups"]
     if f["after"] is not None:
-        trend = "grow" if f["after"] > f["before"] else "fall" if f["after"] < f["before"] else "same"
-        rows.append((w("follow"), f["before"], f["after"], w(trend)))
+        trend = "same" if f["before"] is None else "grow" if f["after"] > f["before"] else "fall" if f["after"] < f["before"] else "same"
+        rows.append((w("follow"),) + (("—", f["after"], "—") if f["before"] is None else (f["before"], f["after"], w(trend))))
         if trend != "same":
             said += "; %s: %s" % (w("follow"), w(trend))
     r_rows, r_said = compared(d["roles"], w)

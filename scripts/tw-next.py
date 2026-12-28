@@ -193,8 +193,10 @@ def task_worktrees(project, task):
 
 def with_worktrees(project, task, tasks):
     """Tasks worked in another worktree take their state from that worktree's record.
-    Returns (own, {id: {path, branch, status}}); `tasks` is updated in place."""
+    Returns (own, {id: {path, branch, status}}); `tasks` is updated in place. A task that is
+    DONE here is finished: a worktree left on its merged branch says nothing newer."""
     own, wts = task_worktrees(project, task)
+    wts = {tid: wt for tid, wt in wts.items() if (tasks.get(tid) or {}).get("status") != "DONE"}
     for tid, wt in wts.items():
         one = load_tasks(wt["path"], task, only=tid) or {}
         if tid in one:
@@ -745,6 +747,8 @@ def day0_items(project):
 
 
 # the lists that may close section 4 of docs/requirements.md
+# the kit's unfilled row: | FR-01 | <When ..., the system shall ...> | ...
+_FR_BLANK = re.compile(r"^\s*\|\s*FR-\d+\s*\|\s*<[^|]*>\s*\|")
 _FR_LIST = re.compile(r"(?i)^\W*(after release|retired)\W*$")
 
 
@@ -767,7 +771,7 @@ def requirements(project):
             where = "retired" if m.group(1).lower() == "retired" else "after"
             continue
         m = re.match(r"^[\s|*#`\-\[\]x]*(FR-\d+)\b", line) if inside else None
-        if not m:
+        if not m or _FR_BLANK.match(line):
             continue
         r = out.setdefault(m.group(1), {"text": line.strip(), "line": n, "list": where, "note": ""})
         if where:
@@ -791,7 +795,7 @@ def first_release_fr(project):
     except OSError:
         return []
     m = re.search(r"^## *4\b.*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
-    sec = m.group(1) if m else ""
+    sec = "\n".join(x for x in (m.group(1) if m else "").splitlines() if not _FR_BLANK.match(x))
     sec = re.split(r"(?im)^\W*(?:after release\b|retired\W*$)", sec)[0]
     return sorted(set(_FR.findall(sec)) - retired_frs(project), key=lambda x: int(x.split("-")[1]))
 
