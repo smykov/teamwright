@@ -20,7 +20,7 @@ make check            # lint + tests + secret scan
 | `make demo` | `examples/demo.sh`: one task through every gate |
 | `make release-check` | before tagging: the version was bumped since the last `v*` tag and the manifests and changelog agree |
 
-Run `make test`, `make lint` and `make scan` before every commit. CI runs lint and the secret scan on Linux, the tests on Linux and macOS, and the tests again under bash 3.2 (the macOS default) in a container:
+Run `make test`, `make lint` and `make scan` before every commit. CI starts when the pull request is open (a push to a branch without one starts nothing). It runs lint and the secret scan on Linux, the tests on Linux and macOS, and the tests again under bash 3.2 (the macOS default) in a container:
 
 ```bash
 docker run --rm -v "$PWD":/src:ro bash:3.2 bash -c 'apk add -q git python3 make coreutils >/dev/null &&

@@ -2,6 +2,11 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [Unreleased]
+
+### Changed
+- CI runs once per commit: a branch is checked by its pull request; a push starts a run only on `main`, `next` and `v*` tags. The time limit of the test job is 25 minutes instead of 15: macOS takes up to 14.
+
 ## [0.52.0] - 2026-12-28
 
 ### Changed
