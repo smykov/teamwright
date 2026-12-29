@@ -5,7 +5,7 @@ All notable changes to teamwright, in the [Keep a Changelog](https://keepachange
 ## [Unreleased]
 
 ### Changed
-- CI runs once per commit: a branch is checked by its pull request; a push starts a run only on `main`, `next` and `v*` tags.
+- CI runs once per commit: a branch is checked by its pull request; a push starts a run only on `main`, `next` and `v*` tags. The time limit of the test job is 25 minutes instead of 15: macOS takes up to 14.
 
 ## [0.52.0] - 2026-12-28
 
