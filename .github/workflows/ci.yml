@@ -1,7 +1,11 @@
 name: ci
 
+# One run per commit: a branch is checked by its pull request, so a push to it does not start a
+# second set of the same jobs (macOS runners are scarce). `next` and tags have no pull request.
 on:
   push:
+    branches: [main, next]
+    tags: ["v*"]
   pull_request:
 
 permissions:
