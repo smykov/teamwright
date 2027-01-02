@@ -130,6 +130,10 @@ def dependents(tasks, closed):
     return out
 
 
+# the router's own words for a stop that waits for the owner's decision
+OWNER_STOP = re.compile(r"(?i)review escalated after \d+ round|\bthe owner decides\b")
+
+
 def _num(tid):
     m = re.search(r"(\d+)$", tid or "")
     return (int(m.group(1)) if m else 0, tid or "")
@@ -216,7 +220,7 @@ def report(project):
 
     for t in sorted(open_.values(), key=lambda t: _num(t["id"])):
         tid = t["id"]
-        if t["review"] == "ESCALATE" and t["status"] in ("NEEDS_REVIEW", "BLOCKED"):
+        if t["review"] == "ESCALATE" and t["status"] in ("NEEDS_REVIEW", "BLOCKED") and not t["escalation_answered"]:
             rec = _latest(project, tid, ".reviews")
             add("escalated", "review escalated after %d round(s): %s" % (t["review_rounds"], t["title"]),
                 [tid], [rec, "docs/tasks/%s.md" % tid], cls="decision", status=t["status"],
@@ -299,7 +303,9 @@ def report(project):
         if twin:
             twin["evidence"].append(i["url"])
             continue
-        cls = classify(i["report"] or i["note"]) if i["state"] == "stopped" else "infrastructure"
+        # the reason of the stop comes first: a report mentions devices and accounts in passing
+        cls = "infrastructure" if i["state"] != "stopped" else "decision" \
+            if OWNER_STOP.search("%s\n%s" % (i["note"], i.get("report") or "")) else classify(i["report"] or i["note"])
         add(i["state"], text, [t for t in ids if t in tasks], [i["url"]], qid=i["task"] or "#%d" % i["number"],
             cls=cls, issue=i["number"], title=i["title"])
     for pr in gh.get("pull_requests") or []:

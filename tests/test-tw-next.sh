@@ -39,6 +39,42 @@ expect() {  # expect DESC ACTION TASK
 mkdir -p "$TMP/empty" && cd "$TMP/empty" || exit 1
 expect "no docs/tasks: idle" idle None
 
+# ---- 3a. the owner's answer to an escalation opens the next round (#132) ------------------
+at() { git add -A; GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1" git commit -qm "$2"; }
+dec() {  # dec N TASK QUESTION DECIDED BY
+  [ -f docs/decisions.md ] || printf '# Decision log\n\n| # | Date | Task | Question | Was | Decided | Why | Proposed by | Decided by |\n|---|---|---|---|---|---|---|---|---|\n' > docs/decisions.md
+  printf '| %s | 2026-01-01 | %s | %s | - | **%s** | why | agent | %s |\n' "$@" >> docs/decisions.md
+}
+stuck() {  # stuck NAME -> T-1 escalated in round 3 at 03-10, after an unrelated decision of 03-01
+  fresh "$1"; mk T-1 NEEDS_REVIEW; mk T-2 TODO; dec 1 T-1 "which format" "csv" owner; at 2026-03-01T10:00:00Z start
+  round T-1 reviews 1 verdict=REQUEST_CHANGES; round T-1 reviews 2 verdict=REQUEST_CHANGES; at 2026-03-05T10:00:00Z rounds
+  round T-1 reviews 3 verdict=ESCALATE; at 2026-03-10T10:00:00Z escalated
+}
+stuck esc
+expect "ESCALATE, only an older decision: the owner decides" decide T-1
+dec 2 T-2 "T-2.reviews/1 escalated" "ship as is" owner; at 2026-03-11T10:00:00Z other
+expect "a later decision about another task does not count" decide T-1
+dec 3 T-1 "T-1.reviews/3 escalated" "ship as is" agent; at 2026-03-11T11:00:00Z agent
+expect "a row the owner did not decide does not count" decide T-1
+dec 4 T-1 "T-1.reviews/3 escalated" "ship as is" owner
+expect_rc "an answer not committed yet counts: no longer asked of the owner" "" \
+  "$(python3 "$KIT/scripts/tw-blockers.py" --project . --json | python3 -c 'import json,sys; print(" ".join(i["id"] for i in json.load(sys.stdin)["items"] if i["kind"]=="escalated"))')"
+at 2026-03-12T10:00:00Z answer
+expect "Ship as is after the ESCALATE: review" review T-1
+j | grep -q "review round 4" && ok "it is the next round" || bad "it is the next round" "$(j | head -5)"
+expect_rc "an unattended chain runs it" "True review T-1" \
+  "$(j | python3 -c 'import json,sys; h=json.load(sys.stdin)["headless"]; print(h["run"], h["stage"], h["task"])')"
+git clone -q --depth 1 "file://$PWD" "$TMP/esc-shallow"; cd "$TMP/esc-shallow" || exit 1
+expect "a shallow clone, where git has no order: the answer still counts" review T-1
+cd "$TMP/esc" || exit 1
+round T-1 reviews 4 verdict=ESCALATE; at 2026-03-20T10:00:00Z again
+expect "a second ESCALATE needs an answer of its own" decide T-1
+git clone -q --depth 1 "file://$PWD" "$TMP/esc-shallow2"; cd "$TMP/esc-shallow2" || exit 1
+expect "in a shallow clone too" decide T-1
+stuck cut
+dec 2 T-1 "escalated review" "cut scope: the export leaves" owner; at 2026-03-12T10:00:00Z answer
+expect "Cut scope after the ESCALATE: review" review T-1
+
 # ---- 6. TODO by priority and readiness --------------------------------------------------
 fresh todo
 mk T-1 TODO "priority: P3"

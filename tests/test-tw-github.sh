@@ -44,6 +44,9 @@ pr() { python3 "$KIT/scripts/tw-progress.py" --project . --json | python3 -c "im
 
 expect_rc "each Issue gets its state" "queued running stalled stopped failed finished waiting queued stopped" "$(q '" ".join(i["state"] for i in d["issues"])')"
 expect_rc "a stop comment that points back takes the report below the table" "**Found:** a value in app/a.dart:3" "$(q '[i for i in d["issues"] if i["task"]=="T-13"][0]["report"]')"
+mkdir -p "$TMP/owner"; sed 's/needs a production API key/the router did not confirm review: T-4 cannot run review now: review escalated after 3 round(s): the owner decides. Checked on the device and in the browser/' "$TMP/bin/gh" > "$TMP/owner/gh"; chmod +x "$TMP/owner/gh"
+expect_rc "a stop for the owner's decision is a decision, whatever else the report mentions (#132)" "credentials decision" \
+  "$(b '[i["cls"] for i in d["items"] if i["id"]=="T-4"][0]') $(TW_GH="$TMP/owner/gh" PATH="$TMP/owner:$PATH" b '[i["cls"] for i in d["items"] if i["id"]=="T-4"][0]')"
 expect_rc "only task branches count as task pull requests" "T-6" "$(q '" ".join(p["task"] for p in d["pull_requests"])')"
 expect_rc "an Issue named after a task without the label is reported" "T-7" "$(q '" ".join(u["task"] for u in d["unlabelled"])')"
 expect_rc "a pull request with no checks is marked" "True" "$(q 'd["pull_requests"][0]["no_checks"]')"
