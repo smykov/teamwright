@@ -54,6 +54,7 @@ task(20, "DONE", "FR-02"); commit(2, "chore(task): T-20 IN_PROGRESS→DONE")
 PY
 p="$TMP/proj"; mkdir -p "$p"; cd "$p" || exit 1
 python3 "$TMP/history.py" || exit 1
+cp -R "$p" "$TMP/own"
 
 expect_rc "the nearest undelivered stage is named, with its date and a risk" "Returns 21 True" \
   "$(d '"%s %d %s" % (R["stage"], (R["target"] - D["today"]).days, "share" in D["lights"]["schedule"])')"
@@ -117,4 +118,47 @@ expect_rc "a half-done status is not delivered, words are not a date" "Returns N
 d 'P' | grep -q 'mid January” is not a date' && ok "the page quotes what the plan says" || bad "the page quotes what the plan says"
 git rm -q docs/plan.md -f; rm -f docs/plan.md.bak
 expect_rc "without a plan the page is about the whole backlog" "None True" "$(d '"%s %s" % (R, "<h1>" in P)')"
+
+# ---- what the owner is told beside the date (#131) --------------------------------------------------------
+cd "$TMP/own" || exit 1
+ci() { git add -A; git commit -qm "$1"; }
+rec() {  # rec N STATUS FR DEPENDS ACCEPTANCE
+  printf -- '---\nid: T-%s\ntitle: task %s\ntype: feature\nstatus: %s\npriority: P2\ndepends_on: [%s]\ndeploys: false\nsurface: api\ndesign_ref: %s\n---\n\n## Acceptance\n\n%s\n' "$1" "$1" "$2" "$4" "$3" "$5" > "docs/tasks/T-$1.md"
+}
+rec 23 TODO FR-03 T-22 '- [ ] The refund is refused after 30 days
+- [ ] The owner reads the **pages** and starts the publication
+- [x] The owner chose the texts'
+ci "docs(tasks): acceptance"
+expect_rc "the owner's own work in a later task is announced now" "T-23: The owner reads the pages and starts the publication" \
+  "$(d '"; ".join("%(task)s: %(what)s" % c for c in R["coming"])')"
+d 'P' | grep -q 'Later, for you: 1' && ok "the first screen says it" || bad "the first screen says it"
+
+git switch -q -c task/T-30; sed -i.bak 's/^status: TODO/status: IN_PROGRESS/' docs/tasks/T-30.md; rm -f docs/tasks/T-30.md.bak; ci "chore(task): T-30 TODO→IN_PROGRESS"; git switch -q main
+expect_rc "a task its own branch has started is in work, not 'not started'" "IN_PROGRESS" "$(d 'R["chain"][0]["status"]')"
+git switch -q task/T-30; sed -i.bak 's/^status: IN_PROGRESS/status: DONE/' docs/tasks/T-30.md; rm -f docs/tasks/T-30.md.bak; ci "chore(task): T-30 IN_PROGRESS→DONE"; git switch -q main
+expect_rc "done on a branch that is not merged is written, not done" "CODE_COMPLETE False" \
+  "$(d '"%s %s" % (R["chain"][0]["status"], "T-30" not in R["scope"])')"
+
+rec 41 DONE FR-01 "" "- [x] x"; ci "chore(task): T-41 TODO→DONE"
+expect_rc "a follow-up closed on a released requirement is not news" "['FR-02']" "$(d '[n["fr"] for n in D["news"]]')"
+expect_rc "a stage that was out a week ago is not news" "[]" "$(d 'D["shipped"]')"
+d 'P' | grep -q '<div>Orders<small>Delivered</small></div>' && ok "a delivered stage says delivered" || bad "a delivered stage says delivered" "$(d 'P' | grep -o '<div>Orders.\{80\}')"
+
+expect_rc "nothing can leave a stage that is one chain" "[]" "$(d 'R["spare"]')"
+for n in 24 25 26 27; do rec $n TODO FR-03 "" "- [ ] x"; done; rec 28 TODO FR-03 T-27 "- [ ] x"
+rec 22 TODO FR-03 "T-21, T-26" "- [ ] x"; ci "docs(tasks): more of the stage"
+expect_rc "what could leave: not started, off the chain, nothing that stays waits for it" "T-24 T-25 T-27 T-28" "$(d '" ".join(t["task"] for t in R["spare"])')"
+expect_rc "the smaller stage has an earlier date" True "$(d 'R["less"]["p85"] < R["forecast"]["p85"]')"
+d 'P' | grep -q 'Move the date to .*Or take 4 tasks out of the stage: then by' && ok "late: two ways to be on time" || bad "late: two ways to be on time" "$(d 'D["lights"]["schedule"]')"
+
+printf '{"dashboard": {"max_spread_days": 1}}\n' > .teamwright/progress.json
+expect_rc "a backlog date less certain than the limit is not shown" "True False" \
+  "$(d '"%s %s" % ("Too uncertain to give a date for the whole backlog" in P, "All planned tasks are done by" in P)')"
+printf '{"dashboard": {"max_spread_days": 3650}}\n' > .teamwright/progress.json
+expect_rc "within the limit it is" "False True" \
+  "$(d '"%s %s" % ("Too uncertain to give a date for the whole backlog" in P, "All planned tasks are done by" in P)')"
+
+sed -i.bak 's/| in progress |/| delivered |/' docs/plan.md; rm -f docs/plan.md.bak; ci "docs: Returns is out"
+expect_rc "a stage that came out this week is the news, its requirements are not repeated" "['Returns'] []" "$(d '"%s %s" % (D["shipped"], D["news"])')"
+d 'P' | grep -q '<b>Returns is out</b>' && ok "the first screen says which stage is out" || bad "the first screen says which stage is out"
 finish

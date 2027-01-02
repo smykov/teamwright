@@ -124,6 +124,7 @@ def records(project, task, only=None):
             "text": "\n".join([s("title"), s("design_ref"), body]),
             "recurrence_of": [x for x in re.split(r"[\s,\[\]'\"]+", s("recurrence_of")) if x],
             "class": s("class"),
+            "verify_exception": s("verify_exception"),
             "absorbed_by": s("absorbed_by"),
             "dropped": s("dropped"),
             "feature": s("feature"),

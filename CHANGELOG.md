@@ -2,6 +2,21 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.53.0] - 2027-01-02
+
+### Changed
+The page of `/teamwright:progress --html`, read as an owner (part A of #131).
+- **"Later, for you"** on the first screen: manual checks and the owner's own steps in the tasks still to come, so that they do not turn up on the last day.
+- **Late or at risk → two ways to be on time**: the date with an 85 % chance, and the tasks that could leave the stage with the date that gives.
+- A task its own branch or the queue has started is no longer "not started".
+- "New this week" names the stages that came out, then requirements complete for the first time. A follow-up closed on a released requirement is not news.
+- A delivered stage says "Delivered" and the number of additions, not "no requirements ready".
+- No date for the whole backlog when it is too uncertain (`dashboard.max_spread_days`, 91 by default); the reason stands instead.
+- The page says when more tasks come in than are closed, and when most of the stage is one chain that parallel work does not shorten.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+
 ## [0.52.1] - 2027-01-02
 
 ### Changed
