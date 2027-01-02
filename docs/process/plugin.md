@@ -218,6 +218,11 @@ page has no script and loads nothing.
 | What holds it | the head of the longest `depends_on` chain in the stage, with every task that waits for it |
 | For the team | `not-ready` items and uncommitted files; the rest of `tw-blockers.py` is the owner's |
 | Additions to delivered stages | open tasks that reach a delivered stage and no undelivered one; the stage stays delivered |
+| Later, for you | open Acceptance lines of the stage's tasks that name the owner or manual work, and their `verify_exception`, when the task is not in the owner's list yet |
+| State of a task | the record here; a task its own branch has moved on, or that runs in the queue, is in work; done on a branch that is not merged is written, not done |
+| To be on time | shown when the chance is under 85 %: the 85 % date, and the tasks that could leave the stage (not started, off the longest chain, nothing that stays waits for them) with the date without them |
+| New this week | stages the plan calls delivered now and did not a week ago; then requirements complete for the first time. One of a delivered stage is not news again |
+| Date of the whole backlog | not shown when the 50 % and 85 % dates are more than `max_spread_days` (91) apart, or the date moved more than that in a week |
 | Done, scope per week | the transitions `tw-metrics` reads, else the `status:` history of `docs/tasks/<ID>.md`; a task is in the scope from its first commit until it is `DEFERRED` |
 | Forecast | 4000 runs with a fixed seed: each week draws one of the last 12 complete weeks since the first done task, with its closed tasks and its net scope growth. Needs 8 weeks and 10 done tasks; no date when more than 15 % of the runs do not end within two years. Requirements without tasks are named as left out |
 | Age of the work | from the first start to `CODE_COMPLETE`; the days after it are shown apart as waiting for the check |

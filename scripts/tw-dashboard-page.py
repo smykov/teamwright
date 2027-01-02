@@ -29,6 +29,12 @@ STRINGS = {
         "team": "For the team: {n}", "team0": "Nothing for the team to put right", "w_chain": "Now: the chain starts with it", "w_stage": "For this stage", "w_later": "Not for this stage",
         "backlog": "The whole backlog", "b_open": "open tasks: {n}", "b_split": "In this stage: {near}. In other stages: {other}. Additions to delivered stages: {after}. In no stage: {none}. A week ago {was} tasks were open.",
         "improve": "Additions to delivered stages", "l_all": "Whole backlog: {text}", "partial": "not enough data", "plan": "All plan stages",
+        "coming": "Later, for you: {n}", "x_coming": "{what} ({task})", "q_choice": "To be on time", "opt_date": "Move the date to {day}",
+        "opt_less": "Or take {n} tasks out of the stage: then by {day}", "opt_none": "No task can leave the stage without breaking it", "opt_same": "Taking out the {n} tasks that could leave does not bring it on time",
+        "one_chain": "{n} of its {m} remaining tasks go strictly one after another: working on more at once does not shorten that part.",
+        "stage_out": "{stage} is out", "h_unsure": "Too uncertain to give a date for the whole backlog",
+        "why_spread": "The 50 % and the 85 % dates are {n} days apart.", "why_moved": "The date moved by {n} days in a week.",
+        "growing": "More comes in than goes out: {a} tasks added in a week, {b} closed.", "is_out": "Delivered", "additions": "additions: {n}",
         "title": "Project progress", "date": "{d} {m}", "date_year": "{d} {m} {y}", "point": ".", "money": "${v}",
         "data": "{project}. Snapshot of {day}, {time} UTC, commit {head}.", "dirty": "{n} uncommitted files are included.",
         "gh_off": "GitHub was not checked.", "paused": "Work is paused.",
@@ -117,6 +123,12 @@ STRINGS = {
         "team": "Для команды: {n}", "team0": "Команде исправлять нечего", "w_chain": "Нужно сейчас: с этого начинается цепочка", "w_stage": "Нужно для этого этапа", "w_later": "Не для этого этапа",
         "backlog": "Весь бэклог", "b_open": "открыто задач: {n}", "b_split": "В этом этапе: {near}. В других этапах: {other}. Дополнения к вышедшим этапам: {after}. Ни в одном этапе: {none}. Неделю назад было открыто: {was}.",
         "improve": "Дополнения к вышедшим этапам", "l_all": "Весь бэклог: {text}", "partial": "мало данных", "plan": "Все этапы плана",
+        "coming": "Позже понадобитесь вы: {n}", "x_coming": "{what} ({task})", "q_choice": "Чтобы успеть", "opt_date": "Перенести срок на {day}",
+        "opt_less": "Или вынести из этапа задачи ({n}): тогда не позже {day}", "opt_none": "Вынести из этапа нечего: остальное зависит друг от друга или уже начато", "opt_same": "Если вынести задачи, без которых этап возможен ({n}), срок всё равно не выдержать",
+        "one_chain": "Строго друг за другом идут {n} из {m} оставшихся задач: параллельная работа эту часть не ускорит.",
+        "stage_out": "Вышел этап «{stage}»", "h_unsure": "Срок всего бэклога слишком неопределённый, чтобы его называть",
+        "why_spread": "Между датами на 50 % и 85 % {n} дн.", "why_moved": "За неделю дата сдвинулась на {n} дн.",
+        "growing": "Задач приходит больше, чем закрывается: за неделю добавлено {a}, закрыто {b}.", "is_out": "Вышел", "additions": "дополнений: {n}",
         "title": "Прогресс проекта", "point": ",",
         "data": "{project}. Снимок: {day}, {time} UTC, коммит {head}.", "dirty": "Учтены незакоммиченные файлы: {n}.",
         "gh_off": "GitHub не проверен.", "paused": "Работа на паузе.",
@@ -271,6 +283,8 @@ def headline(d, w):
     f, year = d["forecast"], lambda x: w.day(x, x.year != d["today"].year)
     if not d["scope"]:
         h = w("h_empty")
+    elif d["unsure"]:
+        h = w("h_unsure")
     elif f.get("p85"):
         h = w("h_p85", day=year(f["p85"]))
     else:
@@ -278,12 +292,18 @@ def headline(d, w):
     lead = []
     if d["released"]:
         lead.append(w("lead_released", day=d["released"]))
+    u, c = d["unsure"], d["changes"]
+    if u:
+        most = max(u, key=u.get)
+        lead.append(w("why_" + most, n=u[most]))
     if f.get("p85"):
         lead.append(w("lead_done", done=d["done"], scope=d["scope"]))
         if f["target_share"] is not None:
             lead.append(w("lead_target", day=year(d["target"]), p=round(100 * f["target_share"])))
     elif d["scope"]:
         lead += short(f, w)
+    if len(c["added"]) > len(c["closed"]):
+        lead.append(w("growing", a=len(c["added"]), b=len(c["closed"])))
     if d["unplanned"]:
         lead.append(w("lead_unplanned", frs=some(d["unplanned"], 6, w)))
     if d["spec_items"]:
@@ -357,18 +377,33 @@ def first(d, w):
     rows = []
     if r and r["open"]:
         rows.append((w("q_held"), w.esc(held[0]) if held else w("held0"), held[1] if held else ""))
+    if r and x["state"] in ("mid", "bad") and not x["all"] and r["forecast"].get("p85"):
+        rows.append((w("q_choice"), w("opt_date", day=year(r["forecast"]["p85"])), less(r, w, year)))
     need = [i for i in ordered(d) if not r or i["when"] != "later"]
+    later = r["coming"] if r else []
+    after = "%s. %s" % (w("coming", n=len(later)), some([w.table["x_coming"].format(**i) for i in later], 3, w)) if later else ""
     if need:
         lead_, second = item_text(need[0], w)
-        rows.append((w("q_need"), lead_, second + ". " + w("answer", cmd="/teamwright:blockers")))
+        rows.append((w("q_need"), lead_, "<br>".join(x_ for x_ in (second + ". " + w("answer", cmd="/teamwright:blockers"), w.esc(after)) if x_)))
     else:
-        rows.append((w("q_need"), w("need0" if r else "need_none"), ""))
-    n = d["news"]
+        rows.append((w("q_need"), w("need0" if r else "need_none"), w.esc(after)))
+    n = [{"title": w.table["stage_out"].format(stage=s), "fr": ""} for s in d["shipped"]] + d["news"]
     rows.append((w("q_news"), "<br>".join(w.esc(x["title"] or x["fr"]) for x in n[:3]) if n else w("news0"),
-                 "; ".join(w("news_day", fr=x["fr"], day=w.day(x["day"])) for x in n[:3]) if n else
+                 "; ".join(w("news_day", fr=x["fr"], day=w.day(x["day"])) for x in n[:3] if x["fr"]) if n else
                  w("news_tasks", n=len(d["changes"]["closed"]))))
     return "%s<h1>%s</h1><p>%s</p><dl>%s</dl>" % (state, h, lead, "".join(
         "<dt>%s</dt><dd><b>%s</b>%s</dd>" % (q, a, "<small>%s</small>" % more if more else "") for q, a, more in rows))
+
+
+def less(r, w, year):
+    """The other way to be on time: fewer tasks in the stage."""
+    f = r["less"]
+    if not r["spare"]:
+        return w("opt_none")
+    if not f.get("p85") or f["p85"] >= r["forecast"]["p85"]:
+        return w("opt_same", n=len(r["spare"]))
+    return "%s: %s" % (w("opt_less", n=len(r["spare"]), day=year(f["p85"])),
+                       w.esc(some(["%s %s" % (t["task"], t["title"]) for t in r["spare"]], 3, w)))
 
 
 def in_words(status, w):
@@ -402,7 +437,10 @@ def stage_left(d, w):
         cols.append("<div><h2>%s</h2>%s%s</div>" % (w("will"), pairs([(w.esc(q["title"] or q["fr"]), w(q["state"]), False) for q in r["reqs"][:10]]),
                                                   '<p class="note">%s</p>' % w("more", n=len(r["reqs"]) - 10) if len(r["reqs"]) > 10 else ""))
     return '<section class="deep"><h2>%s</h2>%s%s%s</section>' % (
-        w("left", n=len(r["open"]), m=r["total"]), bar, '<p class="note">%s</p>' % w("outside", n=r["outside"]) if r["outside"] else "",
+        w("left", n=len(r["open"]), m=r["total"]), bar, "".join(
+            '<p class="note">%s</p>' % t for t in (
+                w("outside", n=r["outside"]) if r["outside"] else "",
+                w("one_chain", n=len(r["chain"]), m=len(r["scope"])) if len(r["chain"]) > 2 and 2 * len(r["chain"]) >= len(r["scope"]) else "") if t),
         '<div class="half">%s</div>' % "".join(cols) if cols else "")
 
 
@@ -415,7 +453,7 @@ def changed(d, w):
     if not c["closed"] and not c["added"]:
         rows.insert(0, (w("c_nothing"), ""))
     now = d["forecast"].get("p85")
-    if now and c["was_p85"]:
+    if now and c["was_p85"] and not d["unsure"]:
         n = (now - c["was_p85"]).days
         rows.append((w("c_later", n=n) if n > 0 else w("c_sooner", n=-n) if n else w("c_same"),
                      w("c_was", day=w.day(c["was_p85"], c["was_p85"].year != d["today"].year)) if n else ""))
@@ -461,7 +499,7 @@ def decisions(d, w):
 
 
 def burn_svg(d, w, width, height, cls):
-    pts, f = d["weeks"], d["forecast"]
+    pts, f = d["weeks"], {} if d.get("unsure") else d["forecast"]
     first, last = pts[0][0], pts[-1][0]
     end = f.get("p85") or last
     # the forecast takes at most two fifths of the width, or the work done would shrink to a corner
@@ -520,11 +558,11 @@ def burn(d, w):
     diff, span = pts[-1][2] - pts[0][2], len(pts) - 1   # the window the chart shows
     head = w("burn_grow", a=diff, w=span) if diff > 0 else w("burn_less", a=-diff, w=span) if diff < 0 else w("burn_flat")
     steady, note = d["steady"].get("p85"), ""
-    if d["forecast"].get("p85"):
+    if d["forecast"].get("p85") and not d["unsure"]:
         note = '<p class="note">%s</p>' % w("burn_note", runs=4000, w=min(12, len(pts) - 1))
     rows = [(w.day(p[0], True), p[1] - (pts[i - 1][1] if i else 0), p[1], p[2]) for i, p in enumerate(pts)]
     return '<h3>%s</h3>%s%s%s%s<details><summary>%s</summary>%s</details>' % (
-        head, '<p class="note">%s</p>' % w("burn_steady", day=w.day(steady)) if steady and diff > 0 else "",
+        head, '<p class="note">%s</p>' % w("burn_steady", day=w.day(steady)) if steady and diff > 0 and not d["unsure"] else "",
         burn_svg(d, w, 1180, 360, "wide"), burn_svg(d, w, 460, 320, "narrow"), note, w("as_table"),
         table([w("week_to"), "+", w("closed"), w("scope")], rows, (1, 2, 3)))
 
@@ -563,10 +601,10 @@ def stages(d, w):
     for s in rows:
         done = [("%s %s" % (r["fr"], r["title"])).strip() for r in s["works"]]
         out.append('<div class="row"><div>%s<small>%s</small></div><div class="track">%s</div><div>%s%s</div></div>' % (
-            w.esc(s["stage"]), ". ".join([w("works", list=some(done, 4, w))] * bool(done) + [w("by_spec", frs=some(s["by_spec"], 6, w))] * bool(s["by_spec"]))
+            w.esc(s["stage"]), w("is_out") if s["delivered"] else ". ".join([w("works", list=some(done, 4, w))] * bool(done) + [w("by_spec", frs=some(s["by_spec"], 6, w))] * bool(s["by_spec"]))
             or (w("works0") if s["frs"] else w("by_ids") if s["total"] else ""),
             "".join('<i style="width:%.1f%%;background:var(--%s)"></i>' % (100 * s[k] / top, k) for k in ("done", "work", "todo") if s[k]),
-            w("of", a=s["done"], b=s["total"]) if s["total"] else w("unlinked"),
+            w("additions", n=len(s["open"])) if s["delivered"] else w("of", a=s["done"], b=s["total"]) if s["total"] else w("unlinked"),
             '<div class="warn">%s</div>' % w("no_tasks", frs=some(s["no_tasks"], 6, w)) if s["no_tasks"] else ""))
     return '%s%s<p class="note" style="margin-top:16px">%s</p>' % (
         key([("done", w("closed")), ("work", w("in_work")), ("todo", w("todo"))]), "".join(out),

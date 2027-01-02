@@ -289,7 +289,7 @@ A report for you rather than for the agents: tasks done by sprint, plan stage, m
 `/teamwright:progress --html` writes the same as a page you can open in a browser: `.teamwright/logs/progress.html`, or the file you name. The first screen is about the nearest stage of `docs/plan.md` that is not delivered: will it be on time, what holds it, what is needed from you now, what is new this week. Fill in the stage's **Target date** (`2027-03-01`) and set its **Status** to `delivered` when it is out: the page takes both from there. Below: what is left, the longest chain of tasks, your decisions apart from the team's work; the whole backlog, quality and cost are folded. A date is a forecast from the project's own pace, given with its probability; under 8 weeks of history or 10 done tasks there is none. Four signals (schedule, flow, quality, decisions) each show their rule and value. The page is one file that loads nothing and holds your open questions and costs, so look at it before you share it. Settings, all optional, in `.teamwright/progress.json`:
 
 ```json
-{"dashboard": {"target_date": "2027-03-01", "first_pass_ok": 75, "first_pass_bad": 50, "holds_bad": 3}}
+{"dashboard": {"target_date": "2027-03-01", "first_pass_ok": 75, "first_pass_bad": 50, "holds_bad": 3, "max_spread_days": 91}}
 ```
 
 Repositories differ in how they track work: an earlier progress command, a spec tool's task lists not yet split into records, a release called MVP. `/teamwright:progress --adapt` (also a step of adopt and init) reads what the repository has and proposes `.teamwright/progress.json` and `.teamwright/progress.md` for your approval — areas, the milestone, an extra reader for work kept elsewhere. Rules: [plugin.md](process/plugin.md#tw-progresspy-the-progress-report).

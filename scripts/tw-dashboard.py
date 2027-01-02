@@ -22,7 +22,8 @@ either, no verdict at all.
 Settings, all optional, in .teamwright/progress.json:
   {"dashboard": {"target_date": "2027-03-01",   for the whole backlog; else the deadline of process.release
                  "first_pass_ok": 75, "first_pass_bad": 50,   percent, the Quality signal
-                 "holds_bad": 3}}                a decision that holds this many tasks is red
+                 "holds_bad": 3,                 a decision that holds this many tasks is red
+                 "max_spread_days": 91}}         a backlog date less certain than this is not shown
 """
 import datetime as dt
 import html
@@ -42,10 +43,10 @@ DEFAULT_OUT = os.path.join(".teamwright", "logs", "progress.html")   # git-ignor
 MARK = '<meta name="generator" content="teamwright tw-dashboard">'
 RUNS, HORIZON, MIN_WEEKS, MIN_DONE, MIN_SAMPLE, SAMPLE_WEEKS = 4000, 104, 8, 10, 5, 12
 WINDOW = 28
-SETTINGS = {"target_date": None, "first_pass_ok": 75, "first_pass_bad": 50, "holds_bad": 3}
+# max_spread_days: between the 50 % and the 85 % date, or its move in a week; past it no date
+SETTINGS = {"target_date": None, "first_pass_ok": 75, "first_pass_bad": 50, "holds_bad": 3, "max_spread_days": 91}
 # a finding in these categories is about the tests, so the return counts against their author
 TEST_CATEGORIES = re.compile(r"\|\s*`?(toothless-test|weakened-test)`?\s*\|")
-# what waits for the owner without holding a task of its own
 # the plan's Status of a delivered stage; "not started", "done 3/5", "partly done" are not
 DELIVERED = re.compile(r"(?i)^\W*(done|delivered|shipped|released|live|completed?|closed|finished|"
                        r"\u0432\u044b\u0448\u0435\u043b|\u0432\u044b\u043f\u0443\u0449\u0435\u043d\w*|\u0433\u043e\u0442\u043e\u0432\w?|\u0437\u0430\u0432\u0435\u0440\u0448[\u0435\u0451]\u043d\w*|\u0437\u0430\u043a\u0440\u044b\u0442\w*|\u0441\u0434\u0430\u043d\w*)\b(?!.*(\d+\s*/\s*\d+|except|\u043a\u0440\u043e\u043c\u0435))")
@@ -53,6 +54,9 @@ DELIVERED = re.compile(r"(?i)^\W*(done|delivered|shipped|released|live|completed
 TEAM = ("not-ready",)
 MIN_KNOWN = .8   # a cost trend needs the cost of this share of the tasks
 WRITTEN = ("CODE_COMPLETE", "DEPLOYED", "VERIFIED")   # the code is done, the check of it is not
+# an open Acceptance line that a person does, not a stage
+BY_HAND = re.compile(r"(?i)\b(owner|manual(ly)?|by hand|in person)\b|\u0432\u043b\u0430\u0434\u0435\u043b[\u0435\u044c]\u0446|\u0432\u0440\u0443\u0447\u043d\u0443\u044e|\u0440\u0443\u043a\u0430\u043c\u0438")
+# what waits for the owner without holding a task of its own
 NOT_HOLDING = ("tree", "follow-up", "degraded")
 
 
@@ -227,6 +231,8 @@ def settings_of(adapt):
         elif k in ("first_pass_ok", "first_pass_bad", "holds_bad") and isinstance(v, int) \
                 and not isinstance(v, bool) and 0 < v <= 100:
             out[k] = v
+        elif k == "max_spread_days" and isinstance(v, int) and not isinstance(v, bool) and 0 < v <= 3650:
+            out[k] = v
         else:
             errors.append("progress.json: dashboard.%s is not a known setting or has a wrong value" % k)
     if out["first_pass_bad"] > out["first_pass_ok"]:
@@ -268,7 +274,42 @@ def plan_date(cell):
         return None
 
 
-def nearest_stage(tw, tasks, line, rows, stages, items, today):
+def delivered_at(prog, tw, project, day):
+    """{stage: delivered?} as docs/plan.md said at the end of `day`; {} without a plan then."""
+    rc, sha = tw.git(project, "log", "-1", "--until=%sT23:59:59Z" % day, "--format=%H", "--", "docs/plan.md")
+    if rc or not sha.strip():
+        return {}
+    rc, text = tw.git(project, "show", "%s:docs/plan.md" % sha.strip())
+    return {c[0]: bool(DELIVERED.match(c[4] if len(c) > 4 else "")) for c in prog._rows(prog._section(text, "Stages"))
+            if len(c) > 1} if rc == 0 else {}
+
+
+def coming_up(task, tasks, extra, scope, asked):
+    """What only the owner can do in the tasks still to come: [{task, title, what}]. Its evidence
+    is the record: an open Acceptance line for a person, or `verify_exception` (a check no test
+    can make). `asked`: tasks already in the owner's list."""
+    out = []
+    for tid in scope:
+        e = extra.get(tid) or {}
+        lines = re.findall(r"(?m)^\s*-\s*\[ \]\s*(.+)$", task.section(e.get("text", ""), "Acceptance")) if hasattr(task, "section") else []
+        what = [re.sub(r"[*`]", "", x).strip() for x in lines if BY_HAND.search(x)] or [e["verify_exception"]] * bool(e.get("verify_exception"))
+        if tid not in asked:
+            out += [{"task": tid, "title": tasks[tid]["title"] or tid, "what": x} for x in what]
+    return out
+
+
+def can_leave(tasks, open_, scope, chain):
+    """Tasks of the stage that could move out without breaking it: not started, not on the longest
+    chain, and nothing that stays waits for them."""
+    out = {t for t in open_ if tasks[t]["status"] == "TODO" and t not in chain}
+    while True:
+        needed = {d for t in scope if t not in out for d in tasks[t]["depends_on"]}
+        if not out & needed:
+            return out
+        out -= needed
+
+
+def nearest_stage(tw, tasks, line, rows, stages, items, today, seen=None):
     """The facts of the nearest undelivered stage, or None."""
     left = [s for s in stages if not s["delivered"]]
     s = next((s for s in left if s["open"] or s["no_tasks"]), None) or next((s for s in left if s["total"]), None)
@@ -293,9 +334,12 @@ def nearest_stage(tw, tasks, line, rows, stages, items, today):
         touched = (set(i["tasks"]) | set(i["unblocks"])) & scope if i["kind"] not in NOT_HOLDING else set(i["tasks"]) & scope
         i["when"] = "chain" if len(chain) > 1 and chain[0] in touched else "stage" if touched else "later"
     at = stages.index(s)
-    return dict(s, target=plan_date(s["target_text"]), scope=sorted(scope, key=tw._num),
+    spare = can_leave(tasks, s["open"], scope, chain)
+    less = forecast(line, today, plan_date(s["target_text"]), inside=inside - spare) if spare and scope - spare else {}
+    return dict(s, spare=[{"task": t, "title": tasks[t]["title"] or t} for t in sorted(spare, key=tw._num)], less=less,
+                target=plan_date(s["target_text"]), scope=sorted(scope, key=tw._num),
                 outside=len(scope - set(s["open"])),
-                chain=[{"task": t, "title": tasks[t]["title"] or t, "status": tasks[t]["status"]} for t in chain],
+                chain=[{"task": t, "title": tasks[t]["title"] or t, "status": (seen or {}).get(t, tasks[t]["status"])} for t in chain],
                 behind=len(behind) - 1 if chain else 0,
                 previous=next((x["stage"] for x in reversed(stages[:at]) if x["delivered"]), None),
                 unmarked=[x["stage"] for x in stages[:at] if not x["delivered"] and x["total"]],
@@ -370,15 +414,28 @@ def build(project, today=None):
         tasks[t]["status"] == "DONE" or (tasks[t]["status"] == "DEFERRED" and not tasks[t]["dropped"])
         for t in named[fr] + via.get(fr, []))
 
+    # a task's own branch, or its run in the queue, is ahead of the record here until it is merged
+    away = prog.branch_records(tw, task, project)[0]
+    on_queue = {i["task"]: i["state"] for i in rep["github"].get("issues") or []}
+    seen = {t: r["status"] for t, r in tasks.items()}
+    for t, s in seen.items():
+        there = (away.get(t) or {}).get("status")
+        if s in ("DONE", "DEFERRED"):
+            continue
+        if there in WRITTEN + ("DONE",) or on_queue.get(t) == "finished":
+            seen[t] = s if s in WRITTEN else "CODE_COMPLETE"   # not merged: written, not done
+        elif s == "TODO" and (there not in (None, "TODO", "DEFERRED") or on_queue.get(t) in ("running", "waiting-ci")):
+            seen[t] = there if there not in (None, "TODO", "DEFERRED") else "IN_PROGRESS"
+
     def fr_state(fr):
         ids_ = [t for t in named.get(fr, []) + via.get(fr, []) if tasks[t]["status"] != "DEFERRED"]
-        state = {tasks[t]["status"] for t in ids_}
+        state = {seen[t] for t in ids_}
         return "r_works" if works(fr) else "r_none" if not ids_ else "r_spec" if fr not in named else \
             "r_todo" if state <= {"TODO"} else "r_written" if state <= set(WRITTEN) | {"DONE"} else "r_work"
     stages = []
     for sg in rep["by_stage"]:
         ids = {t for t in sg["tasks"] if tasks[t]["status"] != "DEFERRED"}
-        state = [tasks[t]["status"] for t in ids]
+        state = [seen[t] for t in ids]
         stages.append({"stage": sg["stage"], "target_text": sg["target"].strip(" -\u2014"), "ids": sorted(ids, key=tw._num),
                        "delivered": bool(DELIVERED.match(sg["plan_status"] or "")),
                        "open": sorted((t for t in ids if tasks[t]["status"] != "DONE"), key=tw._num),
@@ -448,7 +505,9 @@ def build(project, today=None):
     # what the team puts right by itself is not a question to the owner
     team = [i for i in items if i["kind"] in TEAM or i.get("files")]
     items = [i for i in items if i not in team]
-    near = nearest_stage(tw, tasks, line, rows, stages, items, today)
+    near = nearest_stage(tw, tasks, line, rows, stages, items, today, seen)
+    if near:
+        near["coming"] = coming_up(task, tasks, extra, near["scope"], {t for i in items if i["when"] != "later" for t in i["tasks"]})
     # every open task once: the nearest stage, later stages, additions to delivered ones, no stage
     rest, where = {t for t in tasks if tasks[t]["status"] not in tw.CLOSED}, {}
     for name, of in (("near", [near] if near else []), ("other", [s for s in stages if not s["delivered"]]),
@@ -457,10 +516,25 @@ def build(project, today=None):
         rest -= set(where[name])
     where["none"] = sorted(rest, key=tw._num)
     ended = lambda fr: max([line[t]["done"] for t in named.get(fr, []) if line[t]["done"]] or [today])  # noqa: E731
+    # a stage that came out this week, then requirements complete for the first time: not one of a
+    # stage already out, and not one that worked a week ago and only had a follow-up closed
+    was = delivered_at(prog, tw, project, week_ago)
+    out_now = [s["stage"] for s in stages if s["delivered"] and was.get(s["stage"]) is False]
+    old_work = lambda fr: [line[t] for t in named.get(fr, []) + via.get(fr, []) if line[t]["created"] <= week_ago]  # noqa: E731
+    worked = lambda fr: bool(old_work(fr)) and all((x["done"] and x["done"] <= week_ago) or (x["left"] and x["left"] <= week_ago)  # noqa: E731
+                                                   for x in old_work(fr))
+    shipped = {r["fr"] for s in stages if s["delivered"] for r in s["works"]}
     news = [{"fr": r["fr"], "title": r["title"], "day": ended(r["fr"])}
-            for r in {r["fr"]: r for s in stages for r in s["works"]}.values() if ended(r["fr"]) > week_ago]
+            for r in {r["fr"]: r for s in stages if not s["delivered"] for r in s["works"]}.values()
+            if ended(r["fr"]) > week_ago and r["fr"] not in shipped and not worked(r["fr"])]
+    # a backlog date that is this wide, or moves this much in a week, is no date to plan by
+    unsure = None
+    if now.get("p85"):
+        spread, moved = (now["p85"] - now["p50"]).days, abs((now["p85"] - before["p85"]).days) if before.get("p85") else 0
+        if max(spread, moved) > settings["max_spread_days"]:
+            unsure = {"spread": spread, "moved": moved}
     data = {"installed": True, "today": today, "time": dt.datetime.now(dt.timezone.utc).strftime("%H:%M"),
-            "release": near, "team": team, "where": where, "news": news,
+            "release": near, "team": team, "where": where, "news": news, "shipped": out_now, "unsure": unsure,
             "open_week_ago": (lambda p: p[1] - p[0])(totals(line, week_ago)),
             "improve": [{"task": t, "title": title(t)} for t in where["after"]], "project": os.path.basename(os.path.abspath(project)),
             "git": rep["git"], "paused": bool(rep["paused"]), "github": rep["github"],
