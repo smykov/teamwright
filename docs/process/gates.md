@@ -191,7 +191,9 @@ root cause cost a full review round; the same seam was reopened five times in a 
    `scripts/hooks/_kind.py`): an unknown kind; at `NEEDS_REVIEW`, files outside the kind
    (`scripts/tw-gate --changed <ID>`), an edited test in a `refactor`, `infra` without
    `## Rollback`, a dead relative link in `docs`; `none` for `refactor` or `infra`. A kind
-   other than `behaviour` needs no `### Failure branches` table. No `scripts/tw-gate` or no
+   other than `behaviour` needs no `### Failure branches` table. `tooling` and `tests` enter
+   `IN_PROGRESS` at `stage: implement` and owe `## Tests` at `NEEDS_REVIEW` only; a protected
+   path, or a line taken out of an existing test file, is refused by name. No `scripts/tw-gate` or no
    git: the files are not checked.
 
    `red-tests → implement` and back (`implement → red-tests`, or either value when review
@@ -210,7 +212,7 @@ root cause cost a full review round; the same seam was reopened five times in a 
 | Production is broken now | `type: incident` with `detected_at`, `P0`/`P1` and an empty `restored_at`: `IN_PROGRESS` and code edits without an analysis until `restored_at` is set; no review before both exist ([lifecycle](lifecycle.md#incidents)) |
 | A red test turns out wrong during implement | `stage: red-tests` in the same edit as the note why; the test-writer rewrites it |
 | No red tests are possible (rca exit (b)/(c), no code) | `## Tests: none — <why>` and `stage: implement` |
-| A red test is the wrong evidence (infrastructure, refactoring, a dependency, documentation) | `change_kind` ([lifecycle](lifecycle.md#kinds-of-change)) |
+| A red test is the wrong evidence (infrastructure, refactoring, a dependency, documentation, tooling, a tests-only change) | `change_kind` ([lifecycle](lifecycle.md#kinds-of-change)) |
 
 **Active task.** The gate keeps `.teamwright/current-task` itself: on `PostToolUse` (the
 edit has landed) it writes the task id when the task is `IN_PROGRESS` and clears the
@@ -359,7 +361,9 @@ wrote the round; agents cannot write the marker.
 *Skip review* ([Owner answers](#owner-answers)), or with `change_kind: docs` or `dependency`
 when the changed files bear it out ([Kinds of change](lifecycle.md#kinds-of-change)): what the
 gate cannot check does not open it (a CI run that stood in for the gate included: run
-`scripts/tw-gate` itself). `change_kind: infra` is reviewed whatever the answer.
+`scripts/tw-gate` itself). `change_kind: tooling` closes so only where the owner allowed it for
+the project (`process.review.skip_tooling`). `change_kind: infra` and a change of a protected
+path are reviewed whatever the answer.
 Otherwise the gate refuses both the edit
 that adds the line and the move to `CODE_COMPLETE`; with nobody to ask, the task is
 reviewed. The line stays in the record, the validator checks it (acceptance step "Review"), and metrics count tasks that reached

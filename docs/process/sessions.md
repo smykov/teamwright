@@ -134,7 +134,7 @@ The lifecycle is five stages. Each can run in a session of its own, with a fresh
 
 | Stage | Command | Takes | Roles | Leaves the task |
 |---|---|---|---|---|
-| analyze | `/teamwright:analyze` | ready `TODO`, `ANALYSIS`, `VERIFY_FAIL` | `problem-investigator` | `IN_PROGRESS` at `stage: red-tests`; or `BLOCKED` / a decision point |
+| analyze | `/teamwright:analyze` | ready `TODO`, `ANALYSIS`, `VERIFY_FAIL` | `problem-investigator` | `IN_PROGRESS` at `stage: red-tests`; or `BLOCKED` / a decision point. `change_kind: tooling` and `tests`: changed, with evidence, in `NEEDS_REVIEW` |
 | red-tests | `/teamwright:red-tests` | `IN_PROGRESS` at `red-tests` | `test-writer` (first spawn: red tests, bite check, mutant catalog) | tests committed, `stage: implement` |
 | implement | `/teamwright:implement` | `IN_PROGRESS` at `implement` | `developer`, `test-writer` (failure-branch bite, `tw-mutants`), `technical-writer`; `tw-gate --for-task` + `tw-gate <area>` | local commit, `NEEDS_REVIEW`. A failed check is fixed in the same session |
 | review | `/teamwright:review` | `NEEDS_REVIEW` | a fresh `code-reviewer` per task, one at a time | `CODE_COMPLETE` / `IN_PROGRESS` (`stage: implement`) / `DEFERRED` / `BLOCKED` |

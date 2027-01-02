@@ -439,6 +439,7 @@ expect_rc "undecided tasks stay visible outside the denominator (T-5)" 1 "$(q "$
 expect_rc "a skipped review stays visible outside the denominator (T-4)" 1 "$(q "${A}['tasks_review_skipped']['value']")"
 expect_rc "first pass by type" '{"bug": [0, 2], "chore": [1, 1], "feature": [1, 3]}' "$(q '{k: [v["num"], v["n"]] for k, v in sorted(r["acceptance"]["first_pass_by_type"]["all"].items())}')"
 expect_rc "tasks by kind of change" '{"(not set)": 7, "docs": 1}' "$(q '{k: v["value"] for k, v in sorted(r["acceptance"]["tasks_by_kind"]["all"].items())}')"
+expect_rc "first pass by kind of change" '{"(not set)": [1, 5], "docs": [1, 1]}' "$(q '{k: [v["num"], v["n"]] for k, v in sorted(r["acceptance"]["first_pass_by_kind"]["all"].items())}')"
 if python3 "$M" | grep -q '^| docs | 1 |$'; then ok "tasks by kind: markdown table"; else bad "tasks by kind: markdown table"; fi
 J="$TMP/accept1.json"; python3 "$M" --json --split-date 2026-01-06 > "$J"
 expect_rc "first pass splits by the task's period" '[[2, 3], [0, 3]]' "$(q '[[r["acceptance"]["summary"][p]["first_pass_acceptance"][k] for k in ("num","n")] for p in ("before","after")]')"

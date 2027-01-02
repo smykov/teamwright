@@ -30,7 +30,7 @@ AI agents write plausible code fast and fail in a few predictable ways. They sto
 - **23 commands:** `adopt`, `init`, `requirements`, `flow`, `router`, the five stage commands (`analyze`, `red-tests`, `implement`, `review`, `verify`), `parallel`, `incident`, `sprint`, `groom`, `status`, `progress`, `blockers`, `settings`, `update`, `improve`, `metrics`, `feedback`, `reconfigure`.
 - **Tool adapters per capability:** Spec Kit, OpenSpec, Serena, CodeGraphContext, Context7, Playwright, Patrol, Flutter `integration_test`, Maestro, Espresso / XCUITest, Semgrep, OSV-Scanner, your own test runner — or none. Docker runners for toolchains you do not want on the host.
 - **Process settings** per project — review threshold, tasks per pass, batches and model per stage, parallel worktrees, autonomy — on a pipeline that stays the same.
-- **Kinds of change:** a refactoring, an infrastructure change, a dependency update and a documentation fix each owe their own evidence instead of a red test, checked against the changed files.
+- **Kinds of change:** a refactoring, an infrastructure change, a dependency update, a documentation fix, a build setting and a tests-only change each owe their own evidence instead of a red test, checked against the changed files.
 - **An autonomous queue on GitHub** (you supply the workflow, the guide has a sketch): a task enters it only after a readiness check that collects its open questions for you in one go; analysis can be kept to sessions with you.
 - **Metrics CLI**, a **process review** (`/teamwright:improve`) and a way to send what it finds back here (`/teamwright:feedback`), an **offline demo**, **2,700+ regression checks** of the hooks, installer, router, metrics and scripts.
 
@@ -119,7 +119,7 @@ What the kit asks of agents, and how each rule is enforced: *written rule* (T0),
 - What is left on open tasks, and each requirement, is reviewed against the code; a proposal with evidence that does not exist is thrown out, and the owner decides each change. [tool and written rule] — [/teamwright:groom](skills/groom/SKILL.md)
 
 **Tests**
-- `change_kind` names the evidence a task owes when a red test is the wrong one (`refactor`, `infra`, `dependency`, `docs`); a kind the changed files do not fit is refused, and `infra` is always reviewed. [hook blocks] — [kinds of change](docs/process/lifecycle.md#kinds-of-change)
+- `change_kind` names the evidence a task owes when a red test is the wrong one (`refactor`, `infra`, `dependency`, `docs`, `tooling`, `tests`); a kind the changed files do not fit is refused; `infra` and protected paths are always reviewed. [hook blocks] — [kinds of change](docs/process/lifecycle.md#kinds-of-change)
 - Characterization tests where the seam has none; then a failing test for every guarantee before the implementation, and a reproducing test for every bug. [reviewer checks] — [test-writer](template/.claude/agents/test-writer.md)
 - Before the developer starts, the test-writer runs 2–3 deliberately wrong implementations in a throwaway worktree; each must be caught by a test, and the result is in the task record. [reviewer checks] — [test-writer](template/.claude/agents/test-writer.md)
 - Once the implementation is green and before review, the test-writer breaks each Acceptance failure branch once on a throwaway copy and runs the test that guards it — for an API task, the end-to-end test verification will run; a surviving mutation means the test is rewritten, so a gap is not first found after deploy. [reviewer checks the table] — [test-writer](template/.claude/agents/test-writer.md#failure-branch-bite-second-spawn-before-review)
@@ -257,7 +257,7 @@ More on onboarding, gate modes, the flow router, Docker runners, configuration c
 | verify record | `docs/tasks/<ID>.verify/<n>.md`: which tests ran against the running system, for which commit, with what result; append-only |
 | validation record | `docs/tasks/<ID>.validation/<n>.md`: the task-validator's acceptance verdict (`PASS`, `FAIL`, `NEEDS_OWNER`) for a commit; `DONE` needs the latest `PASS` for the current code |
 | surface | what a task changes that can be verified: `api`, `ui`, `both` or `none`; decides which verify records `DONE` needs |
-| kind of change | `change_kind` of a task: `behaviour` (default), `refactor`, `infra`, `dependency`, `docs`; decides what evidence replaces the red test |
+| kind of change | `change_kind` of a task: `behaviour` (default), `refactor`, `infra`, `dependency`, `docs`, `tooling`, `tests`; decides what evidence replaces the red test |
 | contour | the autonomous run: a queue of GitHub Issues whose tasks go through the stages in CI, one stage per job, with nobody to answer |
 | recurrence | the same class of defect fixed again; the reviewer rejects the patch and a root-cause (`rca`) task takes over |
 | seam | the one place in the code where a behaviour is owned, and where a fix belongs |

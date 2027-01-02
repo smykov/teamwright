@@ -182,8 +182,13 @@ if m and rel.startswith("docs/tasks/"):
             and not task.is_rca(ra)
         none = getattr(task, "tests_none", lambda _t: False)
         owes = {"refactor": "the existing tests that cover the code, green before the change",
-                "infra": "the lint, plan or policy output of the change"}
-        table_waived = kind in ("refactor", "infra", "dependency", "docs")
+                "infra": "the lint, plan or policy output of the change",
+                "tooling": "one named run that shows the result: the command, its outcome, its log",
+                "tests": "the new tests and the broken code each of them fails on"}
+        table_waived = kind in ("refactor", "infra", "dependency", "docs", "tooling", "tests")
+        # one session does the analysis, the change and its evidence: no red-tests stop, and the
+        # evidence comes with the move to review
+        short = kind in getattr(_kind, "SHORT", ())
         why = None
         if sa and sa != sb and sa not in STAGES:
             why = "`stage: %s` is not a stage of IN_PROGRESS (red-tests | implement)" % sa
@@ -191,18 +196,18 @@ if m and rel.startswith("docs/tasks/"):
             why = "a task entering IN_PROGRESS sets its stage in the same edit: `stage: red-tests` " \
                   "(a send-back from review or verification may set `stage: implement`)"
         elif entering and stb in ("", "TODO", "ANALYSIS", "VERIFY_FAIL") and sa != "red-tests" \
-                and not restoring(ra):
+                and not restoring(ra) and not short:
             why = "a task leaving %s enters `stage: red-tests` - the red tests come before " \
                   "the implementation" % (stb or "a new record")
         elif stb == "IN_PROGRESS" and sta == "IN_PROGRESS" and sb and not sa:
             why = "the `stage:` field of an IN_PROGRESS task is not removed; set the stage the " \
                   "task is at (red-tests | implement)"
         elif sta == "IN_PROGRESS" and sa == "implement" and (sb != "implement" or entering) \
-                and not tests(after) and not restoring(ra):
+                and not tests(after) and not restoring(ra) and not short:
             why = "`stage: implement` needs the red tests written down: `## Tests` is empty " \
                   "(the red-tests stage fills it and sets the stage in the same edit)"
         elif sta == "IN_PROGRESS" and sa == "implement" and (sb != "implement" or entering) \
-                and kind in owes and none(after) and not restoring(ra):
+                and kind in owes and none(after) and not restoring(ra) and not short:
             why = "`change_kind: %s` has no red test, but `## Tests` is not `none`: write down %s" \
                   % (kind, owes[kind])
         elif stb == "IN_PROGRESS" and sta == "NEEDS_REVIEW":
@@ -224,7 +229,7 @@ if m and rel.startswith("docs/tasks/"):
             elif not table_waived and none(after) and changed(root, tid):
                 why = "`## Tests` says `none`, but the task changes code (a commit naming %s touches a " \
                       "code file). Name the test that covers it, an existing one too, or set the " \
-                      "`change_kind` it is (refactor | infra | dependency | docs)" % tid
+                      "`change_kind` it is (refactor | infra | dependency | docs | tooling | tests)" % tid
             elif table_waived and _kind.problems(root, tid, kind, after):
                 why = "%s. Take the other files out of the task, or drop `change_kind` (a red test and " \
                       "a review, as for any behaviour)" % "; ".join(_kind.problems(root, tid, kind, after))
