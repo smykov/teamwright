@@ -554,12 +554,15 @@ sb, sa = task.status(rb), task.status(ra)
 def no_review(rec, text):
     """(open, why not, never): may this task close without a review? Its kind may allow it
     (_kind.py: the files are checked, not the claim), else the owner's answer does; an
-    `infra` change is reviewed whoever says otherwise."""
+    `infra` change and a change of a protected path are reviewed whoever says otherwise."""
     try:
         import _kind
         kind = _kind.value(rec)
         if kind == "infra":
             return False, "`change_kind: infra` is always reviewed", True
+        guarded = _kind.protected(root, _kind.changed(root, tid))
+        if guarded:
+            return False, "protected paths are always reviewed (%s)" % _kind._names(guarded), True
         why = _kind.waiver(root, tid, kind, text)
     except Exception:
         kind, why = "", "its kind of change could not be checked"

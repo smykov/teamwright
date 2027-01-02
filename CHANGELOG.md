@@ -2,6 +2,24 @@
 
 All notable changes to teamwright, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions follow [semantic versioning](https://semver.org/); while in 0.x, a minor version may change behaviour. `/plugin update` compares the `version` in `.claude-plugin/plugin.json`, so every change to what the plugin ships comes with a bump here (`make release-check`).
 
+## [0.54.0] - 2027-01-02
+
+### Added
+A short path for tasks that are not about the product (#133).
+- **`change_kind: tooling`**: build settings, the CI image, test-runner and linter settings, developer scripts (`tooling_paths`). Evidence: one named run that shows the result, no red test and no failure-branch table.
+- **`change_kind: tests`**: test files only. An existing test file may be added to; a removed or edited line, or a skip put on a test, is refused. Evidence: the broken code each new test fails on.
+- Both are analysed, changed and proved in one session (`/teamwright:analyze`); the review stays a session of its own.
+- **`process.review.skip_tooling: "decisions.md #N"`**: the owner lets `tooling` close without a review once for the whole project, with a green gate. Off by default.
+- Metrics: first-pass acceptance by kind of change.
+- `/teamwright:sprint` proposes the kind of a task, and says when a `tooling` task asks for a new guard.
+
+### Changed
+- **Protected paths are always reviewed**: CI workflows, hooks, role files and the kit's scripts, release and signing, migrations. *Skip review* and `change_kind: docs` do not open them any more. `protected_paths` in the config adds your own.
+
+### What to do by hand
+- `/teamwright:update`, then restart Claude Code.
+- Add the code that handles user data (backup, restore, export) to `protected_paths` in `.teamwright/config.yml`: no default can know where it is.
+
 ## [0.53.0] - 2027-01-02
 
 ### Changed

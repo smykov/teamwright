@@ -6,6 +6,11 @@ Kinds of change). The field is a claim; this module checks it against the change
   infra       lint, plan or policy output, `## Rollback`; review always, never skipped
   dependency  manifests and lockfiles only; a patch or minor update may go without a review
   docs        texts only, their links resolve; may go without a review
+  tooling     build settings, CI image, developer scripts: one run that shows the result; review,
+              unless the owner let the whole project skip it (process.review.skip_tooling)
+  tests       test files only, nothing taken out of an existing one; review
+
+Protected paths (_config.is_protected) are reviewed whatever the kind, and are never tooling or tests.
 
 Two answers, with opposite defaults when git or tw-gate cannot tell what changed:
   problems()     what keeps the task out of review - unknown means nothing to say (fail open)
@@ -21,7 +26,8 @@ import _config
 import _deps
 import _task
 
-KINDS = ("behaviour", "refactor", "infra", "dependency", "docs")
+KINDS = ("behaviour", "refactor", "infra", "dependency", "docs", "tooling", "tests")
+SHORT = ("tooling", "tests")          # analysis, change and evidence in one session (skills/analyze)
 SKIPPABLE = ("dependency", "docs")       # process.review.always takes kinds out of here
 
 # Texts that steer the agents or say what is built: a change there is not "only documentation".
@@ -37,6 +43,10 @@ TEST_FILE = re.compile(
     r"|(^|/)(test_[^/]*|conftest\.py|[^/]*[._-](test|tests|spec)\.[^/]+|[^/]*Tests?\.(java|kt|cs|swift|php|scala))$")
 REQUIREMENTS = re.compile(r"(^|/)requirements[^/]*\.(txt|in)$")
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+# adding one of these to a test file takes a test away without touching its lines
+SKIP_MARK = re.compile(r"@(?:pytest\.mark\.|unittest\.)?(?:skip|xfail|ignore|disabled)|\b(?:it|test|describe|context|suite)\.(?:skip|only|todo)\b"
+                       r"|\b(?:xit|xtest|xdescribe|fit|fdescribe)\s*\(|\bt\.Skip|markTestSkipped|\bskipTest\b|\bskip:\s*(?:true|['\"])", re.I)
+IMPORT = re.compile(r"^(import|from|use|using|require|include|#\s*include|package)\b|\brequire\(")
 VERSION = re.compile(r"(?<![\w.])v?(\d+)\.(\d+)(?:\.(\d+))?([-+.\w]*)")
 SOURCE = re.compile(r"[a-z][a-z0-9+.\-]*://[^/\s\"'#]+", re.I)
 
@@ -132,6 +142,25 @@ def broken_links(root, files):
     return out
 
 
+def protected(root, files):
+    cfg = _config_of(root)
+    return [f for f in files or [] if _config.is_protected(cfg, f)]
+
+
+def taken_out(old, new):
+    """The first line of an existing test file the change removes or edits, or a skip it adds; None
+    when it only adds. Blank lines, indentation, a trailing comma and imports do not count."""
+    lines = lambda text: [l.strip().rstrip(",;") for l in text.splitlines() if l.strip()]  # noqa: E731
+    if new is None:
+        return "the file is gone"
+    left = iter(lines(new))
+    for line in lines(old):
+        if not IMPORT.search(line) and not any(line == x for x in left):
+            return line[:80]
+    before = set(lines(old))
+    return next((x[:80] for x in lines(new) if x not in before and SKIP_MARK.search(x)), None)
+
+
 def problems(root, tid, kind, text):
     """Why the task's files or record do not fit its kind; [] when they do or when unknown."""
     if kind in ("", "behaviour") or kind not in KINDS:
@@ -143,7 +172,24 @@ def problems(root, tid, kind, text):
     if files is None:
         return out
     cfg = _config_of(root)
-    if kind == "docs":
+    if kind in SHORT:
+        guarded = protected(root, files)
+        if guarded:
+            out.append("`change_kind: %s` does not cover protected paths, and the task changes %s" % (kind, _names(guarded)))
+        wrong = [f for f in files if f not in guarded and not (
+            _test_file(cfg, f) if kind == "tests" else is_doc(f) or _config.is_tooling(cfg, f) and not is_dependency(f))]
+        if wrong:
+            out.append("`change_kind: %s` covers %s, and the task changes %s" % (
+                kind, "test files only" if kind == "tests" else
+                "build settings and developer scripts (`tooling_paths`)", _names(wrong)))
+    if kind == "tests":
+        base = _task.task_base(root, tid)
+        for f in files:
+            old = _old(root, base, f)
+            lost = taken_out(old, _new(root, f)) if old is not None else None
+            if lost:
+                out.append("`change_kind: tests` only adds to an existing test file, and %s loses or skips: %s" % (f, lost))
+    elif kind == "docs":
         wrong = [f for f in files if not is_doc(f)]
         if wrong:
             out.append("`change_kind: docs` covers texts only, and the task changes %s (files that steer "
@@ -169,6 +215,25 @@ def problems(root, tid, kind, text):
             out.append("`change_kind: refactor` keeps the existing tests as they are, and the task edits "
                        "%s" % _names(edited))
     return out
+
+
+def _tooling_problem(root, tid):
+    """Why the owner's word for the whole project does not cover this task; None when it does. Read
+    from the commit the task started from: a task cannot grant itself the exit."""
+    base = _task.task_base(root, tid)
+    try:
+        cfg = _config.parse_yaml(_old(root, base, _config.CONFIG) or "")
+    except ValueError:
+        cfg = {}
+    ref = _config.DECISION_REF.search(_config.process_of(cfg)["review"]["skip_tooling"])
+    if not ref:
+        return "the project reviews `tooling` (`process.review.skip_tooling` was not set when the task started)"
+    for line in (_old(root, base, "docs/decisions.md") or "").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 9 and cells[0] == ref.group(1) and re.search(r"\btooling\b", line, re.I) \
+                and re.search(r"\bowner\b", cells[8], re.I):
+            return None
+    return "row %s of docs/decisions.md is not the owner's decision about `tooling`" % ref.group(1)
 
 
 def _update_problem(root, tid, files):
@@ -231,7 +296,11 @@ def _audit_problem(root, tid):
 
 def waiver(root, tid, kind, text):
     """None when the kind lets this task close without a review, else why not."""
-    if kind not in SKIPPABLE:
+    if kind == "tooling":
+        why = _tooling_problem(root, tid)
+        if why:
+            return why
+    elif kind not in SKIPPABLE:
         return "no `change_kind` that may go without a review (%s)" % ", ".join(SKIPPABLE)
     proc = _config.process_of(_config_of(root))
     if kind in proc["review"]["always"]:
@@ -242,6 +311,11 @@ def waiver(root, tid, kind, text):
     bad = problems(root, tid, kind, text)
     if bad:
         return "; ".join(bad)
+    guarded = protected(root, files)
+    if guarded:
+        return "protected paths are always reviewed: %s" % _names(guarded)
     if kind == "docs":
         return None
+    if kind == "tooling":
+        return _gate_problem(root, tid)
     return _update_problem(root, tid, files) or _audit_problem(root, tid) or _gate_problem(root, tid)

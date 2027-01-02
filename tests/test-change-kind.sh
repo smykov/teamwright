@@ -91,7 +91,8 @@ start docs "none - docs"; git mv src/a.py docs/a.md
 expect_deny "docs: the same rename, not committed" "$(to_review)" "src/a.py"
 start docs "none - docs"; in_review
 expect_deny "docs: no changed file known, no waiver" "$(skip)" "no changed file"
-start docs "none - docs"; echo '# More' >> docs/guide.md; config osv-scanner $'process:\n  review:\n    always: [docs]\n'
+start docs "none - docs"; config osv-scanner $'process:\n  review:\n    always: [docs]\n'; git add .teamwright; git commit -qm "chore: settings"
+echo '# More' >> docs/guide.md
 sedi 's/^status: .*/status: NEEDS_REVIEW/' "$T"; git add docs; git commit -qm "docs: T-1 more"
 expect_deny "process.review.always: docs is reviewed" "$(skip)" "process.review.always"
 start docs "none - docs"; echo '# More' >> docs/guide.md; in_review
@@ -165,4 +166,69 @@ expect_rc "infra paths: the project's own list, and risky_paths.config" "ops/x p
 errs() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import _config; c = _config.parse_yaml(sys.argv[2]); print(len(_config.process_errors(c)), ",".join(_config.process_of(c)["review"]["always"]))' "$HOOKS" "$1"; }
 expect_rc "review.always: a list of kinds" "0 docs" "$(errs $'process:\n  review:\n    always: [docs]')"
 expect_rc "review.always: an unknown kind is an error, read strictly" "1 dependency,docs" "$(errs $'process:\n  review:\n    always: [refactor]')"
+
+# ---- tooling (#133) ----
+OLDBASE="$BASE"
+start tooling "make build: ok, log .teamwright/logs/build.log"; echo 'build: ; true' > Makefile; echo 'echo hi' > scripts/dev.sh; land
+expect_allow "tooling: one recorded run, no red test and no failure-branch table" "$(to_review)"
+in_review; expect_deny "tooling: reviewed unless the owner let the project skip it" "$(skip)" "skip_tooling"
+start tooling "none"; echo 'build: ; true' > Makefile; land
+expect_deny "tooling: \`none\` is refused" "$(to_review)" "one named run"
+start tooling "run ok"; echo 'build: ; true' > Makefile; echo 'x = 2' > src/a.py; land
+expect_deny "tooling with a product file is refused, by name" "$(to_review)" "src/a.py"
+for f in .github/workflows/ci.yml scripts/hooks/pre-push scripts/release.sh db/migrations/1.sql .claude/agents/developer.md; do
+  start tooling "run ok"; mkdir -p "$(dirname "$f")"; echo '# x' >> "$f"; land
+  expect_deny "tooling: $f is protected" "$(to_review)" "protected paths, and the task changes $f"
+  in_review; answer; expect_deny "$f: no answer skips the review" "$(skip)" "always reviewed"
+done
+start tooling "run ok"; echo '{"dependencies": {}}' > tools.json; mkdir -p tools; echo "$PKG" > tools/package.json; rm tools.json; land
+expect_deny "tooling: a manifest is a dependency change" "$(to_review)" "tools/package.json"
+
+start "" "x"; sedi 's/^status: .*/status: ANALYSIS/; /^stage:/d; s/^analysis:/change_kind: tooling\nanalysis:/' "$T"
+enter() { ed "$AG" "status: ANALYSIS" "status: IN_PROGRESS
+stage: implement"; }
+expect_allow "tooling: from the analysis straight to implement, the evidence comes later" "$(enter)"
+sedi 's/change_kind: tooling/change_kind: behaviour/' "$T"
+expect_deny "behaviour still enters at red-tests" "$(enter)" "stage: red-tests"
+
+# the owner's word for the whole project: in the config and the decision log before the task starts
+allow_tooling() {  # allow_tooling DECIDED_BY
+  git reset -q --hard "$OLDBASE"; git clean -qfd; config osv-scanner $'process:\n  review:\n    skip_tooling: "decisions.md #7"\nprotected_paths: [scripts/backup*]\n'
+  printf '| # | Date | Task | Question | Was | Decided | Why | Proposed by | Decided by |\n|---|---|---|---|---|---|---|---|---|\n| 7 | 2027-01-02 | - | review of tooling | always | **tooling goes without a review** | time | agent | %s |\n' "$1" > docs/decisions.md
+  git add -A; git commit -qm "chore: settings"; BASE="$(git rev-parse HEAD)"
+}
+allow_tooling owner
+start tooling "run ok"; echo 'echo hi' > scripts/dev.sh; in_review
+expect_deny "tooling allowed: still needs a green gate on this content" "$(skip)" "tw-gate"
+for g in $(bash scripts/tw-gate --for-task T-1); do bash scripts/tw-gate "$g" >/dev/null 2>&1; done
+expect_allow "tooling allowed by the owner for the project: closes without a review" "$(skip)"
+start tooling "run ok"; echo 'echo hi' > scripts/backup.sh; land
+expect_deny "protected_paths of the project: not tooling" "$(to_review)" "scripts/backup.sh"
+start "" "red"; echo 'echo hi' > scripts/backup.sh; in_review; answer
+expect_deny "protected_paths of the project: the owner's answer does not skip the review" "$(skip)" "always reviewed"
+allow_tooling agent
+start tooling "run ok"; echo 'echo hi' > scripts/dev.sh; in_review
+expect_deny "a decision the owner did not make opens nothing" "$(skip)" "not the owner's decision"
+BASE="$OLDBASE"; start tooling "run ok"; echo 'echo hi' > scripts/dev.sh
+config osv-scanner $'process:\n  review:\n    skip_tooling: "decisions.md #7"\n'; in_review
+expect_deny "a task cannot grant itself the exit" "$(skip)" "always reviewed"
+
+# ---- tests (#133) ----
+start tests "test_b fails on a broken a.py"; printf 'import os\ndef test_a(): pass\n\ndef test_b():\n    assert 1\n' > tests/test_a.py; echo 'def test_c(): pass' > tests/test_c.py; land
+expect_allow "tests: a case added to an existing file" "$(to_review)"
+in_review; expect_deny "tests: reviewed" "$(skip)" "Skip review"
+start tests "x"; echo 'def test_a(): assert True' > tests/test_a.py; land
+expect_deny "tests: an edited line of an existing test is refused" "$(to_review)" "loses or skips: def test_a(): pass"
+start tests "x"; printf '@pytest.mark.skip\ndef test_a(): pass\n' > tests/test_a.py; land
+expect_deny "tests: a skip put on an existing test is refused" "$(to_review)" "loses or skips: @pytest.mark.skip"
+start tests "x"; git rm -q tests/test_a.py; land
+expect_deny "tests: a removed file is refused" "$(to_review)" "tests/test_a.py"
+start tests "x"; echo 'def test_c(): pass' > tests/test_c.py; echo 'x = 2' > src/a.py; land
+expect_deny "tests with a product file is refused" "$(to_review)" "src/a.py"
+start tests "none"; echo 'def test_c(): pass' > tests/test_c.py; land
+expect_deny "tests: \`none\` is refused" "$(to_review)" "broken code"
+
+route() { python3 -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("n",sys.argv[1]); n=importlib.util.module_from_spec(s); s.loader.exec_module(n); print(*n.stage_of({"id":"T-1","status":"IN_PROGRESS","change_kind":sys.argv[2],"stage_field":"implement","evidence":{"analysis":True,"tests":False}}))' "$KIT/scripts/tw-next.py" "$1"; }
+expect_rc "the router keeps an interrupted tooling task at implement" "implement None" "$(route tooling)"
+case "$(route "")" in red-tests*) ok "and sends any other kind without tests back to red-tests";; *) bad "and sends any other kind without tests back to red-tests";; esac
 finish

@@ -1370,6 +1370,8 @@ def stage_of(t):
     why = "## Tests is filled" if ev.get("tests") else "## Tests is empty"
     f = t.get("stage_field") or ""
     warn = None
+    if f == "implement" and t.get("change_kind") in ("tooling", "tests"):
+        by_evidence = f          # these kinds write their evidence after the change
     if f and f not in TASK_STAGES:
         warn = "%s: `stage: %s` is not a stage (red-tests | implement); routed by the evidence (%s) " \
                "to %s" % (t["id"], f, why, by_evidence)

@@ -5,7 +5,7 @@ title: <observable outcome in one line>
 # type: feature | bug | rca | chore | incident  (rca = root-cause analysis; incident = broken in production now:
 # /teamwright:incident adds detected_at, restored_at, severity, caused_by)
 type: feature
-# behaviour | refactor | infra | dependency | docs: which evidence the task owes (lifecycle.md, Kinds of
+# behaviour | refactor | infra | dependency | docs | tooling | tests: which evidence the task owes (lifecycle.md, Kinds of
 # change). Empty = behaviour: a red test first, a review. The gates check it against the changed files.
 change_kind: ""
 # TODO → ANALYSIS → IN_PROGRESS → NEEDS_REVIEW → CODE_COMPLETE → DEPLOYED → VERIFIED → DONE
@@ -82,7 +82,8 @@ implemented_by: ""
 # Review rounds are not a field: the gates count docs/tasks/<ID>.reviews/<n>.md files.
 # After 2 rounds of REQUEST_CHANGES the next verdict is ESCALATE, not another send-back.
 # Exit for a change with no design freedom, on the owner's answer "Skip review" (AskUserQuestion
-# naming the task) or with a matching `change_kind: docs` | `dependency`; the review gate checks it:
+# naming the task) or with a matching `change_kind: docs` | `dependency` (`tooling` where
+# the project allows it); the review gate checks it:
 #   review: skipped:trivial
 # The line stays in the record and is visible at every later review of the history.
 review: ""

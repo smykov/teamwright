@@ -108,7 +108,7 @@ stateDiagram-v2
 
 ### Kinds of change
 
-A red test first is the right evidence for a change of behaviour and a poor one for a Terraform plan or a documentation fix. `change_kind` does not remove a stage or change the order: it names what the stages must produce instead. Without the field a task is `behaviour`.
+A red test first is the right evidence for a change of behaviour and a poor one for a Terraform plan or a documentation fix. `change_kind` names what the stages must produce instead; for `tooling` and `tests` it also joins the stages before review into one session. Without the field a task is `behaviour`.
 
 | `change_kind` | Files it may change | In `## Tests`, before the change | Review | Also required |
 |---|---|---|---|---|
@@ -117,12 +117,17 @@ A red test first is the right evidence for a change of behaviour and a poor one 
 | `infra` | `infra_paths` (Terraform, Kubernetes, Helm, Ansible, Dockerfile, compose, CI workflows), `risky_paths.config`, documentation | the output of lint, plan or policy checks | **always**, the owner's answer does not skip it | `## Rollback`; a check after the change is applied, in the verify record or, with `deploys: false`, in `## Tests` |
 | `dependency` | manifests and lockfiles | `none — dependency` | may be skipped for a patch or minor update | green gate on the present content, `scripts/tw-sec` clean with `tools.sca` on |
 | `docs` | Markdown, reStructuredText, AsciiDoc; images and text files under `docs/` | `none — docs` | may be skipped | relative links resolve; the secret scan of the commit hook |
+| `tooling` | `tooling_paths` (`Makefile`, `gradle.properties`, linter and test-runner settings, the CI image, `scripts/`, `tools/`, `ci/` outside the areas' `source_dirs`), documentation | written after the change: one named run that shows the result (command, outcome, log; before and after where it says something) | yes; the owner may let the whole project skip it | no new guard and no test for one |
+| `tests` | test files only; an existing test file is only added to | written after the change: each new test and the broken code it fails on | yes | no skip mark on an existing test |
 
 - **The files decide, not the field.** The stage gate refuses `NEEDS_REVIEW` when the changed files do not fit the kind: take them out of the task, or drop the field.
 - **Not `docs`**: texts that steer agents (`AGENTS.md`, `CLAUDE.md`, `.claude/`, role files, skills, prompts, `docs/process/`) or say what is built (requirements, plan, specs, `docs/decisions/`), and test fixtures.
+- **One session for `tooling` and `tests`.** `/teamwright:analyze` writes a short analysis, makes the change, records the evidence, runs the gate and hands over to review. The task enters `IN_PROGRESS` at `stage: implement`; an interrupted one goes on with `/teamwright:implement`. Nobody but the review looks at it with fresh eyes.
+- **Protected paths are always reviewed**, whatever the kind and whatever the owner answers, and are never `tooling` or `tests`: CI workflows, hooks, role files and the kit's scripts, release and signing, migrations. `protected_paths` in the config adds to the list and cannot take out of it. Code that touches user data has no common path: add yours.
+- **`tooling` without a review** is the owner's decision for the whole project: a row of `docs/decisions.md` that names `tooling`, decided by the owner, and `process.review.skip_tooling: "decisions.md #N"`. Both are read from the commit the task started from, so that a task cannot grant it to itself. The gate must be green on the present content.
 - **Size is not a kind.** A one-line code change is `behaviour`.
 - **Skipping the review** means `review: skipped:trivial` in the edit that moves `NEEDS_REVIEW → CODE_COMPLETE`. The review gate checks the files, and for `dependency` the versions, the gate run and the audit; then no answer from the owner is needed. A new package, a new package source, a prerelease, a downgrade or a minor step of a `0.x` version goes to review.
-- A project makes the table stricter with `process.review.always: [docs, dependency]`; nothing makes it looser.
+- A project makes the table stricter with `process.review.always: [docs, dependency]`; only `process.review.skip_tooling` makes it looser.
 - An incident keeps its own rules; the field is ignored there. A prototype is not a kind: it does not reach the main branch.
 
 ### Incidents

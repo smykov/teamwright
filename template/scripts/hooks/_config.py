@@ -200,7 +200,7 @@ def set_mode(text, mode):
 SEVERITIES = ("low", "medium", "high")
 PRIORITIES = ("P0", "P1", "P2", "P3")
 PROCESS_DEFAULTS = {
-    "review": {"blocking": "low", "always": []},
+    "review": {"blocking": "low", "always": [], "skip_tooling": ""},
     "batch": {"max_tasks": 1, "by_priority": {"P0": 1, "P1": 1, "P2": 3, "P3": 3}, "parallel": 1},
     "autonomy": {"start": "ask", "continue": False},
     # sprint_first: among ready tasks of equal effective priority, those listed in the active
@@ -278,6 +278,9 @@ READY_AFTER = ("verified", "code_complete")
 TEST_GUARD = ("block", "warn", "off")
 # Kinds of change that may go without a review (_kind.py); `process.review.always` names the
 # ones this project reviews anyway. It only makes the table stricter.
+# `process.review.skip_tooling: decisions.md #N` is the one setting that loosens it: the owner let
+# `change_kind: tooling` go without a review in this project, outside the protected paths.
+DECISION_REF = re.compile(r"decisions\.md\s*#\s*(\d+)", re.I)
 REVIEW_ALWAYS = ("dependency", "docs")
 # Findings that block whatever the threshold: the threshold saves rounds on style and
 # small drift, never on what is dangerous.
@@ -336,7 +339,7 @@ def process_errors(cfg):
     if not isinstance(p, dict):
         return ["process must be a mapping"]
     errs = []
-    allowed = {"review": ("blocking", "always"), "batch": ("max_tasks", "by_priority", "parallel"),
+    allowed = {"review": ("blocking", "always", "skip_tooling"), "batch": ("max_tasks", "by_priority", "parallel"),
                "autonomy": ("start", "continue"), "ready": ("after", "sprint_first"), "test_guard": None,
                "stages": STAGES, "models": STAGES, "router": ("select",),
                "questions": ("closed_patterns",), "flow": ("max_tasks_per_session",),
@@ -366,6 +369,8 @@ def process_errors(cfg):
         errs.append("process.review.blocking must be one of %s" % ", ".join(SEVERITIES))
     if "always" in s and _review_always(s["always"]) is None:
         errs.append("process.review.always must be a list of %s" % ", ".join(REVIEW_ALWAYS))
+    if s.get("skip_tooling") and not DECISION_REF.search(str(s["skip_tooling"])):
+        errs.append("process.review.skip_tooling must name the owner's decision (decisions.md #N)")
     b = p.get("batch") if isinstance(p.get("batch"), dict) else {}
     if "max_tasks" in b and not (str(b["max_tasks"]).isdigit() and 1 <= int(b["max_tasks"]) <= MAX_BATCH):
         errs.append("process.batch.max_tasks must be 1..%d" % MAX_BATCH)
@@ -488,7 +493,10 @@ def process_of(cfg):
     if _review_always(r.get("always")) is not None:
         out["review"]["always"] = _review_always(r["always"])
         explicit.append("review.always")
-    elif "always" in r:
+    if DECISION_REF.search(str(r.get("skip_tooling") or "")):
+        out["review"]["skip_tooling"] = str(r["skip_tooling"]).strip()
+        explicit.append("review.skip_tooling")
+    if "always" in r and _review_always(r["always"]) is None:
         out["review"]["always"] = list(REVIEW_ALWAYS)   # unreadable: the strict reading
     if str(b.get("max_tasks", "")).isdigit() and 1 <= int(b["max_tasks"]) <= MAX_BATCH:
         out["batch"]["max_tasks"] = int(b["max_tasks"])
@@ -646,6 +654,52 @@ def is_infra(cfg, path):
     own = cfg.get("infra_paths") if isinstance(cfg, dict) else None
     pats = own if isinstance(own, list) else DEFAULT_INFRA_PATHS
     return any(_glob_hit(path, str(p)) for p in pats) or risky_kind(cfg, path) == "config"
+
+
+# Files a `change_kind: tooling` task may change, besides documentation: `tooling_paths` in the
+# config replaces both lists. The folders do not count where they are an area's source_dirs.
+DEFAULT_TOOLING_FILES = [
+    "**/Makefile", "**/GNUmakefile", "**/*.mk", "**/[Jj]ustfile", "**/Taskfile.y*ml", "**/gradle.properties",
+    "**/.editorconfig", "**/.gitignore", "**/.dockerignore", "**/Dockerfile.ci", "**/ci.Dockerfile",
+    "**/.eslintrc*", "**/eslint.config.*", "**/.prettierrc*", "**/ruff.toml", "**/.flake8", "**/mypy.ini",
+    "**/analysis_options.yaml", "**/.golangci.y*ml", "**/pytest.ini", "**/tox.ini", "**/jest.config.*",
+    "**/vitest.config.*", "**/playwright.config.*", "**/dart_test.yaml", "**/phpunit.xml*"]
+DEFAULT_TOOLING_DIRS = ["scripts/**", "tools/**", "tool/**", "ci/**"]
+
+
+def is_tooling(cfg, path):
+    own = cfg.get("tooling_paths") if isinstance(cfg, dict) else None
+    if isinstance(own, list):
+        return any(_glob_hit(path, str(p)) for p in own)
+    if any(_glob_hit(path, p) for p in DEFAULT_TOOLING_FILES):
+        return True
+    dirs = []
+    for a in (cfg.get("areas") or []) if isinstance(cfg, dict) else []:
+        d = a.get("source_dirs") if isinstance(a, dict) else None
+        dirs += [str(x).strip("/") for x in d] if isinstance(d, list) else [str(d).strip("/")] if d else []
+    return any(_glob_hit(path, p) for p in DEFAULT_TOOLING_DIRS) and \
+        not any(d in ("", ".") or path.startswith(d + "/") for d in dirs)
+
+
+# A mistake here silently spoils other work, so these files are always reviewed and never
+# `tooling` or `tests`: what runs with a token or steers the agents, release and signing,
+# migrations. `protected_paths` in the config adds to the list (the code that touches user data has
+# no common path); nothing takes out of it.
+DEFAULT_PROTECTED_PATHS = [
+    ".github/workflows/*", ".github/actions/*", ".gitlab-ci.yml", ".circleci/*", "Jenkinsfile",
+    "azure-pipelines.yml", "bitbucket-pipelines.yml",
+    "scripts/hooks/*", "scripts/metrics/*", "scripts/tw-*", "scripts/teamwright-*", ".teamwright/*", ".claude/*",
+    ".mcp.json", ".githooks/*", ".husky/*", ".pre-commit-config.yaml", "**/AGENTS.md", "**/CLAUDE.md", "PRINCIPLES.md",
+    "**/CODEOWNERS", "**/fastlane/*", "**/release*.sh", "scripts/release*", ".goreleaser*", ".releaserc*",
+    "**/signing/*", "**/signing.*", "**/key.properties", "**/*.jks", "**/*.keystore", "**/*.p12",
+    "**/*.mobileprovision", "**/*.entitlements", "**/ExportOptions*.plist"]
+
+
+def is_protected(cfg, path):
+    own = cfg.get("protected_paths") if isinstance(cfg, dict) else None
+    pats = DEFAULT_PROTECTED_PATHS + (own if isinstance(own, list) else [])
+    return any(_glob_hit(path, str(p)) for p in pats) or risky_kind(cfg, path) == "migration" or \
+        any(_glob_hit(path, p) for p in DEFAULT_RISKY_PATHS["migration"])
 
 
 # Evals of an area that calls a model (scripts/tw-eval).

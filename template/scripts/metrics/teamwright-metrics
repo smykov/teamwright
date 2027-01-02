@@ -1411,8 +1411,8 @@ def first_pass_ok(tid, t, records):
     return not rounds or (len(rounds) == 1 and rounds[0] not in NOT_APPROVED)
 
 
-def first_pass_summary(ts, records, src):
-    """Tasks of one period -> metrics, plus {type: [first pass, decided]}."""
+def first_pass_summary(ts, records, src, by="type"):
+    """Tasks of one period -> metrics, plus {value of the field `by`: [first pass, decided]}."""
     passed = decided = no_record = skipped = open_ = 0
     by_type = defaultdict(lambda: [0, 0])
     reviews = (records or {}).get("reviews", {})
@@ -1424,7 +1424,7 @@ def first_pass_summary(ts, records, src):
         elif t["reached_review"] and (t["accepted"] or t["recurrence_rejects"]):
             decided += 1
             ok = first_pass_ok(tid, t, records)
-            kind = (records or {}).get("type", {}).get(tid) or "(no type)"
+            kind = (records or {}).get(by, {}).get(tid) or ("(no type)" if by == "type" else "(not set)")
             by_type[kind][1] += 1
             if ok:
                 passed += 1
@@ -1610,7 +1610,7 @@ def acceptance_section(opt, periods, tsec, recs, commits):
         why_esc = "the field is used by no task record, which says nothing about defects"
     else:
         links, ignored = escape_links(records, tasks, opt.task_id_regex, opt.escape_window_days)
-    summary, types, kinds = {}, {}, {}
+    summary, types, kinds, kinds_fp = {}, {}, {}, {}
     for name, a, b in periods:
         ts = {k: t for k, t in in_range.items() if in_period(key_date(t), a, b)}
         fp, by_type = first_pass_summary(ts, records, src)
@@ -1620,6 +1620,8 @@ def acceptance_section(opt, periods, tsec, recs, commits):
         types[name] = {k: share(v[0], v[1], src) for k, v in by_type.items()}
         kinds[name] = {k: count(v, src + " - tasks by `change_kind`", len(ts)) for k, v in Counter(
             (records or {}).get("change_kind", {}).get(tid) or "(not set)" for tid in ts).items()}
+        kinds_fp[name] = {k: share(v[0], v[1], src) for k, v in
+                          first_pass_summary(ts, records, src, "change_kind")[1].items()}
     blocking = None
     cfg = git(opt.repo, "show", "%s:.teamwright/config.yml" % opt.rev, check=False) or ""
     m = re.search(r"^[ \t]+blocking:[ \t]*['\"]?(\w+)", cfg, re.M)
@@ -1635,6 +1637,8 @@ def acceptance_section(opt, periods, tsec, recs, commits):
         by = Counter(c for tid in ts for c in st.get(tid, []))
         stops[name] = {"queued_tasks": n, "stops": sum(by.values()), "by_cause": dict(by.most_common())}
     return {"source": src, "summary": summary, "stops": stops, "tasks_by_kind": kinds if has_kinds else {
+        "status": NO_DATA, "reason": "no `change_kind:` field in committed task records"},
+        "first_pass_by_kind": kinds_fp if has_kinds else {
         "status": NO_DATA, "reason": "no `change_kind:` field in committed task records"},
         "first_pass_by_type": types if has_types else {
         "status": NO_DATA, "reason": "no `type:` field in committed task records"},
@@ -1920,6 +1924,11 @@ def kind_lines(a, periods):
     L += ["| Kind | " + " | ".join(names) + " |", "|" + "---|" * (len(names) + 1)]
     for k in sorted({k for n in names for k in bk[n]}):
         L.append("| %s | %s |" % (k, " | ".join(str(bk[n][k]["value"]) if k in bk[n] else "0" for n in names)))
+    fp = a["first_pass_by_kind"]
+    L += ["", "First pass by kind: the rest of each share came back from review or verification.", "",
+          "| Kind | " + " | ".join(names) + " |", "|" + "---|" * (len(names) + 1)]
+    for k in sorted({k for n in names for k in fp[n]}):
+        L.append("| %s | %s |" % (k, " | ".join(fmt(fp[n].get(k)) for n in names)))
     return L + [""]
 
 

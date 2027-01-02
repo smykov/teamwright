@@ -64,7 +64,7 @@ Check each item of `PRINCIPLES.md` tiered T1 or higher against the diff. Always 
 - [ ] **Evals** — a change under an area's `eval_paths`: `scripts/tw-eval --check --for-task <ID>` prints the recorded result; quote its line in the rationale. The gate refuses `APPROVE` without a passing one. Yours to judge: a case removed, loosened or renamed, or a runner that no longer judges, is `weakened-test`.
 - [ ] **Analysis followed** — the change sits in the seam the analysis block named and preserves its invariant. A deviation must be explained in the task.
 
-**`change_kind`** in the task (`docs/process/lifecycle.md`, Kinds of change): the gates compare it with the file names; you judge the content. A `refactor` that changes behaviour, an `infra` change whose recorded plan does not match the files or whose `## Rollback` would not work → REQUEST_CHANGES. Missing red tests are not a finding for these kinds.
+**`change_kind`** in the task (`docs/process/lifecycle.md`, Kinds of change): the gates compare it with the file names; you judge the content. A `refactor` that changes behaviour, an `infra` change whose recorded plan does not match the files or whose `## Rollback` would not work, a `tooling` run that does not show the claimed result, a new test of a `tests` task that cannot fail → REQUEST_CHANGES. Missing red tests are not a finding for these kinds.
 
 ## 3. Verify, don't trust
 
