@@ -34,7 +34,8 @@ Decision order (first match wins):
   2. continue    ANALYSIS / IN_PROGRESS task (role by stage: problem-investigator,
                  test-writer for red-tests, developer for implement)
   3. review      NEEDS_REVIEW -> spawn the reviewer (APPROVE recorded -> continue to
-                 CODE_COMPLETE; ESCALATE -> decide; REJECT_RECURRENCE -> continue: defer)
+                 CODE_COMPLETE; ESCALATE -> decide, until a newer row of docs/decisions.md
+                 has the owner's answer, then the next round; REJECT_RECURRENCE -> continue: defer)
   4. verify      CODE_COMPLETE / DEPLOYED without a PASS verify record (a task that deploys:
                  only once its code is on the delivery branch - <remote>/HEAD, /main or /master,
                  the remote of the branch's upstream (else the only remote, else origin) - merged,
@@ -599,6 +600,10 @@ def load_tasks(project, task, only=None):
             "ci_wait": (rec.get("ci_wait") or "").strip() if isinstance(rec.get("ci_wait"), str) else "",
             "review": task.first_word(reviews[-1][1].get("verdict", "")) if reviews else "",
             "review_rounds": len(reviews),
+            # back in review after the owner's decision on an escalation: the next round is due
+            "escalation_answered": bool(reviews) and task.status(rec) == "NEEDS_REVIEW"
+            and task.first_word(reviews[-1][1].get("verdict", "")) == "ESCALATE"
+            and escalation_answered(project, tid, reviews),
             "verify": task.first_word(verifies[-1][1].get("result", "")).upper() if verifies else "",
             "validation": acceptance(project, tid, vals[-1][1]) if vals else "",
             "validation_fail_streak": _fail_streak(vals),
@@ -610,6 +615,49 @@ def load_tasks(project, task, only=None):
                                       for q in OQ_RE.findall(line)), key=_num),
         }
     return out
+
+
+# the answer to an escalated review, in the decision log's words
+_ESCALATION_ANSWER = re.compile(r"(?i)\bship as is\b|\bcut scope\b|\bescalat|\.reviews/\d")
+
+
+def escalation_answered(project, tid, reviews):
+    """Did the owner decide after the task's latest ESCALATE record? Its evidence is a row of
+    docs/decisions.md for the task, decided by the owner, written later than the record (author
+    time in git, which a rebase keeps; not committed yet = now). In one commit, as after a squash
+    or in a shallow clone, git has no order: then there must be as many answers to an escalation
+    as there are ESCALATE records."""
+    rel = "docs/decisions.md"
+    try:
+        with open(os.path.join(project, rel), encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return False
+    rows = {}
+    for n, line in enumerate(lines, 1):
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 9 and cells[0].isdigit() and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(tid), cells[2]) \
+                and re.search(r"(?i)\bowner\b", cells[8]):
+            rows[n] = line
+    if not rows:
+        return False
+    never = float("inf")
+    rc, out = git(project, "log", "-1", "--diff-filter=A", "--format=%at", "--",
+                  "docs/tasks/%s.reviews/%d.md" % (tid, reviews[-1][0]))
+    asked = int(out) if rc == 0 and out.strip() else never
+    times, n, new = {}, 0, False
+    rc, out = git(project, "blame", "--line-porcelain", "--", rel)
+    for line in out.splitlines() if rc == 0 else []:
+        m = re.match(r"([0-9a-f]{40,64}) \d+ (\d+)", line)
+        if m:
+            n, new = int(m.group(2)), not m.group(1).strip("0")
+        elif line.startswith("author-time "):
+            times[n] = never if new else int(line.split()[1])
+    if any(times.get(n, never) > asked for n in rows):
+        return True
+    together = any(times.get(n, never) == asked for n in rows)
+    return together and sum(bool(_ESCALATION_ANSWER.search(r)) for r in rows.values()) >= \
+        sum(str(r.get("verdict", "")).split()[:1] == ["ESCALATE"] for _, r in reviews)
 
 
 def effective_priority(tasks):
@@ -1208,9 +1256,9 @@ def candidates(tasks, st, oqs=None, after="verified", own=None, sprint=None):
         if v == "APPROVE":
             out.append(_d("continue", t["id"], "round %d APPROVE recorded: move %s to CODE_COMPLETE"
                           % (t["review_rounds"], t["id"]), role="orchestrator"))
-        elif v == "ESCALATE":
-            out.append(_d("decide", t["id"], "review escalated after %d round(s): the owner decides"
-                          % t["review_rounds"], ask=True))
+        elif v == "ESCALATE" and not t["escalation_answered"]:
+            out.append(_d("decide", t["id"], "review escalated after %d round(s): the owner decides (the answer is a "
+                          "row of docs/decisions.md for %s, decided by the owner)" % (t["review_rounds"], t["id"]), ask=True))
         elif v == "REJECT_RECURRENCE":
             out.append(_d("continue", t["id"], "REJECT_RECURRENCE: defer %s into its rca task"
                           % t["id"], role="orchestrator"))
